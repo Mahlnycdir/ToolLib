@@ -3209,5 +3209,9 @@
   "research.ex.search.how": { "en": "Words in English find the most; a title, an author or an arXiv id works too.", "de": "Englische Wörter finden am meisten; ein Titel, ein Autor oder eine arXiv-Nummer geht auch." },
   "research.ex.read.how": { "en": "An arXiv id, a DOI or any address opens in the reader with its formulas.", "de": "Eine arXiv-Nummer, eine DOI oder eine Adresse öffnet im Leser, mit den Formeln." },
   "research.ex.crawl.how": { "en": "Only the pages below the address are gone through, up to the limit you set.", "de": "Durchgegangen werden nur die Seiten unter der Adresse, bis zur Grenze, die du setzt." },
-  "research.ex.collect.how": { "en": "Name what you want as a table; then give the pages and the values (columns).", "de": "Nenne, was du als Tabelle willst; dann gibst du die Seiten und die Werte (Spalten) an." }
+  "research.ex.collect.how": { "en": "Name what you want as a table; then give the pages and the values (columns).", "de": "Nenne, was du als Tabelle willst; dann gibst du die Seiten und die Werte (Spalten) an." },
+  "settings.loom.speech.instant.none": { "en": "This browser has no speech recognition of its own: the recording and Whisper write it down.", "de": "Dieser Browser hat keine eigene Spracherkennung: Aufnahme und Whisper schreiben ab." },
+  "settings.loom.speech.instant.broken": { "en": "In this browser the recognition did not work ({reason}); it records instead.", "de": "In diesem Browser ging die Erkennung nicht ({reason}); es wird stattdessen aufgenommen." },
+  "settings.loom.speech.instant.retry": { "en": "Try again", "de": "Nochmal versuchen" },
+  "settings.loom.speech.instant.again": { "en": "The next tap tries the recognition again.", "de": "Der nächste Tipp versucht die Erkennung wieder." }
 }

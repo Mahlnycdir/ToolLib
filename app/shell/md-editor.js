@@ -302,6 +302,7 @@ const External = Annotation.define();
 
 // Dictation (0.37.0): the words still moving, shown lighter after those that stand; a picture, not text.
 const setMoving = StateEffect.define();
+const Dictated = Annotation.define();
 class MovingWords extends WidgetType {
   constructor(text) { super(); this.text = text; }
   eq(o) { return o.text === this.text; }
@@ -323,6 +324,7 @@ const movingField = StateField.define({
 
 // ------------------------------------------------------------------ the editor
 export function createEditor(host, opts = {}) {
+  const dictating = new Set();   // places of dictations in progress (0.37.2)
   const compartments = { lists: new Compartment(), brackets: new Compartment() };
   const run = (fn) => (view) => { fn(view); return true; };
   // the keys of Settings › Keys for the actions of the editor
@@ -355,6 +357,14 @@ export function createEditor(host, opts = {}) {
       spellcheck: loadPref('editor.spellcheck', true) !== false && opts.kind !== 'source' ? 'true' : 'false',
       autocorrect: opts.kind === 'source' ? 'off' : 'on', autocapitalize: opts.kind === 'source' ? 'off' : 'sentences',
       'aria-label': opts.label || t('editor.text'), 'aria-multiline': 'true',
+    }),
+    // dictations in progress follow what else changes in the text (0.37.2)
+    EditorView.updateListener.of((u) => {
+      if (!u.docChanged || !dictating.size) return;
+      for (const tr of u.transactions) {
+        if (!tr.docChanged || tr.annotation(Dictated)) continue;
+        for (const d of dictating) { const a = tr.changes.mapPos(d.from, -1); const b = tr.changes.mapPos(d.from + d.len, 1); d.from = a; d.len = Math.max(0, b - a); }
+      }
     }),
     EditorView.updateListener.of((u) => {
       if (u.docChanged) opts.onChange?.(u.state.doc.toString(), { external: u.transactions.every((tr) => tr.annotation(External)) });
@@ -434,27 +444,29 @@ export function createEditor(host, opts = {}) {
     // Dictation (0.37.0): what you say goes in where the cursor is, while you speak; show(firm, moving) puts the words
     // that stand into the text and those still moving after them (lighter, not yet text); end(text) leaves the final
     // text, one step for Undo; cancel() takes it all back out.
+    // 0.37.2: you may type or click elsewhere while you dictate: the place of the dictated words moves with what you
+    // change (dictating.map), and the cursor only follows them when it stood at their end
     dictate() {
-      const from = view.state.selection.main.head;
-      const before = view.state.doc.sliceString(Math.max(0, from - 1), from);
-      const lead = from > 0 && before && !/\s/.test(before) ? ' ' : '';
-      let len = 0;
-      const quiet = Transaction.addToHistory.of(false);
+      const at = { from: view.state.selection.main.head, len: 0 };
+      const before = view.state.doc.sliceString(Math.max(0, at.from - 1), at.from);
+      const lead = at.from > 0 && before && !/\s/.test(before) ? ' ' : '';
+      dictating.add(at);
       const put = (text, moving, history = false) => {
         const ins = text ? lead + text : '';
+        const head = view.state.selection.main.head;
+        const follow = head === at.from + at.len || head === at.from;
         view.dispatch({
-          changes: { from, to: from + len, insert: ins },
-          selection: { anchor: from + ins.length },
-          effects: setMoving.of({ at: from + ins.length, text: moving ? `${ins ? ' ' : lead}${moving}` : '' }),
-          scrollIntoView: true,
-          ...(history ? { userEvent: 'input.dictate' } : { annotations: quiet }),
+          changes: { from: at.from, to: at.from + at.len, insert: ins },
+          ...(follow ? { selection: { anchor: at.from + ins.length }, scrollIntoView: true } : {}),
+          effects: setMoving.of({ at: at.from + ins.length, text: moving ? `${ins ? ' ' : lead}${moving}` : '' }),
+          annotations: history ? [Dictated.of(true), Transaction.userEvent.of('input.dictate')] : [Dictated.of(true), Transaction.addToHistory.of(false)],
         });
-        len = ins.length;
+        at.len = ins.length;
       };
       return {
         show(firm, moving = '') { put(String(firm || '').trim(), String(moving || '').trim()); },
-        end(text) { put('', ''); put(String(text || '').trim(), '', true); },
-        cancel() { put('', ''); },
+        end(text) { put('', ''); put(String(text || '').trim(), '', true); dictating.delete(at); },
+        cancel() { put('', ''); dictating.delete(at); },
       };
     },
     // A LaTeX template (#1 … #0) at the cursor; outside a formula it comes in $ … $.

@@ -648,6 +648,7 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
     r.prompt = vocabulary({ project: embedded ? project : placeNow().project, lang: speechLang().slice(0, 2) });
     tick = setInterval(() => {
       if (rec !== r) return;
+      if (!el.isConnected) { drop(); return; }
       const sec = r.seconds();
       const quiet = r.silence();
       if (r.instant) el.style.setProperty('--level', String(Math.max(0, 0.8 - quiet * 0.8).toFixed(2)));
@@ -729,9 +730,7 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
     startLive(pr);
   }
   // Escape while recording: thrown away
-  el.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !rec) return;
-    e.stopPropagation();
+  const drop = () => {
     live?.cancel();
     rec.cancel();
     rec = null;
@@ -741,7 +740,12 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
     field.value = base;
     showSend();
     state.textContent = t('loom.ready');
-  });
+  };
+  el.addEventListener('keydown', (e) => { if (e.key !== 'Escape' || !rec) return; e.stopPropagation(); drop(); });
+  // 0.37.2: the panel closed or gone (another page) while you speak: the microphone stops; closed, what was said
+  // stays in the field; gone, the take is thrown away (before, it went on listening in the background)
+  el.stopListening = () => { if (rec) finish(); };
+  el.dropListening = () => { if (rec) drop(); };
   redraw();
   return el;
 }
@@ -775,6 +779,7 @@ export function openTalk({ go, text = '', focus = true } = {}) {
   return shared.el;
 }
 export function closeTalk() {
+  shared.el?.stopListening?.();
   shared.open = false;
   document.querySelector('.app')?.classList.remove('talk-open');
   if (shared.el) shared.el.hidden = true;

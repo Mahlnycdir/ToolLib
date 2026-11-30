@@ -91,6 +91,8 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
     document.addEventListener('keydown', onKey, true);
     tick = setInterval(() => {
       if (rec !== r) return;
+      // 0.37.2: the note or page closed while you dictate: the microphone stops, the take is thrown away
+      if (!btn.isConnected) { onKey({ key: 'Escape', preventDefault() {}, stopPropagation() {} }); return; }
       label.textContent = t('dictate.on', { time: clock(r.seconds()) });
       if (r.instant) btn.style.setProperty('--level', String(Math.max(0, 0.8 - r.silence() * 0.8).toFixed(2)));
       if (r.seconds() >= MAX_SECONDS || (r.instant && live?.broken)) stop();

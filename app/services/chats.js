@@ -10,7 +10,7 @@
 //   { v: 1, current: id, list: [{ id, title, topic: '' | 'projects/x.md', wide, at, made, archived, msgs: [...] }] }
 //
 // For Python readers: a small in-memory list of dicts, saved as JSON after every change (like json.dump to a file).
-import { loadPref, savePref } from './prefs.js';
+import { loadPref } from './prefs.js';
 import { nodeByPath } from './search.js';
 
 const KEY = 'loom.chats';
@@ -66,11 +66,25 @@ function load() {
 }
 function save(notify = true) {
   const s = state;
-  // the oldest go when there are too many (archived first)
-  const open = s.list.filter((c) => !c.archived).sort((a, b) => b.at - a.at).slice(0, MAX_OPEN);
+  // too many open: the oldest go into the archive (0.37.2: before, they were dropped); too many archived: the oldest go
+  const open = s.list.filter((c) => !c.archived).sort((a, b) => b.at - a.at);
+  for (const c of open.slice(MAX_OPEN)) if (c.id !== s.current) c.archived = true;
+  const kept = open.filter((c) => !c.archived);
   const arch = s.list.filter((c) => c.archived).sort((a, b) => b.at - a.at).slice(0, MAX_ARCHIVED);
-  s.list = [...open, ...arch];
-  savePref(KEY, { v: 1, current: s.current, list: s.list });
+  s.list = [...kept, ...arch];
+  // the device's storage is small (about 5 MB for everything): when it is full, the archive is shortened, oldest first
+  // and if that is not enough, the oldest open chats keep only their last lines, then go (never the current one)
+  for (let tries = 0; tries < 24; tries++) {
+    try { localStorage.setItem(`toollib.${KEY}`, JSON.stringify({ v: 1, current: s.current, list: s.list })); break; } catch (e) {
+      const old = s.list.filter((c) => c.archived);
+      const others = s.list.filter((c) => !c.archived && c.id !== s.current).sort((a, b) => a.at - b.at);
+      const long = others.find((c) => c.msgs.length > 10);
+      if (old.length) { const drop = new Set(old.slice(-Math.max(1, Math.ceil(old.length / 3))).map((c) => c.id)); s.list = s.list.filter((c) => !drop.has(c.id)); }
+      else if (long) long.msgs = long.msgs.slice(-10);
+      else if (others.length) { const drop = new Set(others.slice(0, Math.max(1, Math.ceil(others.length / 3))).map((c) => c.id)); s.list = s.list.filter((c) => !drop.has(c.id)); }
+      else { console.warn('chats: storage full', e); break; }
+    }
+  }
   if (notify) tell();
 }
 // another window changed the chats: read again

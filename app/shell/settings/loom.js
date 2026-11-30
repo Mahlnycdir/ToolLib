@@ -9,7 +9,7 @@ import { h } from '../../services/ui.js';
 import { t } from '../../i18n/i18n.js';
 import { loadPref, savePref } from '../../services/prefs.js';
 import { card, check } from './parts.js';
-import { SPEECH_LANGS, SPEECH_ENGINES, MODEL_NAMES, speechLang, setSpeechLang, speechEngine, setSpeechEngine, activeEngine, forgetHere, macState, hereState, loadHere, waiting, onWaitingChange } from '../../services/speech.js';
+import { SPEECH_LANGS, SPEECH_ENGINES, MODEL_NAMES, speechLang, setSpeechLang, speechEngine, setSpeechEngine, activeEngine, forgetHere, macState, hereState, loadHere, waiting, onWaitingChange, instantAvailable } from '../../services/speech.js';
 
 export const LOOM_SUGGEST = ['quiet', 'more', 'off'];
 export const LOOM_MODELS = ['none'];
@@ -101,11 +101,20 @@ export function loomSpeechCard() {
     row(t('settings.loom.speech.active'), '', active),
     // 0.37.1: the device's own recognition writes at once (as in Claude); off: the recording as before
     check('loom-instant', 'loom.instant', t('settings.loom.speech.instant'), t('settings.loom.speech.instant.hint'), true),
+    // 0.37.2: where this browser's recognition did not work, say so and let it be tried again
+    instantNote(),
     check('loom-live', 'loom.live', t('settings.loom.speech.live'), t('settings.loom.speech.live.hint'), true),
     check('loom-autosend', 'loom.autoSend', t('settings.loom.speech.auto'), t('settings.loom.speech.auto.hint'), true),
     row(t('settings.loom.speech.mac'), `${MODEL_NAMES.mac}. ${t('settings.loom.speech.mac.hint')}`, mac),
     row(t('settings.loom.speech.here'), `${MODEL_NAMES.here}. ${t('settings.loom.speech.here.hint')}`, h('div', { class: 'loom-row-actions' }, here, load, forget)),
     row(t('settings.loom.speech.waiting'), t('settings.loom.speech.waiting.hint'), h('div', { class: 'loom-row-actions' }, wait, now)));
+  function instantNote() {
+    const b = loadPref('loom.instant.broken', null);
+    if (!instantAvailable()) return h('p', { class: 'small muted', text: t('settings.loom.speech.instant.none') });
+    if (!b) return null;
+    return h('div', { class: 'loom-row-actions small', id: 'instant-broken' }, h('span', { class: 'muted', text: t('settings.loom.speech.instant.broken', { reason: b.reason || '?' }) }),
+      h('button', { type: 'button', class: 'btn small', text: t('settings.loom.speech.instant.retry'), onclick: (e) => { savePref('loom.instant.broken', null); e.currentTarget.parentElement.replaceChildren(h('span', { class: 'muted', text: t('settings.loom.speech.instant.again') })); } }));
+  }
   const off = onWaitingChange(() => { if (box.isConnected) draw(); else off(); });
   draw();
   return box;

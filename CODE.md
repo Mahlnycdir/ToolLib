@@ -228,3 +228,11 @@ ENTE: Bücher/Manuskripte löschen; „Die Spracherkennung funktioniert nicht. E
 - Struktur → Board (projects-view.js `showSection`): das Board gleitet zur Spalte, die Seite zum Abschnitt, er leuchtet kurz auf; wartet, bis das Board neu gezeichnet ist (vorher bewegte `scrollIntoView` das Board nicht).
 - Recherche (research-view.js): jede Aufgabe zeigt ein Beispiel, darunter Beispiele zum Antippen (Suchen: sucht sofort; Lesen, Durchgehen: ins Feld; Daten sammeln: neue Abfrage mit dem Titel) und ein Satz, wie es geht. Am Handy eine gleitende Reihe.
 - CSS (styles.css „0.37.1“).
+
+## 0.37.2 Fehler der neuen Teile (30.11.)
+
+Plan von ENTE: „0.37.2 löst dann die Bugs der neuen Version“. Selbst gesucht in Gesprächen, Sprache und Diktieren:
+- Mikrofon im Hintergrund (loom-talk.js, dictate.js): Loom schließen, während du sprichst, beendet die Aufnahme (das Gesagte bleibt im Feld); verlässt du die Seite (Projekt, Notiz), wird sie verworfen. Vorher hörte das Mikrofon unsichtbar weiter, bis zum Selbst-Senden.
+- Diktieren (md-editor.js): tippst oder klickst du woanders, während du diktierst, bleibt das Diktat an seiner Stelle (`dictating`, die Stelle wandert mit den Änderungen); der Cursor folgt nur, wenn er am Ende des Diktats stand. Vorher landete der Text an der alten Stelle und überschrieb, was dazwischen kam.
+- Gespräche (chats.js): mehr als 40 offene Gespräche wandern ins Archiv (vorher wurden die ältesten gelöscht); ist der Speicher des Geräts voll, weicht zuerst das Archiv, dann behalten alte Gespräche nur ihre letzten Zeilen (nie das aktuelle). Vorher ging die neue Zeile still verloren.
+- Einstellungen › Loom › Sprechen: steht da, wenn die Erkennung in diesem Browser nicht ging (mit Grund), und „Nochmal versuchen“; ohne eigene Erkennung ein Satz dazu.
