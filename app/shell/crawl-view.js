@@ -28,7 +28,7 @@ export async function crawlDialog({ start = '' } = {}) {
   const worker = hasFetcher(researchSettings());
   const startUrl = parseStart(start) || '';
   const field = (label, input, hint) => h('label', { class: 'set-field' }, h('span', { class: 'field-label', text: label }), input, hint ? h('span', { class: 'field-hint', text: hint }) : null);
-  const startIn = h('input', { class: 'field', type: 'url', inputmode: 'url', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', placeholder: 'docs.scipy.org/doc/scipy/tutorial', value: startUrl || start, id: 'crawl-start' });
+  const startIn = h('input', { class: 'field', type: 'text', inputmode: 'url', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', placeholder: 'docs.scipy.org/doc/scipy/tutorial', value: startUrl || start, id: 'crawl-start' });
   const scopeIn = h('input', { class: 'field', type: 'text', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', id: 'crawl-scope' });
   const depthIn = h('input', { class: 'field', type: 'number', min: '0', max: '10', step: '1', value: String(d.depth), id: 'crawl-depth' });
   const maxIn = h('input', { class: 'field', type: 'number', min: '1', max: '5000', step: '1', value: String(d.max), id: 'crawl-max' });

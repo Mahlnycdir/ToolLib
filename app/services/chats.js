@@ -110,7 +110,8 @@ export function chatTitle(c, { topicName = (p) => nodeByPath(p)?.title || '', ge
 // fill words at the start ("notiere", "was ist", "kannst du") go
 const LEAD = /^(?:(?:bitte|hey|loom|also|ok(?:ay)?|und|so)[,\s]+)*(?:notier(?:e)?|schreib(?:e)?|merk dir|kannst du( mir)?|könntest du|wie (?:war|ist)|was (?:war|ist|sind)|what(?:'s| is| are)|note|please)\b[:,\s]*/i;
 export function shortTitle(text, max = 28) {
-  let s = clean(text, 200).replace(LEAD, '').replace(/[?!.…:]+$/, '').trim();
+  // 0.37.3: an article left at the start goes too ("Was ist die Bosonisierung?" → "Bosonisierung", not "Die Bosoni…")
+  let s = clean(text, 200).replace(LEAD, '').replace(/^(?:der|die|das|den|dem|des|ein|eine|einen|the|a|an)\s+(?=\S)/i, '').replace(/[?!.…:]+$/, '').trim();
   if (!s) s = clean(text, 200);
   s = s.charAt(0).toUpperCase() + s.slice(1);
   if (s.length <= max) return s;

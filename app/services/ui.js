@@ -105,7 +105,8 @@ export function closeTopModal() {
 }
 
 export function promptDialog(title, { label = '', value = '', placeholder = '', okLabel = t('action.ok'), validate, type = 'text', hint = '' } = {}) {
-  const input = h('input', { class: 'field', type, value, placeholder, autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
+  // 0.37.3: an address field stays type text with the URL keyboard (type url refuses "docs.python.org" without https://)
+  const input = h('input', { class: 'field', type: type === 'url' ? 'text' : type, ...(type === 'url' ? { inputmode: 'url' } : {}), value, placeholder, autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
   const err = h('div', { class: 'field-error' });
   const body = h('div', { class: 'form' }, label ? h('label', { class: 'field-label', text: label }) : null, input, hint ? h('div', { class: 'field-hint', text: hint }) : null, err);
   let submit;

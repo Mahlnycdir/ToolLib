@@ -810,3 +810,6 @@ body.editing .kobra-scope .keybar { display: flex; }
 /* the strip of symbols fades at its edges: there is more to the side */
 .kobra-scope .kb-scroll { -webkit-mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 14px), transparent); }
 
+/* 0.37.2: five equal places in the bar at the bottom, also on a 320-px iPhone ("Git" was cut off) */
+.kobra-scope .bottom-nav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.kobra-scope .nav-btn { min-width: 0; overflow: hidden; }

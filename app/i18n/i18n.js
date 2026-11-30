@@ -15,8 +15,20 @@ export async function initI18n() {
 
 export function t(key, vars = {}) {
   const entry = strings[key];
-  const text = entry ? (entry[lang] ?? entry.en ?? key) : key;
+  const text = plural(entry ? (entry[lang] ?? entry.en ?? key) : key, vars);
   return text.replace(/\{(\w+)\}/g, (_, k) => (k in vars ? vars[k] : `{${k}}`));
+}
+
+// 0.37.3: "{n} Notiz(en)" becomes "1 Notiz" or "3 Notizen": a word with a short ending in brackets takes the number
+// written before it in the sentence (the nearest {name} with a number)
+function plural(text, vars) {
+  if (!/\p{L}\(\p{L}{1,2}\)/u.test(text)) return text;
+  return text.replace(/(\p{L}+)\((\p{L}{1,2})\)/gu, (all, word, end, at) => {
+    const before = [...text.slice(0, at).matchAll(/\{(\w+)\}/g)].pop();
+    const n = before ? Number(vars[before[1]]) : NaN;
+    if (!Number.isFinite(n)) return all;
+    return n === 1 ? word : word + end;
+  });
 }
 
 export const getLang = () => lang;

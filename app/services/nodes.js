@@ -167,7 +167,9 @@ export function citesOf(node) {
   const prose = String(node.body).split(/^```/m).filter((_, i) => i % 2 === 0).join('\n');
   for (const m of prose.matchAll(/\[@([^\]\n]+)\]/g)) {
     for (const part of m[1].split(';')) {
-      const x = part.trim().match(/^@?([\w.-]+)/);
+      // 0.37.3: the whole part is a name (as in parseCite) or an address kept whole; "[@https://…]" counted "https"
+      // as a cited work and stood as "named, not in your knowledge" beside the page
+      const x = part.trim().match(/^@?(https?:\/\/[^\s,]+|[\w.-]+)\s*(?:,\s*.+)?$/);
       if (x) out.add(x[1]);
     }
   }
@@ -287,6 +289,8 @@ export function summary(node) {
     run: m.type === 'clip' && m.crawl ? String(m.crawl) : '',
     marked: m.type === 'clip' && /^## Highlights\s*$/m.test(node.body),
     goal: m.type === 'project' && m.goal ? String(m.goal) : '',
+    // 0.37.3: the deadline, so the project tiles and Heute can show it without loading the project
+    due: m.type === 'project' && /^\d{4}-\d\d-\d\d$/.test(String(m.due || '')) ? String(m.due) : '',
     state: m.type === 'project' ? String(m.state || 'active') : '',
     steps: m.type === 'project' ? projectSteps(node.body) : null,
     // the board of a project (0.18.0): its sections and the cards placed in them, so the list of projects shows them

@@ -16,7 +16,7 @@ import { CARD_TYPES, cardSections, topicChips } from './formulary.js';
 import { choiceBox, choiceState, decide, pickedNode } from './choice-box.js';
 import { markSpots } from '../services/choices.js';
 import { conflictActions } from './conflict-actions.js';
-import { loadLibrary } from '../services/library-store.js';
+import { loadLibrary, ownNumbers } from '../services/library-store.js';
 import { workFromClip } from '../services/research-store.js';
 import { createFromWork } from './card-dialog.js';
 import { openOriginal } from '../services/pdf-inbox.js';
@@ -262,7 +262,7 @@ export async function renderNode(main, path, ctx) {
       libInfo.next = k >= 0 && k < flat.length - 1 ? flat[k + 1].slug : '';
       if (d.type === 'page') {
         const ch = k >= 0 ? libInfo.chapters[flat[k].ci] : null;
-        box.append(h('p', { class: 'lb-crumb small' }, h('a', { href: nodeHref(libPath), text: libInfo.title }), ch ? h('span', { class: 'muted', text: ` › ${flat[k].ci + 1}. ${ch.title}` }) : null));
+        box.append(h('p', { class: 'lb-crumb small' }, h('a', { href: nodeHref(libPath), text: libInfo.title }), ch ? h('span', { class: 'muted', text: ` › ${ownNumbers(libInfo) ? '' : `${flat[k].ci + 1}. `}${ch.title}` }) : null));
       }
       if (editable) box.append(h('div', { class: 'btn-row' }, h('button', { type: 'button', class: 'btn small primary lb-write', onclick: () => writeIn(libPath, d.type === 'page' ? path : '') },
         iconEl('edit'), h('span', { text: t(d.type === 'page' ? 'library.editPage' : 'library.write') }))));
@@ -391,7 +391,7 @@ export function renderCheatsheet(main, mod, { go }) {
     groupChips.hidden = names.length < 4 || !!input.value.trim();
     groupChips.replaceChildren(...['', ...names].map((g) => {
       const b = h('button', { type: 'button', class: `lang-chip${only1 === g ? ' on' : ''}`, 'aria-pressed': String(only1 === g), dataset: { group: g } },
-        h('span', { text: g ? groupLabel(g) : t('cheatsheet.show.all') }), g ? h('span', { class: 'count', text: String(count[g]) }) : null);
+        h('span', { text: g ? groupLabel(g) : t('cheatsheet.show.allGroups') }), g ? h('span', { class: 'count', text: String(count[g]) }) : null);
       b.addEventListener('click', () => { only1 = g; savePref('cheatsheet.group', g); draw(); });
       return b;
     }));
@@ -405,7 +405,7 @@ export function renderCheatsheet(main, mod, { go }) {
     if (only && !count[only]) only = '';
     langs.hidden = names.length < 2;
     langs.replaceChildren(...['', ...names].map((l) => {
-      const b = h('button', { type: 'button', class: `lang-chip${only === l ? ' on' : ''}`, 'aria-pressed': String(only === l), dataset: { lang: l } }, h('span', { text: l ? languageName(l) : t('cheatsheet.show.all') }), l ? h('span', { class: 'count', text: String(count[l]) }) : null);
+      const b = h('button', { type: 'button', class: `lang-chip${only === l ? ' on' : ''}`, 'aria-pressed': String(only === l), dataset: { lang: l } }, h('span', { text: l ? languageName(l) : t('cheatsheet.show.allLangs') }), l ? h('span', { class: 'count', text: String(count[l]) }) : null);
       b.addEventListener('click', () => { only = l; savePref('cheatsheet.lang', l); draw(); });
       return b;
     }));

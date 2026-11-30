@@ -3904,3 +3904,64 @@ math[display="block"] { display: block; overflow-x: auto; max-width: 100%; }
 /* the tabs of a library on the phone keep one height (a long name like "Concept document" broke into two lines and
    pushed everything below down when you switched) */
 .lb-tabs button, .rd-tabs button { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 0.37.2: Settings on the phone fit the screen (ENTE: Settings › Loom ran past the right edge and could not be moved:
+   one long chip, "nobody yet – recordings wait for your Mac", widened the whole page); rows put their control under
+   the text, chips wrap */
+.set-sec > *, .set-page > *, .card { min-width: 0; }
+@media (max-width: 759px) {
+  .loom-row { flex-wrap: wrap; align-items: flex-start; }
+  .loom-row > :first-child { flex: 1 1 100%; min-width: 0; }
+  .loom-row .chip { white-space: normal; max-width: 100%; }
+  .loom-row-actions { justify-content: flex-start; }
+  .loom-row .segmented { max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
+}
+/* the bar at the bottom shares the width on small iPhones (SE: 5 × 64 px did not fit 320, "More" was cut off) */
+@media (max-width: 759px) {
+  .tabbar a, .tabbar button { flex: 1 1 0; min-width: 0; }
+  .tabbar a > span, .tabbar button > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+/* small iPhones: Kladde's tools slide sideways instead of being cut off; the colour swatches wrap */
+.kl-tools { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
+.kl-tools::-webkit-scrollbar { display: none; }
+.swatches { flex-wrap: wrap; }
+/* a dialog never gets wider than the screen: a long section name in a list (select) widened "New card" to 463 px on
+   a 320-px iPhone */
+.modal { max-width: calc(100vw - 24px); }
+.modal-body, .modal-body > *, .cd-form > * { min-width: 0; }
+select.field, .modal select, .modal input, .modal textarea { max-width: 100%; min-width: 0; }
+.cd-hangs { flex-wrap: wrap; }
+.cd-hangs select { flex: 1 1 0; }
+/* ------------------------------------------------------------------ 0.37.3 Feinschliff */
+/* settings on the phone: the rows are 0.37.2.1's; the page grid itself may shrink below its widest child too */
+.set-page { grid-template-columns: minmax(0, 1fr); }
+/* research: the chosen task shows its examples below as chips; "e. g." on its card would say the same twice */
+.rs-task.on .rs-task-ex { display: none; }
+/* Kladde: "Notes ›" reads as the way back to all notes, not as part of the title ("Notizen Notiz · …") */
+.kl-libbtn::after { content: '›'; margin-left: 4px; color: var(--muted); font-weight: 400; }
+/* Heute: the status bar at the bottom already says when the last sync was; the line on Heute keeps it on the phone only */
+@media (min-width: 760px) { .start-synced { display: none; } }
+/* Loom beside a project: "Think aloud" in one line, "ready" only as its dot (its word is the tooltip), so the name of
+   the chat and where it answers from stay readable */
+.talk-aloud { white-space: nowrap; flex: none; }
+.talk-head .talk-state { font-size: 0; flex: none; }
+.talk-head .talk-state::before { margin-right: 0; }
+/* control centre on a wide screen: the menu on the left already lists every page; the tiles under the map said it a
+   second time. On the phone (no menu) they stay. */
+@media (min-width: 900px) { .set-centre-rest > .set-group { display: none; } }
+/* the tabs on top: a name like "ScoreChip - IMMS" fits whole on a wide screen (was cut at 170 px with room left) */
+@media (min-width: 1280px) { .loom-tab { max-width: 240px; } }
+/* the project overview uses the width of a big screen (three tiles in a row instead of two and a third empty) */
+.main[data-view="projects"] > * { max-width: 1240px; }
+.tile-next.none > span:last-child { color: var(--muted); font-size: 13.5px; font-weight: 400; }
+.focus-btn.icon-only { padding: 0 8px; }
+.focus-btn.icon-only > span:last-child { display: none; }
+/* the "⋯" of a book always at the right of its line (it fell under the project label when that was longer) */
+.book-meta { flex-wrap: nowrap; }
+.book-meta > :not(.book-more) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+/* lists that scroll under Loom's round button on the phone end with room for it, so their last row can be reached */
+@media (max-width: 759px) { .lb-toc { padding-bottom: 72px; } }
+/* on the phone Loom's round button sits at the right; "Focus & priorities" goes to the left, where nothing covers it */
+@media (max-width: 759px) { .focus-rows-foot { justify-content: flex-start; } }
+.lb-ch-num.own { display: none; }
+/* the network's legend on the phone keeps clear of Loom's round button at the right */
+@media (max-width: 759px) { .net-legend { padding-right: 56px; } }

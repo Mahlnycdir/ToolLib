@@ -46,6 +46,7 @@ function build() {
   const seen = new Set();
   const add = (from, to, kind) => {
     if (!to || to === from) return;
+    if (/^https?:\/\//.test(to)) return;   // 0.37.3: a cited address is a source, not a missing node
     if (!nodes.has(to)) {   // a link into the void: remembered, shown as such, not drawn
       if (!missing.has(from)) missing.set(from, new Set());
       missing.get(from).add(to);

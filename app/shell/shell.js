@@ -1018,6 +1018,13 @@ export function startShell(root) {
 // under its usual place; is there something to tap, it rises above the bar that holds it (a row across the screen).
 // Pages that flow keep it where it is: their content scrolls past it and ends in room left for it (.main::after).
 const FULL_VIEWS = new Set(['research', 'net', 'kobra', 'kladde', 'library-open', 'source']);
+function inScroller(el, main) {
+  for (let up = el.parentElement; up && up !== main; up = up.parentElement) {
+    const o = getComputedStyle(up).overflowY;
+    if ((o === 'auto' || o === 'scroll') && up.scrollHeight > up.clientHeight + 4) return true;
+  }
+  return false;
+}
 function keepFabClear(fab, main) {
   const TAP = 'button, a[href], input, select, textarea, [role="button"], [role="tab"], [tabindex]:not([tabindex="-1"])';
   let queued = false;
@@ -1041,6 +1048,9 @@ function keepFabClear(fab, main) {
           const tap = el.closest(TAP);
           // a drawing surface or a page you can focus is not a button: the button may lie on it
           if (!tap || !main.contains(tap) || tap === main || tap.getBoundingClientRect().height > 120) continue;
+          // 0.37.3: a button in a list that scrolls is not a bar; it scrolls out from under Loom (lifting stopped the
+          // round button on the next row of buttons in the library's contents)
+          if (inScroller(tap, main)) continue;
           // the bar: the nearest box around the button that spans most of the screen and is not a whole page
           let bar = tap;
           for (let up = tap.parentElement; up && up !== main; up = up.parentElement) {
@@ -1054,6 +1064,8 @@ function keepFabClear(fab, main) {
         }
       }
       if (top === Infinity) return;
+      // never higher than the lower third: there it would lie on the content itself
+      if (vh - top + 10 > vh * 0.4) { fab.style.bottom = ''; fab.classList.remove('lifted'); return; }
       fab.style.bottom = `${Math.round(vh - top + 10)}px`;
       fab.classList.add('lifted');
     }

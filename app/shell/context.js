@@ -47,12 +47,19 @@ export function contextBox(d, { go, redraw }) {
     paintProject(c, p.slug);
     chips.append(c);
   }
-  if (focus && !inProjects.some((p) => p.path === focus.path)) {
+  // 0.37.3: a page belongs to the project of its library; the panel offered "Add to “Master Thesis”" on a page of it
+  const viaLib = d.type === 'page' && d.library ? projectsWith(d.library).filter((p) => !inProjects.some((x) => x.path === p.path)) : [];
+  for (const p of viaLib) {
+    const c = h('span', { class: 'chip chip-project', title: t('ctx.viaLibrary') }, h('a', { href: nodeHref(p.path) }, iconEl('target'), h('span', { text: p.title })));
+    paintProject(c, p.slug);
+    chips.append(c);
+  }
+  if (focus && !inProjects.some((p) => p.path === focus.path) && !viaLib.some((p) => p.path === focus.path)) {
     const add = h('button', { type: 'button', class: 'btn small ctx-focus-add' }, iconEl('plus'), h('span', { text: t('ctx.toFocus', { title: focus.title }) }));
     add.addEventListener('click', async () => { await addToProject(focus.path, [d.slug]); toast(t('ctx.added', { title: focus.title }), 'ok'); redraw(); });
     chips.append(add);
   }
-  const pick = h('button', { type: 'button', class: 'btn small ctx-add' }, iconEl('target'), h('span', { text: t(inProjects.length || focus ? 'ctx.other' : 'ctx.toProject') }));
+  const pick = h('button', { type: 'button', class: 'btn small ctx-add' }, iconEl('target'), h('span', { text: t(inProjects.length || viaLib.length || focus ? 'ctx.other' : 'ctx.toProject') }));
   pick.addEventListener('click', async () => {
     const rest = projects().filter((p) => !inProjects.some((x) => x.path === p.path));
     const choice = await actionSheet(t('ctx.toProject'), [...rest.map((p) => ({ label: p.title, value: p.path, icon: 'target' })), rest.length ? '-' : null, { label: t('create.project'), value: 'new', icon: 'plus' }].filter(Boolean));

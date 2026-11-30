@@ -135,18 +135,20 @@ export async function answerFrom(question, { lang = 'en', limit = 3, within = nu
 // ------------------------------------------------------------------ suggestions, always with a reason
 // Each is { key, text, why, chip: { label, act, arg } }; what you set aside (pref loom.dismissed) does not come again
 // the same day.
-export function suggestions({ max = 1, dismissed = [] } = {}) {
+// 0.37.3: `project` keeps the suggestions to that project (in its page Loom spoke of the focus project before);
+// `skipNext` leaves out the next step where the page already shows it (the light on Heute, the project's head).
+export function suggestions({ max = 1, dismissed = [], project = '', skipNext = false } = {}) {
   const out = [];
-  const f = focusProject();
-  if (f?.steps?.next) out.push({ key: `next:${f.path}:${f.steps.next}`, text: f.steps.next, why: 'next', whyArg: f.title, chip: { label: 'go', act: 'open', arg: f.path } });
-  const waiting = projects().filter((p) => p.state === 'active' && p.steps?.wait).slice(0, 1);
+  const f = project ? projects().find((p) => p.path === project) : focusProject();
+  if (f?.steps?.next && !skipNext) out.push({ key: `next:${f.path}:${f.steps.next}`, text: f.steps.next, why: 'next', whyArg: f.title, chip: { label: 'go', act: 'open', arg: f.path } });
+  const waiting = (project ? (f ? [f] : []) : projects().filter((p) => p.state === 'active')).filter((p) => p.steps?.wait).slice(0, 1);
   for (const p of waiting) {
     const step = (p.steps.list || []).find((x) => x.status === 'wait');
     if (step) out.push({ key: `wait:${p.path}:${step.text}`, text: step.text, why: 'wait', whyArg: p.title, chip: { label: 'open', act: 'open', arg: p.path } });
   }
-  const box = inbox();
+  const box = project ? [] : inbox();
   if (box.length) out.push({ key: `inbox:${box.length}`, text: String(box.length), why: 'inbox', chip: { label: 'open', act: 'open', arg: box[0].path } });
-  for (const x of pathsInProgress().slice(0, 1)) {
+  for (const x of project ? [] : pathsInProgress().slice(0, 1)) {
     const states = stepStates(x.node);
     out.push({ key: `path:${x.node.path}`, text: x.node.title, why: 'path', whyArg: `${doneCount(states)}/${x.node.pathSteps.length}`, chip: { label: 'go', act: 'open', arg: x.node.path } });
   }

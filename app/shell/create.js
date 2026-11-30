@@ -5,12 +5,22 @@ import { h, modal, promptDialog, toast, actionSheet, savePref } from '../service
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { capture } from '../services/notes.js';
-import { createProject, focusProject, projects, setFocus } from '../services/projects.js';
+import { createProject, focusProject, projects, setFocus, routeNextTo } from '../services/projects.js';
+import { nodeByPath } from '../services/search.js';
 import { newPageIn } from './library-home.js';
 import { createCard } from '../services/reader-cards.js';
 import { cardDialog } from './card-dialog.js';
 import { parseStart } from '../services/crawl.js';
 import { indexState } from '../services/search.js';
+
+// 0.37.3: the project whose page is open (#/n/projects/…), or null
+export function hereProject() {
+  const m = location.hash.match(/^#\/n\/(projects\/[^?#]+\.md)$/);
+  let path = '';
+  try { path = m ? m[1].split('/').map(decodeURIComponent).join('/') : ''; } catch { path = ''; }
+  const d = path ? nodeByPath(path) : null;
+  return d && d.type === 'project' && !d.conflict ? d : null;
+}
 import { nodeHref } from './node-view.js';
 import { photoButton, imageLine } from './photo.js';
 
@@ -46,15 +56,16 @@ const needsKnowledge = () => {
 // Catches a thought. In a project (or with one in focus) it goes there, otherwise into the inbox.
 export async function newNote({ text = '', project = '', ask = true, go } = {}) {
   if (needsKnowledge()) return null;
-  const into = project ? null : focusProject();
+  if (!project) project = hereProject()?.path || '';
+  const into = project ? nodeByPath(project) : focusProject();
   let body = text;
   if (ask || !body.trim()) {
-    body = await noteDialog({ text, target: into ? t('note.intoFocus', { title: into.title }) : project ? '' : t('note.intoInbox') });
+    body = await noteDialog({ text, target: into ? t('note.intoFocus', { title: into.title }) : t('note.intoInbox') });
     if (!body) return null;
   }
   try {
     const path = await capture(body, { project });
-    toast(into ? t('note.keptIn', { title: into.title }) : project ? t('note.kept') : t('note.keptInbox'), 'ok');
+    toast(into ? t('note.keptIn', { title: into.title }) : t('note.keptInbox'), 'ok');
     return path;
   } catch (e) { return failed(e); }
 }
@@ -112,7 +123,7 @@ export function newSnippet({ go, code = '', title = '' } = {}) {
 // A page (0.16.0): it belongs to a project, the one in focus or the one you pick; its pages open with the new page.
 export async function newPage({ go, title = '', project = '' } = {}) {
   if (needsKnowledge()) return null;
-  let target = project || focusProject()?.path || '';
+  let target = project || hereProject()?.path || focusProject()?.path || '';
   if (!target) {
     const list = projects().filter((p) => p.state !== 'done');
     const v = await actionSheet(t('create.page.where'), [...list.map((p) => ({ label: p.title, value: p.path, icon: 'target' })), '-', { label: t('research.into.new'), value: '__new', icon: 'plus' }]);
@@ -158,10 +169,11 @@ export const CREATORS = [
 
 // The menu behind "+": every creator with its letter. Resolves once something was started.
 export function createMenu({ go, paint } = {}) {
-  const focus = focusProject();
+  const here = hereProject();
+  const focus = here || focusProject();
   const grid = h('div', { class: 'create-grid' });
   let close = null;
-  const start = (c) => { close?.(true); setTimeout(() => c.run({ go }), 30); };
+  const start = (c) => { close?.(true); if (here && c.id !== 'project') routeNextTo(here.path); setTimeout(() => c.run({ go, ...(here ? { project: here.path } : {}) }), 30); };
   for (const c of CREATORS) {
     const tile = iconEl(c.icon, 'tile');
     paint?.(tile, c.accent);
@@ -169,7 +181,7 @@ export function createMenu({ go, paint } = {}) {
       tile, h('span', { class: 'create-text' }, h('span', { class: 'create-label', text: t(`create.${c.id}`) }), h('span', { class: 'create-hint muted small', text: t(`create.${c.id}.hint`) })),
       h('kbd', { text: c.key.toUpperCase() })));
   }
-  const body = h('div', {}, focus ? h('p', { class: 'create-focus small' }, iconEl('target'), h('span', { text: t('create.intoFocus', { title: focus.title }) })) : h('p', { class: 'muted small', text: t('create.noFocus') }), grid);
+  const body = h('div', {}, focus ? h('p', { class: 'create-focus small' }, iconEl('target'), h('span', { text: t(here ? 'create.intoHere' : 'create.intoFocus', { title: focus.title }) })) : h('p', { class: 'muted small', text: t('create.noFocus') }), grid);
   const onKey = (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const c = CREATORS.find((x) => x.key === e.key.toLowerCase());

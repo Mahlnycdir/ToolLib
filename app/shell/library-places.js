@@ -12,6 +12,7 @@ import { t } from '../i18n/i18n.js';
 import { nodeBySlug, nodeByPath, allNodes } from '../services/search.js';
 import { getNode } from '../services/nodes.js';
 import { loadPage, createPage, savePage, loadLibrary } from '../services/library-store.js';
+import { ownNumbers } from '../services/library-store.js';
 import { projectWorks } from '../services/projects.js';
 import { workOf, toBibtex, bibKeys, formatRef, sourceShelf, linkOf, STYLES } from '../services/cite.js';
 import { buildConcept } from '../services/concept.js';
@@ -41,7 +42,7 @@ export function overviewView(ctx) {
       h('h2', { text: ctx.project?.title || lib.title }),
       ctx.project?.goal ? h('p', { class: 'muted', text: ctx.project.goal }) : null),
     h('div', { class: 'lb-stats' }, stat(lib.chapters.length, 'library.over.chapters'), stat(pages.length, 'library.over.pages'),
-      h('div', { class: 'lb-stat' }, wordStat, h('span', { class: 'muted small', text: t('library.over.words') })), stat(cited.size, 'library.over.cited')),
+      h('div', { class: 'lb-stat' }, wordStat, h('span', { class: 'muted small', text: t('library.over.words') })), stat(cited.size, cited.size === 1 ? 'library.over.cited1' : 'library.over.cited')),
     goOn));
   // chapters as cards, each page with its length as a bar (longest page = full)
   const grid = h('div', { class: 'lb-ch-grid' });
@@ -58,7 +59,7 @@ export function overviewView(ctx) {
       h('span', { class: 'lb-len' }, bar));
     }));
     grid.append(h('article', { class: 'lb-ch-card' },
-      h('div', { class: 'lb-ch-card-head' }, h('span', { class: 'lb-ch-num', text: String(i + 1) }), h('h3', { text: c.title || t('library.chapter.untitled') }),
+      h('div', { class: 'lb-ch-card-head' }, ownNumbers(lib) ? null : h('span', { class: 'lb-ch-num', text: String(i + 1) }), h('h3', { text: c.title || t('library.chapter.untitled') }),
         h('button', { type: 'button', class: 'icon-btn', title: t('library.page.new'), 'aria-label': t('library.page.new'), html: icon('plus'), onclick: () => ctx.newPage(i) })),
       c.pages.length ? list : h('p', { class: 'muted small', text: t('library.chapter.empty') })));
   });

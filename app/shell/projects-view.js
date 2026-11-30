@@ -127,6 +127,13 @@ export function renderProjects(main, mod, { go }) {
 }
 
 // the ring of a project: steps done of all (svg)
+// 0.37.3: one way to write the share in a ring: "12 %" in German, "12%" in English, smaller for "100 %" (it touched
+// the ring), a dash without steps
+export function ringText(label, part, all = true) {
+  const n = Math.round(part * 100);
+  label.textContent = !all ? '–' : getLang() === 'de' ? `${n} %` : `${n}%`;
+  if (all && n >= 100) label.setAttribute('font-size', getLang() === 'de' ? 8 : 9);
+}
 export function progressRing(done, all, size = 44) {
   const part = all ? done / all : 0;
   const R = 18; const C = 2 * Math.PI * R;
@@ -138,7 +145,7 @@ export function progressRing(done, all, size = 44) {
   ring.append(circle('var(--line)'), circle('var(--accent, var(--light))', `${(part * C).toFixed(1)} ${C.toFixed(1)}`));
   const label = document.createElementNS(NS, 'text');
   for (const [k, v] of Object.entries({ x: 22, y: 25.5, 'text-anchor': 'middle', fill: 'currentColor', 'font-size': 10.5, 'font-weight': 650 })) label.setAttribute(k, v);
-  label.textContent = all ? `${Math.round(part * 100)}%` : '–';
+  ringText(label, part, all);
   ring.append(label);
   return ring;
 }
@@ -159,6 +166,9 @@ export function projectTile(d, { go } = {}) {
     type: 'button', class: `btn small focus-btn${rank ? ' on' : ''}`, 'aria-pressed': String(!!rank), title: t(rank ? 'focus.remove' : 'project.focus.hint'),
     onclick: (e) => { e.stopPropagation(); if (rank) removeFromFocus(d.path); else addToFocus(d.path); },
   }, iconEl('target'), h('span', { text: t(rank ? 'project.focus.on' : 'focus.add') }));
+  // 0.37.3: under "In focus" every tile said "In focus" again; there the button is only its icon (the tooltip says
+  // what it does)
+  if (rank) { focusBtn.classList.add('icon-only'); focusBtn.setAttribute('aria-label', t('focus.remove')); }
   const bar = h('div', { class: 'tile-sections', title: secCount(secs.length, cards) });
   for (const x of secs) {
     if (!x.items.length) continue;
@@ -177,7 +187,7 @@ export function projectTile(d, { go } = {}) {
     h('div', { class: 'tile-mid' }, progressRing(st.done || 0, all),
       h('div', { class: 'tile-text' },
         d.goal ? h('p', { class: 'tile-goal muted small', text: d.goal }) : null,
-        h('p', { class: 'tile-next' }, h('span', { class: 'muted small', text: t('project.next') }), h('span', { text: st.next || t(all ? 'steps.allDone' : 'project.next.none') })))),
+        h('p', { class: `tile-next${st.next ? '' : ' none'}` }, h('span', { class: 'muted small', text: t('project.next') }), h('span', { text: st.next || t(all ? 'steps.allDone' : 'project.next.none') })))),
     bar,
     h('div', { class: 'tile-foot muted small' },
       h('span', { text: secCount(secs.length, cards) }),
@@ -303,7 +313,8 @@ export async function renderProject(main, path, ctx) {
     if (v != null && v.trim() !== p.goal && await setProjectField(path, 'goal', v)) redraw();
   });
   const left = daysLeft(p);
-  const kicker = [t('lp.project'), inFocus ? t('project.focus.rank', { n: rank }) : '', left != null ? t(left >= 0 ? 'lp.daysLeft' : 'lp.overdue', { n: Math.abs(left) }) : '', p.state !== 'active' ? stateLabel(p.state) : ''].filter(Boolean).join(' · ');
+  // 0.37.3: the focus and its rank stand on the focus button beside it, not here as well
+  const kicker = [t('lp.project'), left != null ? t(left >= 0 ? 'lp.daysLeft' : 'lp.overdue', { n: Math.abs(left) }) : '', p.state !== 'active' ? stateLabel(p.state) : ''].filter(Boolean).join(' · ');
   const next = nextUp(p.steps || []);
   let nextBox = null;
   if (next) {
@@ -489,14 +500,15 @@ function ringSvg(part, size = 44) {
   }
   const label = document.createElementNS(NS, 'text');
   for (const [k, v] of Object.entries({ x: 22, y: 26, 'text-anchor': 'middle', fill: 'currentColor', 'font-size': 10.5, 'font-weight': 600 })) label.setAttribute(k, v);
-  label.textContent = `${Math.round(part * 100)} %`;
+  ringText(label, part);
   svg.append(label);
   return svg;
 }
 // 0.36.1: "1 section · 1 card", not "1 sections · 1 cards"
 const secCount = (n, cards) => `${t(n === 1 ? 'projects.section1' : 'projects.sectionN', { n })} · ${t(cards === 1 ? 'projects.card1' : 'projects.cardN', { n: cards })}`;
 const partOf = (p) => { const all = (p.steps || []).length; return all ? (p.steps || []).filter((x) => x.done).length / all : 0; };
-const daysLeft = (p) => (p.due ? Math.ceil((new Date(`${p.due}T23:59:59`).getTime() - Date.now()) / 86400000) : null);
+// 0.37.3: counted in calendar days like the tiles and Heute (the head said "14 days" where the tile said "13")
+const daysLeft = (p) => (p.due ? daysTo(p.due) : null);
 
 // 0.37.1 (ENTE: "wenn ich auf einen der Punkte klicke … automatisch dahin scrollen, x- und y-Achse"): the board
 // slides sideways to the section's column and the page scrolls to the section itself; it lights up a moment.

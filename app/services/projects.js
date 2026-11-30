@@ -747,8 +747,18 @@ function heldBy(d, has) {
   return false;
 }
 
+// 0.37.3: "+" on a project page makes the next new thing join that project, not the one in focus (for ten minutes or
+// until it happened once; a note or page goes there directly)
+let routed = null;
+export function routeNextTo(path, ms = 10 * 60e3) { routed = path ? { path, until: Date.now() + ms } : null; }
+function targetProject() {
+  if (routed && routed.until > Date.now()) { const d = nodeByPath(routed.path); if (d?.type === 'project' && !d.conflict) return d; }
+  routed = null;
+  return focusProject();
+}
+
 async function linkWaiting() {
-  const focus = focusProject();
+  const focus = targetProject();
   const paths = [...waiting];
   waiting.clear();
   if (!focus) return;
@@ -759,6 +769,7 @@ async function linkWaiting() {
   if (!slugs.length) return;
   try {
     await addToProject(focus.path, slugs);
+    routed = null;
     // views that show one of these nodes draw its project in
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('toollib:linked', { detail: paths }));
   } catch (e) { console.warn('Could not add to the project in focus', e); }
@@ -766,7 +777,7 @@ async function linkWaiting() {
 
 export function startAutoLink() {
   return onNoteChange((entries) => {
-    if (!focusPath()) return;
+    if (!focusPath() && !routed) return;
     for (const [path, what] of entries) if (what === 'added' && !path.startsWith('projects/')) waiting.add(path);
     if (!waiting.size) return;
     clearTimeout(timer);

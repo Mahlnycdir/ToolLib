@@ -35,7 +35,7 @@ import {
 } from '../services/start-store.js';
 import { problemBox } from './problem-ui.js';
 import { nodeHref, nodeTitle, typeLabel, typeTile } from './node-view.js';
-import { paintProject } from './projects-view.js';
+import { paintProject, ringText } from './projects-view.js';
 import { conflictActions } from './conflict-actions.js';
 import { formatTime, syncButton } from './views.js';
 import { widgetGrid } from './widget-frame.js';
@@ -121,7 +121,7 @@ export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
     foot.append(...[h('span', { class: 'know-count', text: t('home.knowledge.count', { count: stats.total }) }),
       s.last?.time ? h('span', { class: 'start-synced', text: t('status.sync.last', { time: formatTime(s.last.time) }) }) : null,
       s.error ? h('span', { class: 'error-text', text: s.error }) : null,
-      !isStandalone() ? h('span', { text: t({ ios: 'home.install.ios', mac: 'home.install.mac' }[platform()] || 'home.install.other') }) : null].filter(Boolean));
+      !isStandalone() ? h('span', { class: 'start-install', text: `${t('home.install.title')}: ${t({ ios: 'home.install.ios', mac: 'home.install.mac' }[platform()] || 'home.install.other')}` }) : null].filter(Boolean));
     const sync = syncButton(onSync, { primary: false });
     sync.classList.add('small', 'start-sync');
     foot.append(sync);
@@ -162,14 +162,21 @@ function focusCard({ go }) {
   ring.append(circle('var(--line)'), circle('var(--light)', `${(part * C).toFixed(1)} ${C.toFixed(1)}`));
   const label = document.createElementNS(NS, 'text');
   for (const [k, v] of Object.entries({ x: 22, y: 25.5, 'text-anchor': 'middle', fill: 'currentColor', 'font-size': 10, 'font-weight': 600 })) label.setAttribute(k, v);
-  label.textContent = all ? `${Math.round(part * 100)} %` : '–';
+  ringText(label, part, all);
   ring.append(label);
   return h('button', { type: 'button', class: 'loom-focus', onclick: () => go(nodeHref(f.path)) }, ring,
     h('span', { class: 'loom-focus-text' },
       h('span', { class: 'loom-focus-kicker', text: t('start.focus.kicker', { title: f.title }) }),
       h('span', { class: 'loom-focus-title', text: st.next || f.title }),
-      h('span', { class: 'loom-focus-sub', text: all ? t('start.focus.sub', { done: st.done, all }) : t('start.focus.noSteps') })),
+      h('span', { class: 'loom-focus-sub', text: [all ? t('start.focus.sub', { done: st.done, all }) : t('start.focus.noSteps'), dueText(f.due)].filter(Boolean).join(' · ') })),
     h('span', { class: 'loom-go', text: t('start.focus.go') }));
+}
+
+// 0.37.3: the deadline of the project in the light ("noch 14 Tage"), so it stands where you start the day
+function dueText(due) {
+  if (!due) return '';
+  const left = Math.round((new Date(`${due}T00:00:00`) - new Date(new Date().toDateString())) / 864e5);
+  return left === 0 ? t('due.today') : t(left > 0 ? 'lp.daysLeft' : 'lp.overdue', { n: Math.abs(left) });
 }
 
 // No project in focus: the light waits for one.
@@ -245,7 +252,7 @@ function startGrid(s, { go, ready, arranging, onArrange }) {
 const OWN = {
   // 0.33.0: the pieces that stood fixed on Heute until 0.32
   focus: ({ go, ready }) => (ready ? focusWidget({ go }) : null),
-  loom: ({ go }) => loomWidget({ go }),
+  loom: ({ go, s }) => loomWidget({ go, skipNext: s.widgets.includes('focus') }),   // 0.37.3: the light already shows the next step
   problem: ({ go, ready, s }) => (ready ? problemBox({ go, themes: s.themes || DEFAULT_THEMES, saveThemes: (list) => setStartThemes(list), only: 'field' }) : null),
   step: ({ go, ready, s }) => (ready ? problemBox({ go, themes: s.themes || DEFAULT_THEMES, only: 'step' }) : null),
   themes: ({ go, ready, s }) => (ready ? problemBox({ go, themes: s.themes || DEFAULT_THEMES, saveThemes: (list) => setStartThemes(list), only: 'ideas' }) : null),

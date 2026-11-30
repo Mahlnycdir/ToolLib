@@ -119,13 +119,13 @@ export function loomVoice({ go }) {
 }
 
 // 0.33.0: the widget on Heute. Speaking opens the conversation beside (Mac) or over the page (iPhone).
-export function loomWidget({ go }) {
+export function loomWidget({ go, skipNext = false }) {
   const card = loomVoice({ go });
   const mode = loomSuggest();
   const host = h('div', { class: 'loom-sugs' });
   const draw = () => {
     const dismissed = loadPref('loom.dismissed', []);
-    const list = mode === 'off' ? [] : suggestions({ max: mode === 'more' ? 3 : 1, dismissed: Array.isArray(dismissed) ? dismissed : [] });
+    const list = mode === 'off' ? [] : suggestions({ max: mode === 'more' ? 3 : 1, dismissed: Array.isArray(dismissed) ? dismissed : [], skipNext });
     host.replaceChildren(...list.map((x) => suggestRow(x, { go, redraw: draw })));
   };
   draw();

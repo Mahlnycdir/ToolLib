@@ -364,3 +364,7 @@ export function firstFormula(body) {
   const m = String(body).match(/^\s*\$\$([\s\S]*?)\$\$/m);
   return m ? m[1].trim() : '';
 }
+
+// 0.37.3: when your chapters carry their own numbers ("0. Introduction", "1. The model"), the counter in front of
+// them ("2  0. Introduction") stays away
+export const ownNumbers = (lib) => (lib?.chapters || []).some((c) => /^\s*\d+(\.\d+)*\.?\s/.test(c.title || ''));

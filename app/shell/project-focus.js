@@ -30,11 +30,23 @@ const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(
 const sectionName = (s) => s.title || (['collect', 'keep', 'apply'].includes(s.id) ? t(`station.${s.id}`) : s.id);
 const DEEP_KINDS = new Set(['link', 'derived', 'convention', 'cite', 'page']);
 
+// 0.37.3: a note's title is its first line, so its lead often said the title again; only what comes after it shows
+function leadAfterTitle(d, lang) {
+  const title = nodeTitle(d, lang).trim();
+  const lead = (nodeLead(d, lang) || '').trim();
+  const norm = (x) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  if (!title || !norm(lead).startsWith(norm(title))) return lead;
+  let i = 0; let k = 0;
+  const want = norm(title).replace(/ /g, '');
+  while (i < lead.length && k < want.length) { if (norm(lead[i]).replace(/ /g, '') === want[k]) k++; i++; }
+  return lead.slice(i).replace(/^[^\p{L}\p{N}$\\]+/u, '').trim();
+}
 function tile(d, { onclick, cls = '', meta = '' }) {
   const lang = getLang();
+  const lead = meta || leadAfterTitle(d, lang);
   const b = h('button', { type: 'button', class: `lf-tile ${cls}`, dataset: { path: d.path }, onclick },
     h('span', { class: 'lf-kind', text: typeLabel(d.type) }), h('b', { text: nodeTitle(d, lang) }),
-    meta || nodeLead(d, lang) ? h('span', { class: 'lf-meta', text: meta || nodeLead(d, lang) }) : null);
+    lead ? h('span', { class: 'lf-meta', text: lead }) : null);
   b.style.setProperty('--k', colourVar(typeColour(d.type)));
   return b;
 }

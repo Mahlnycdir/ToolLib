@@ -749,7 +749,7 @@ const WIDGET_BODY = {
       rm.addEventListener('click', async () => { await removeLink(path, i); redraw(); });
       return h('li', {}, iconEl('external'), h('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer', text: l.title }), rm);
     }));
-    const url = h('input', { class: 'field links-url', type: 'url', placeholder: 'https://…', 'aria-label': t('links.url'), inputmode: 'url', autocapitalize: 'off' });
+    const url = h('input', { class: 'field links-url', type: 'text', placeholder: 'https://…', 'aria-label': t('links.url'), inputmode: 'url', autocapitalize: 'off' });
     const title = h('input', { class: 'field links-title', type: 'text', placeholder: t('links.title'), 'aria-label': t('links.title') });
     const add = async () => {
       const u = url.value.trim();

@@ -13,6 +13,7 @@ import {
   addChapter, createPage, deleteChapter, deleteLibrary, deletePage, firstFormula, loadLibrary, loadPage, mergeLines, moveChapter,
   movePage, placePage, placeChapter, quoteMarkdown, renameChapter, renameLibrary, savePage, withSource,
 } from '../services/library-store.js';
+import { ownNumbers } from '../services/library-store.js';
 import { loadClipDoc, keepWork, clipFor } from '../services/research-store.js';
 import { startSearch } from '../services/research.js';
 import { knowledgeFor } from '../services/reader-cards.js';
@@ -147,7 +148,7 @@ export function mountLibrary(host, opts) {
         const v = await promptDialog(t('library.chapter.rename'), { value: c.title, validate: (x) => (x.trim() ? '' : t('library.needTitle')) });
         if (v && v.trim() !== c.title) { await renameChapter(state.lib.path, i, v); await reloadLib(); }
       });
-      const head = h('div', { class: 'lb-ch-head' }, h('span', { class: 'lb-ch-num', text: `${i + 1}` }), name, add, menu);
+      const head = h('div', { class: 'lb-ch-head' }, ownNumbers(lib) ? h('span', { class: 'lb-ch-num own' }) : h('span', { class: 'lb-ch-num', text: `${i + 1}` }), name, add, menu);
       const chapter = h('li', { class: 'lb-ch' }, head, c.pages.length ? list : h('p', { class: 'muted small lb-ch-empty', text: t('library.chapter.empty') }));
       // a chapter is picked up by its head; a page dropped on the head goes to its end (0.17.0: also with a finger)
       draggable(head, { data: { kind: 'chapter', index: i }, label: c.title });
@@ -713,7 +714,7 @@ export function mountLibrary(host, opts) {
       s.at ? h('span', { class: 'muted', text: ` · ${s.at}` }) : null,
       h('button', { type: 'button', class: 'icon-btn', title: t('reader.remove'), 'aria-label': t('reader.remove'), html: icon('trash'), onclick: () => { page.sources.splice(k, 1); changedMeta(); } }))));
     const title = h('input', { class: 'field', type: 'text', placeholder: t('library.source.title'), 'aria-label': t('library.source.title') });
-    const url = h('input', { class: 'field', type: 'url', placeholder: t('library.source.url'), 'aria-label': t('library.source.url') });
+    const url = h('input', { class: 'field', type: 'text', inputmode: 'url', placeholder: t('library.source.url'), 'aria-label': t('library.source.url') });
     const at = h('input', { class: 'field', type: 'text', placeholder: t('library.source.at'), 'aria-label': t('library.source.at') });
     const add = h('button', { type: 'button', class: 'btn small', onclick: () => {
       if (!title.value.trim()) { title.focus(); return; }

@@ -316,12 +316,14 @@ export function renderNet(main, { slug = '' } = {}) {
   // with planes the whole stack is framed; free in 3D the middle node stays in the middle
   const fitNow = () => { const f = state.mode === 'focus' && state.focus; if (f && planesFor(state, f) === 'none') net.fitAround(f); else net.fit(); };
   function paintLegend(s) {
+    // 0.37.3: the most frequent kinds first (before: the first nine met, so the 160 snippets had no entry)
     const seen = new Map();
     for (const nd of s.list) {
       const key = state.colourBy === 'type' ? nd.type : nd.area || '-';
-      if (!seen.has(key)) seen.set(key, nd.colour);
+      const was = seen.get(key);
+      seen.set(key, { colour: was?.colour || nd.colour, n: (was?.n || 0) + 1 });
     }
-    const items = [...seen].slice(0, 9).map(([key, colour]) => {
+    const items = [...seen].sort((a, b) => b[1].n - a[1].n).slice(0, 9).map(([key, { colour }]) => {
       const dot = h('span', { class: 'net-dot' });
       dot.style.setProperty('--c', colourVar(colour));
       return h('span', { class: 'net-legend-item' }, dot, h('span', { text: state.colourBy === 'type' ? typeLabel(key) : areaLabel(key) }));
