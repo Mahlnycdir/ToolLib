@@ -242,6 +242,8 @@ export function createNetCanvas({ interactive = true, flat = false, onSelect, on
       const spread = Math.sqrt(c.pts.reduce((s0, p) => s0 + (p[0] - cx) ** 2 + (p[1] - cy) ** 2 + (p[2] - cz) ** 2, 0) / c.pts.length);
       const [sx, sy, , f] = project(cx, cy, cz);
       const r = spread * f * cam.k * 1.35 + 26;
+      // 0.37.0: a cluster behind the camera (f < 0) has no glow (before: a negative radius threw)
+      if (!(r > 0) || !Number.isFinite(sx) || !Number.isFinite(sy)) continue;
       const colour = [...c.colours].sort((p, q) => q[1] - p[1])[0][0];
       const col = colourValue(colour);
       const gr = g.createRadialGradient(sx, sy, 0, sx, sy, r);

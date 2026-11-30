@@ -828,7 +828,7 @@ export function startShell(root) {
   // You are in the middle of something the open view holds (0.31.0): a dialog or sheet, the canvas on the whole
   // screen, or writing in an editor. A change from elsewhere then waits until you go to another page.
   const busyInMain = () => typingInMain() || !!document.querySelector('.modal-backdrop, .sheet-backdrop')
-    || document.body.classList.contains('pc-full-open')
+    || document.body.classList.contains('pc-full-open') || !!main.querySelector('.dictate-btn.on')
     || (main.contains(document.activeElement) && !!document.activeElement.closest('[contenteditable="true"], .cm-editor'));
 
   // ---------------------------------------------------------------- status bar
@@ -989,7 +989,8 @@ export function startShell(root) {
   // the project in focus took a node in: the node you look at shows it
   window.addEventListener('toollib:linked', (e) => {
     const route = currentRoute();
-    if (route.kind === 'node' && (e.detail || []).includes(route.path) && !typingInMain() && !document.querySelector('.modal-backdrop, .sheet-backdrop')) render();
+    // 0.37.0: also not while you write or dictate in the note's editor (before: only plain fields counted)
+    if (route.kind === 'node' && (e.detail || []).includes(route.path) && !busyInMain()) render();
   });
 
   renderCmd();

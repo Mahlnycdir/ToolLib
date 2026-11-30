@@ -370,37 +370,64 @@ export async function writeDown(pcm, { lang = speechLang().slice(0, 2), prompt =
 
 // ------------------------------------------------------------------ writing along while you speak (0.33.5)
 // ENTE: "Text in Echtzeit, dann sieht man, wo man ist". The recording is cut where you pause (0.7 s); each piece is
-// written down once you paused (final) and, while you still speak, every second or so as it stands (shown, then
-// replaced). Each piece gets your words and the end of what you said before as a hint, so the pieces join up.
+// written down once you paused (final) and, while you still speak, again and again as it stands. Each piece gets your
+// words and the end of what you said before as a hint, so the pieces join up.
+// 0.37.0 (Abschreiben im Strom, ENTE 19.11.: "Text erst nach erneutem Tippen statt als Vorschau"): the open piece is
+// written down about every half second while you speak; a word stands (stable) as soon as two passes in a row agree
+// on it from the start (LocalAgreement-2, like whisper-streaming); the rest is shown as still moving (tentative).
+// At a pause the piece is written down once more, whole, and that text counts.
 // "warte" at the end of a piece holds: the text keeps it out, and nothing is sent until you speak again.
-// For Python readers: a small loop (every 0.3 s) over a growing buffer, one request at a time.
+// For Python readers: a small loop (every 0.15 s) over a growing buffer, one request at a time.
 export const AUTO_SECONDS = 10;
+export const STREAM_MS = 500;
 const WAIT_WORD = { de: /(^|[\s,.;:!?…–-])warte(\s+mal)?[\s.,!?…]*$/i, en: /(^|[\s,.;:!?…–-])(wait|hold on)[\s.,!?…]*$/i };
 export function waitWord(text, lang = 'de') {
   const m = String(text || '').match(WAIT_WORD[lang] || WAIT_WORD.de);
   if (!m) return { text: String(text || ''), hold: false };
   return { text: text.slice(0, m.index + m[1].length).replace(/[\s,;:–-]+$/, '').trim(), hold: true };
 }
+// The words two passes agree on from the start (compared without case and punctuation; the newer pass's spelling).
+export function agreed(prev, next) {
+  const a = String(prev || '').split(/\s+/).filter(Boolean);
+  const b = String(next || '').split(/\s+/).filter(Boolean);
+  const key = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  let i = 0;
+  while (i < a.length && i < b.length && key(a[i]) === key(b[i]) && key(b[i])) i += 1;
+  return b.slice(0, i).join(' ');
+}
 // which engine writes along: 'mac', 'here' or '' (none: the recording is written down when it ends)
 export async function liveEngine() { return activeEngine(); }
-export function liveWriter(rec, { engine, lang = speechLang().slice(0, 2), prompt = '', onText = () => {} }) {
+// holdWord: false for dictation (0.37.0), where "warte" is just a word you say
+export function liveWriter(rec, { engine, lang = speechLang().slice(0, 2), prompt = '', onText = () => {}, every = STREAM_MS, holdWord = true }) {
   const R = rec.rate;
   const run = engine === 'mac' ? onMac : onHere;
   const finals = [];
   let seg = 0;
   let interim = '';
+  let stable = '';   // the words of the open piece two passes agreed on
+  let lastPass = '';
   let busy = false;
   let broken = false;
   let hold = false;
   let lastInterim = 0;
+  // the device's small model is slower: it writes along about once a second
+  const gap = engine === 'mac' ? every : Math.max(every, 900);
+  // the hint: what you said before this piece (not the piece itself, that would be its own answer)
   const hint = () => { const tail = finals.join(' ').slice(-240); return (tail ? `${prompt}${prompt ? '. ' : ''}${tail}` : prompt).slice(-800); };
-  const show = () => onText({ text: [...finals, interim].filter(Boolean).join(' '), hold });
+  const show = () => {
+    const done = finals.join(' ');
+    // the words of the newest pass beyond those that stand
+    const tentative = (interim ? interim.split(' ') : []).slice(stable ? stable.split(' ').length : 0).join(' ');
+    onText({ text: [done, stable, tentative].filter(Boolean).join(' '), stable: [done, stable].filter(Boolean).join(' '), tentative, hold });
+  };
   const write = async (from, to, quick = false) => clean(await run(await rec.slice(from, to), { lang, prompt: hint(), quick }));
   async function finalize(cut) {
     const from = seg;
     seg = cut;
+    stable = ''; lastPass = '';
     if (!rec.voiced(from, cut) || cut - from < R * 0.3) { interim = ''; show(); return; }
-    const w = waitWord(await write(from, cut), lang);
+    const said = await write(from, cut);
+    const w = holdWord ? waitWord(said, lang) : { text: said.trim(), hold: false };
     if (w.hold) hold = true; else if (w.text) hold = false;
     if (w.text) finals.push(w.text);
     interim = '';
@@ -415,15 +442,25 @@ export function liveWriter(rec, { engine, lang = speechLang().slice(0, 2), promp
       const open = (now - seg) / R;
       const voiced = rec.voiced(seg, now);
       if (voiced && (quiet >= 0.7 || open >= 25)) await finalize(quiet >= 0.7 ? Math.max(seg, now - Math.floor((quiet - 0.25) * R)) : now);
-      else if (voiced && open >= 1 && Date.now() - lastInterim > 900) { lastInterim = Date.now(); interim = (await write(seg, now, true)).replace(WAIT_WORD[lang] || WAIT_WORD.de, '$1').trim(); show(); }
-      else if (!voiced && open > 2) seg = now - Math.floor(0.3 * R);
+      else if (voiced && open >= 0.6 && Date.now() - lastInterim > gap) {
+        lastInterim = Date.now();
+        const raw = await write(seg, now, true);
+        const pass = (holdWord ? raw.replace(WAIT_WORD[lang] || WAIT_WORD.de, '$1') : raw).trim();
+        // what this pass and the one before agree on stands; it never shrinks within a piece
+        const ok = agreed(lastPass, pass);
+        const words = (x) => x.split(' ').filter(Boolean).length;
+        if (words(ok) >= words(stable)) stable = ok;
+        lastPass = pass;
+        interim = pass.replace(/\s+/g, ' ');
+        show();
+      } else if (!voiced && open > 2) seg = now - Math.floor(0.3 * R);
     } catch (e) { console.warn('speech: live', e); broken = true; } finally { busy = false; }
   }
-  const timer = setInterval(step, 300);
+  const timer = setInterval(step, 150);
   return {
     engine,
     get hold() { return hold; },
-    get said() { return finals.length > 0; },
+    get said() { return finals.length > 0 || !!stable; },
     get busy() { return busy; },
     get broken() { return broken; },
     async finish() {

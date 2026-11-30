@@ -24,6 +24,7 @@ import { askDelete } from './delete-node.js';
 import { nodeHref, nodeLead, nodeTitle, typeLabel, typeTile } from './node-view.js';
 import { renderMarkdown } from './markdown.js';
 import { createEditor } from './md-editor.js';
+import { dictateButton } from './dictate.js';
 import { offsetAtPoint } from './tap-place.js';
 import { newCard, newCrawl, newNote, newPage, newProject, newSnippet } from './create.js';
 import { openWriting } from './library-home.js';
@@ -376,7 +377,8 @@ export async function renderNote(main, path, ctx) {
   const saved = h('span', { class: 'muted small note-saved' });
   const save = async () => { try { if (await saveNote(path, text)) saved.textContent = t('research.saved'); } catch { saved.textContent = t('research.saveFailed'); } };
   const later = debounce(save, 1000);
-  const stopEditing = () => { later.cancel(); save().then(() => { if (!box.isConnected) return; showRead(); box.classList.remove('editing'); }); };
+  let dictating = false;
+  const stopEditing = () => { if (dictating) return; later.cancel(); save().then(() => { if (!box.isConnected) return; showRead(); box.classList.remove('editing'); }); };
   function startEditing(at = null) {
     box.classList.add('editing');
     if (!editor) {
@@ -387,6 +389,15 @@ export async function renderNote(main, path, ctx) {
     editor.setSelection(pos, pos);
   }
   const edit = h('button', { type: 'button', class: 'btn small note-edit', onclick: () => startEditing() }, iconEl('edit'), h('span', { text: t('node.edit') }));
+  // 0.37.0: dictating into the note, where the cursor is (at the end when you were not writing)
+  const dictate = dictateButton({ project: d ? projectsWith(d.slug)[0]?.path || '' : '', session: () => {
+    if (!box.classList.contains('editing') || !editor) startEditing();
+    dictating = true;
+    box.classList.add('dictating');
+    const s = editor.dictate();
+    const done = () => { dictating = false; box.classList.remove('dictating'); editor.focus(); };
+    return { show: s.show, end: (x) => { s.end(x); done(); }, cancel: () => { s.cancel(); done(); } };
+  } });
   showRead();
   view.addEventListener('click', (e) => {
     if (e.target.closest('a, button, input, summary, .copy-btn, .code-head')) return;
@@ -451,7 +462,7 @@ export async function renderNote(main, path, ctx) {
     if (history.length > 1) history.back(); else go('#/home');
   };
   const btn = (key, iconName, fn, cls = '') => h('button', { type: 'button', class: `btn small ${cls}`, onclick: fn }, iconEl(iconName), h('span', { text: t(key) }));
-  box.append(view, selBtn, host, h('div', { class: 'btn-row note-actions' }, edit, saved),
+  box.append(view, selBtn, host, h('div', { class: 'btn-row note-actions' }, edit, dictate, saved),
     h('h2', { text: t('note.then') }),
     h('div', { class: 'btn-row note-next' },
       btn('note.toProject', 'target', file, 'note-file'),

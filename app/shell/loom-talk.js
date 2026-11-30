@@ -13,15 +13,18 @@
 //   openTalk({ go }) / toggleTalk({ go })  the panel docked on the right (Mac) or over the page (iPhone); Alt+T
 //   sendToLoom(text, { go })               what the Loom widget on Heute hands over
 //
-// The conversation is kept on this device (pref loom.talk, the last 60 lines); nothing leaves the device.
+// The conversations are kept on this device; nothing leaves the device. 0.37.0: several chats per topic
+// (services/chats.js): a project's chat answers from that project's knowledge, from everything only when you say so
+// (the chip "Im ganzen Wissen", or the chat's menu); a chat can be renamed, saved as a note, card or page, archived
+// and deleted (with Undo).
 // For Python readers: respond() is a dispatcher (like a dict of handlers keyed by intent); every handler returns the
 // message Loom answers with, which is stored and drawn.
-import { h, toast, actionSheet, loadPref, savePref, confirmDialog } from '../services/ui.js';
+import { h, toast, actionSheet, loadPref, savePref, confirmDialog, promptDialog } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { nodeByPath, searchNodes } from '../services/search.js';
+import { nodeByPath, nodeBySlug, searchNodes } from '../services/search.js';
 import { capture, loadNote } from '../services/notes.js';
-import { connect } from '../services/relations.js';
+import { connect, neighbourhood } from '../services/relations.js';
 import { addToProject, focusPath, loadProject, nextUp, placeItem, sectionsOf } from '../services/projects.js';
 import { createCard } from '../services/reader-cards.js';
 import { answerFrom, nodeFor, suggestions, understand } from '../services/loom-mind.js';
@@ -36,9 +39,9 @@ import { MODULES } from './modules.js';
 import { SPEECH_LANGS, speechLang, setSpeechLang, record, isSilent, writeDown, vocabulary, keepForMac, wavOf, drain, loadHere, learnWords, liveEngine, liveWriter, warmUp, activeEngine, AUTO_SECONDS, MAX_SECONDS } from '../services/speech.js';
 import { hasHelper as hasHelperNow } from '../services/research.js';
 import { saveNote } from '../services/notes.js';
+import { addMessage, archiveChat, archivedChats, chatById, chatMarkdown, chatTitle, currentChat, deleteChat, editMessage, markSaved, newChat, onChatsChange, openChats, renameChat, selectChat, setWide } from '../services/chats.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
-const KEY = 'loom.talk';
 const slugOf = (path) => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '');
 // the language Loom listens in, recording and writing down: services/speech.js (0.33.4)
 export { SPEECH_LANGS, speechLang } from '../services/speech.js';
@@ -55,27 +58,26 @@ function placeNow() {
   return { project, node: project ? hereOf(project) : '' };
 }
 
-// ------------------------------------------------------------------ the conversation on this device
-const history = () => { const v = loadPref(KEY, []); return Array.isArray(v) ? v : []; };
+// ------------------------------------------------------------------ the conversations on this device (0.37.0)
 const panels = new Set();
-function push(msg) {
-  const id = `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-  const all = [...history(), { id, at: Date.now(), ...msg }].slice(-60);
-  savePref(KEY, all);
-  redrawAll();
-  return id;
-}
 const redrawAll = () => { for (const p of [...panels]) { if (p.isConnected) p.redraw(); else panels.delete(p); } };
-// a message written down roughly first, precisely later (0.33.4)
-function editMsg(id, patch) {
-  const all = history();
-  const m = all.find((x) => x.id === id);
-  if (!m) return false;
-  Object.assign(m, patch);
-  savePref(KEY, all);
-  redrawAll();
-  return true;
+onChatsChange(redrawAll);
+// a line into a chat (by default the current one) → its id
+const push = (msg, chat = '') => addMessage(chat || currentChat().id, msg);
+// a message written down roughly first, precisely later (0.33.4); found in whichever chat it is
+const editMsg = (id, patch) => editMessage(id, patch);
+const topicName = (path) => { const d = nodeByPath(path); return d ? nodeTitle(d) : ''; };
+const nameOf = (c) => chatTitle(c, { topicName, general: t('loom.chat.general') });
+
+// What a project's chat answers from (0.37.0): the project, what it holds, and what that is linked with (two steps,
+// not on through conventions and other projects, which would reach almost everything).
+export function projectScope(path) {
+  const d = nodeByPath(path);
+  if (!d) return null;
+  const { nodes } = neighbourhood(d.slug, { depth: 2, max: 800, through: (slug) => { const n = nodeBySlug(slug); return !!n && !['convention', 'project'].includes(n.type); } });
+  return new Set([...nodes.keys(), ...(Array.isArray(d.links) ? d.links : [])]);
 }
+const scopeOf = (c) => (c && c.topic && !c.wide && nodeByPath(c.topic) ? projectScope(c.topic) : null);
 // The Mac writes down what waited (0.33.4): the precise text replaces the quick one, in the conversation and in the
 // note it became; a voice message that waited becomes a note now, where you spoke it.
 async function applyPrecise(item, text) {
@@ -166,7 +168,7 @@ function itemsOf(list) {
   return list.map((x) => ({ path: x.d.path, title: nodeTitle(x.d, lang), type: x.d.type, quote: x.quote || '', tex: x.tex || '' }));
 }
 
-export async function respond(raw, { go }) {
+export async function respond(raw, { go, within = null }) {
   const text = String(raw || '').trim();
   const u = understand(text);
   const place = placeNow();
@@ -226,22 +228,25 @@ export async function respond(raw, { go }) {
       go(nodeHref(place.project));
       return { text: t('loom.deeper', { title: nodeTitle(d, lang) }), went: true };
     }
-    case 'ask': return answer(text, { lang });
+    case 'ask': return answer(text, { lang, within });
     default: {
       if (loadPref('loom.aloud', false)) return noteHere(text, { go });
-      const a = await answer(text, { lang, quiet: true });
-      if (a.items?.length) return a;
+      const a = await answer(text, { lang, quiet: true, within });
+      if (a.items?.length || a.chips?.[0]?.act === 'wide') return a;
       return { text: t('loom.say.what'), chips: [{ label: t('loom.chip.note'), act: 'note', arg: text }, { label: t('loom.chip.research'), act: 'research', arg: text }] };
     }
   }
 }
 
-async function answer(question, { lang, quiet = false }) {
-  const { found, query } = await answerFrom(question, { lang });
+async function answer(question, { lang, quiet = false, within = null }) {
+  const { found, query, outside = 0 } = await answerFrom(question, { lang, within });
+  // 0.37.0: more outside the project → one chip asks across everything, for this question only
+  const wide = within && outside ? [{ label: t('loom.chip.wide', { n: outside }), act: 'wide', arg: question }] : [];
   if (!found.length) {
+    if (wide.length) return { text: t('loom.answer.noneHere'), chips: [...wide, { label: t('loom.chip.note'), act: 'note', arg: question }] };
     return { text: quiet ? t('loom.say.what') : t('loom.answer.none'), chips: [{ label: t('loom.chip.research'), act: 'research', arg: query || question }, { label: t('loom.chip.note'), act: 'note', arg: question }] };
   }
-  return { text: found.length === 1 ? t('loom.answer.one') : t('loom.answer.some', { n: found.length }), items: itemsOf(found) };
+  return { text: found.length === 1 ? t('loom.answer.one') : t('loom.answer.some', { n: found.length }), items: itemsOf(found), ...(wide.length ? { chips: wide } : {}) };
 }
 
 async function attachTo(path, words = '') {
@@ -271,7 +276,7 @@ async function attachTo(path, words = '') {
   return { text: t('loom.attached', { title: nodeTitle(d) }) };
 }
 
-async function runChip(c, { go }) {
+async function runChip(c, { go, chat = '' }) {
   try {
     // a chip that leads somewhere: on the phone the conversation steps down to the lower half, so you see where
     // you are and can go on talking (0.33.1)
@@ -282,8 +287,100 @@ async function runChip(c, { go }) {
     if (c.act === 'note') reply = await noteHere(c.arg, { go });
     else if (c.act === 'card') { const n = await loadNote(c.arg).catch(() => null); reply = await cardFrom(n?.text || '', { fromNote: c.arg }); }
     else if (c.act === 'attach') reply = await attachTo(c.arg);
-    if (reply) push({ who: 'loom', project: placeNow().project, ...reply });
+    else if (c.act === 'wide') reply = await answer(c.arg, { lang: getLang() });
+    if (reply) push({ who: 'loom', project: placeNow().project, ...reply }, chat);
   } catch (e) { console.warn('Loom', e); toast(t('create.failed'), 'error', 5000); }
+}
+
+// ------------------------------------------------------------------ the chats (0.37.0)
+const when = (at) => {
+  const d = new Date(at);
+  const today = new Date();
+  return d.toDateString() === today.toDateString() ? d.toLocaleTimeString(getLang(), { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString(getLang(), { day: 'numeric', month: 'short' });
+};
+const chatItem = (c, now) => ({ label: nameOf(c), detail: `${c.topic ? topicName(c.topic) || c.topic : t('loom.chat.general')} · ${when(c.at)}${c.wide ? ` · ${t('loom.chat.scope.wide')}` : ''}`, icon: c.id === now ? 'check' : 'comment', value: c.id });
+// The list of chats: on a project page that project's chats, docked all of them; a new one; the archive.
+export async function switchChat({ embedded = false, project = '' } = {}) {
+  const now = (embedded ? currentChat(project) : currentChat()).id;
+  const list = (embedded ? openChats(project) : openChats()).slice(0, 14);
+  const here = embedded ? project : placeNow().project;
+  const items = list.map((c) => chatItem(c, now));
+  items.push('-');
+  if (here) items.push({ label: t('loom.chat.newIn', { title: topicName(here) || here }), icon: 'plus', value: 'new:here' });
+  if (!embedded) items.push({ label: t(here ? 'loom.chat.newGeneral' : 'loom.chat.new'), icon: 'plus', value: 'new:general' });
+  const arch = archivedChats();
+  if (arch.length) items.push({ label: t('loom.chat.archive', { n: arch.length }), icon: 'history', value: 'archive' });
+  const v = await actionSheet(t('loom.chat.chats'), items);
+  if (!v) return;
+  if (v === 'new:here') newChat(here);
+  else if (v === 'new:general') newChat('');
+  else if (v === 'archive') await showArchive();
+  else selectChat(v);
+}
+async function showArchive() {
+  const id = await actionSheet(t('loom.chat.archived'), archivedChats().slice(0, 30).map((c) => chatItem(c, '')));
+  if (!id) return;
+  const c = chatById(id);
+  if (!c) return;
+  const v = await actionSheet(nameOf(c), [{ label: t('loom.chat.restore'), icon: 'undo', value: 'back' }, { label: t('loom.chat.delete'), icon: 'trash', value: 'delete', danger: true }]);
+  if (v === 'back') { archiveChat(id, false); selectChat(id); toast(t('loom.chat.restored'), 'ok'); }
+  if (v === 'delete') await dropChat(c);
+}
+async function dropChat(c) {
+  if (c.msgs.length > 2 && !(await confirmDialog(t('loom.chat.delete'), t('loom.chat.deleteAsk', { title: nameOf(c), n: c.msgs.length }), { okLabel: t('loom.chat.delete'), danger: true }))) return;
+  const undo = deleteChat(c.id);
+  if (undo) toast(t('loom.chat.deleted'), 'info', 8000, { label: t('delete.undo'), run: () => { undo(); toast(t('delete.undone'), 'ok'); } });
+}
+// The chat's menu: rename, keep it (note, card, the project's pages), answer across everything, archive, delete.
+export async function chatActions(c, { go } = {}) {
+  if (!c) return;
+  const inProject = !!(c.topic && nodeByPath(c.topic));
+  const said = c.msgs.some((m) => m.text);
+  const items = [
+    { label: t('loom.chat.rename'), icon: 'edit', value: 'rename' },
+    '-',
+    { label: t('loom.chat.asNote'), icon: 'inbox', value: 'note', disabled: !said },
+    { label: t('loom.chat.asCard'), icon: 'blocks', value: 'card', disabled: !said },
+    inProject ? { label: t('loom.chat.asPage'), icon: 'file', value: 'page', disabled: !said } : null,
+    inProject ? '-' : null,
+    inProject ? { label: t(c.wide ? 'loom.chat.narrow' : 'loom.chat.widen'), detail: t(c.wide ? 'loom.chat.narrow.hint' : 'loom.chat.widen.hint'), icon: c.wide ? 'target' : 'globe', value: 'wide' } : null,
+    '-',
+    { label: t('loom.chat.toArchive'), icon: 'history', value: 'archive' },
+    { label: t('loom.chat.delete'), icon: 'trash', value: 'delete', danger: true },
+  ].filter(Boolean);
+  const v = await actionSheet(nameOf(c), items);
+  if (!v) return;
+  try {
+    if (v === 'rename') {
+      const name = await promptDialog(t('loom.chat.rename'), { value: nameOf(c), okLabel: t('action.save') });
+      if (name != null) renameChat(c.id, name);
+    } else if (v === 'wide') setWide(c.id, !c.wide);
+    else if (v === 'archive') { archiveChat(c.id, true); toast(t('loom.chat.archivedOne'), 'info', 6000, { label: t('delete.undo'), run: () => { archiveChat(c.id, false); selectChat(c.id); } }); }
+    else if (v === 'delete') await dropChat(c);
+    else await keepChat(c, v, { go });
+  } catch (e) { console.warn('chat', e); toast(t('create.failed'), 'error', 5000); }
+}
+// A chat as a note, a card or a page of its project; the chat remembers where it went.
+async function keepChat(c, how, { go }) {
+  const title = nameOf(c);
+  const body = chatMarkdown(c, { me: t('loom.chat.me'), loom: 'Loom', slugOf });
+  let path = '';
+  if (how === 'note') path = await capture(`${t('loom.chat.noteTitle', { title })}\n\n${body}`, { project: c.topic && nodeByPath(c.topic) ? c.topic : '' });
+  else if (how === 'card') {
+    const { cardDialog } = await import('./card-dialog.js');
+    const values = await cardDialog({ text: body, title, kind: 'term' });
+    if (!values) return;
+    path = await createCard({ ...values, section: '', work: null, clipSlug: '' });
+    if (c.topic && nodeByPath(c.topic)) await addToProject(c.topic, [slugOf(path)]);
+  } else if (how === 'page') {
+    const { newPageIn } = await import('./library-home.js');
+    const { savePage } = await import('../services/library-store.js');
+    path = await newPageIn(c.topic, title);
+    await savePage(path, { body });
+  }
+  if (!path) return;
+  markSaved(c.id, path);
+  toast(t(`loom.chat.saved.${how}`), 'ok', 6000, { label: t('loom.chip.open'), run: () => go?.(how === 'page' ? '#/m/library' : nodeHref(path)) });
 }
 
 // ------------------------------------------------------------------ the panel
@@ -304,12 +401,23 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
   const aloud = h('button', { type: 'button', class: 'chip talk-aloud', 'aria-pressed': String(!!loadPref('loom.aloud', false)), title: t('loom.aloud.hint') }, iconEl('wave'), h('span', { text: t('loom.aloud') }));
   const state = h('span', { class: 'talk-state', text: t('loom.ready') });
   const close = onClose ? h('button', { type: 'button', class: 'icon-btn small talk-close', 'aria-label': t('action.close'), title: t('action.close'), html: icon('close'), onclick: onClose }) : null;
-  const photo = photoButton({ cls: 'small', onPath: async (path) => { push({ who: 'me', text: t('loom.photo.me'), project: placeNow().project }); const r = await noteHere(`${imageLine(path)}\n\n${field.value.trim()}`.trim(), { go }); field.value = ''; push({ who: 'loom', ...r }); } });
-  const head = h('header', { class: 'talk-head' }, h('span', { class: 'talk-mark' }, loomMark(18), h('b', { text: embedded ? t('loom.aloud.title') : 'Loom' })), state, aloud, close);
+  // the chat shown here (0.37.0): on a project page that project's current chat, docked the current one overall
+  const chat = () => (embedded ? currentChat(project) : currentChat());
+  const photo = photoButton({ cls: 'small', onPath: async (path) => { const c = chat().id; push({ who: 'me', text: t('loom.photo.me'), project: placeNow().project }, c); const r = await noteHere(`${imageLine(path)}\n\n${field.value.trim()}`.trim(), { go }); field.value = ''; push({ who: 'loom', ...r }, c); } });
+  const chatName = h('b', { class: 'talk-chat-name' });
+  const chatScope = h('small', { class: 'talk-chat-scope' });
+  const chatBtn = h('button', { type: 'button', class: 'talk-chat', 'aria-haspopup': 'menu', title: t('loom.chat.switch') }, h('span', { class: 'talk-chat-text' }, chatName, chatScope), iconEl('chevronDown', 'talk-chat-more'));
+  const chatMenu = h('button', { type: 'button', class: 'icon-btn small talk-menu', 'aria-label': t('loom.chat.menu'), title: t('loom.chat.menu'), html: icon('more') });
+  const head = h('header', { class: 'talk-head' }, h('span', { class: 'talk-mark' }, loomMark(18)), chatBtn, state, aloud, chatMenu, close);
+  chatBtn.addEventListener('click', () => switchChat({ embedded, project }));
+  chatMenu.addEventListener('click', () => chatActions(chat(), { go }));
   // the phone (0.33.1): a handle on top; tap it to switch between the whole screen and the lower half
   const grab = embedded ? null : h('button', { type: 'button', class: 'talk-grab', 'aria-label': t('loom.half'), title: t('loom.half'), onclick: () => el.classList.toggle('half') });
   const hint = h('p', { class: 'talk-hint', hidden: true });
-  el.append(...[grab, head, list, hint, h('div', { class: 'talk-bar' }, wave, field, photo, langBtn, sendBtn, mic)].filter(Boolean));
+  const liveFirm = h('span', { class: 'live-firm' });
+  const liveMoving = h('span', { class: 'live-moving' });
+  const liveBox = h('div', { class: 'talk-live', 'aria-hidden': 'true' }, liveFirm, liveMoving);
+  el.append(...[grab, head, list, hint, h('div', { class: 'talk-bar' }, wave, field, liveBox, photo, langBtn, sendBtn, mic)].filter(Boolean));
   field.addEventListener('focus', () => el.classList.remove('half'));
 
   aloud.addEventListener('click', () => {
@@ -335,7 +443,7 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
       })));
     }
     if (m.made) box.append(h('a', { class: 'talk-made', href: m.made.href, text: `+ ${m.made.label}` }));
-    if (m.chips?.length) box.append(h('div', { class: 'talk-chips' }, m.chips.map((c) => h('button', { type: 'button', class: 'loom-chip', text: c.label, onclick: () => runChip(c, { go }) }))));
+    if (m.chips?.length) box.append(h('div', { class: 'talk-chips' }, m.chips.map((c) => h('button', { type: 'button', class: 'loom-chip', text: c.label, onclick: () => runChip(c, { go, chat: chat().id }) }))));
     return box;
   }
   function suggestBox() {
@@ -347,8 +455,11 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
     return h('div', { class: 'talk-suggest' }, items.map((x) => suggestRow(x, { go, redraw })));
   }
   function redraw() {
-    const all = history().filter((m) => !embedded || m.project === project);
-    const shown = all.slice(-30);
+    const c = chat();
+    chatName.textContent = nameOf(c);
+    chatScope.textContent = !c.topic ? t('loom.chat.scope.all') : c.wide ? t('loom.chat.scope.wide') : embedded ? t('loom.chat.scope.here') : t('loom.chat.scope.project', { title: topicName(c.topic) || c.topic });
+    el.classList.toggle('chat-wide', !!c.wide);
+    const shown = c.msgs.slice(-40);
     list.replaceChildren(...(shown.length ? shown.map(drawMsg) : [h('div', { class: 'talk-empty' }, h('p', { class: 'muted small', text: t(embedded ? 'loom.talk.emptyProject' : 'loom.talk.empty') }),
       h('p', { class: 'muted small talk-how', text: t('loom.talk.how') }))]), ...[suggestBox()].filter(Boolean));
     list.scrollTop = list.scrollHeight;
@@ -372,17 +483,19 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
       if (changed) learnWords(said.text, text);
       spoken = said.precise ? 'mac' : said.later && !changed ? 'here' : 'device';
     }
-    const at = embedded ? project : placeNow().project;
-    if (embedded && project) setTalkPlace(project);
-    const msg = push({ who: 'me', text, project: at, ...(spoken ? { spoken } : {}) });
+    const c = chat();
+    // a project's chat notes into its project (also when it is open in the docked panel elsewhere)
+    const at = embedded ? project : c.topic && nodeByPath(c.topic) ? c.topic : placeNow().project;
+    if (at) setTalkPlace(at);
+    const msg = push({ who: 'me', text, project: at, ...(spoken ? { spoken } : {}) }, c.id);
     state.textContent = t('loom.thinking');
     const before = lastMade;
     try {
-      const reply = await respond(text, { go });
+      const reply = await respond(text, { go, within: scopeOf(c) });
       const { went, ...rest } = reply;
-      push({ who: 'loom', project: reply.project ?? at, ...rest });
+      push({ who: 'loom', project: reply.project ?? at, ...rest }, c.id);
       if (went) peekTalk();
-    } catch (e) { console.warn('Loom', e); push({ who: 'loom', text: t('loom.failed'), project: at }); }
+    } catch (e) { console.warn('Loom', e); push({ who: 'loom', text: t('loom.failed'), project: at }, c.id); }
     state.textContent = t('loom.ready');
     const done = { msg, note: lastMade !== before ? lastMade : '', project: at };
     if (said && spoken === 'here') await keepForMac({ ...said.keep, rough: text, msg: done.msg, note: done.note, project: done.project }).catch(() => {});
@@ -418,7 +531,7 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
     if (ms) hintTimer = setTimeout(() => { hint.hidden = true; }, ms);
   };
   const clock = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
-  const micIdle = () => { field.placeholder = t('loom.talk.placeholder'); mic.innerHTML = icon('mic'); mic.setAttribute('aria-pressed', 'false'); mic.title = t('loom.mic'); mic.setAttribute('aria-label', t('loom.mic')); el.classList.remove('listening', 'live-text'); el.style.removeProperty('--level'); field.readOnly = false; };
+  const micIdle = () => { field.placeholder = t('loom.talk.placeholder'); mic.innerHTML = icon('mic'); mic.setAttribute('aria-pressed', 'false'); mic.title = t('loom.mic'); mic.setAttribute('aria-label', t('loom.mic')); el.classList.remove('listening', 'live-text'); el.style.removeProperty('--level'); field.readOnly = false; liveFirm.textContent = ''; liveMoving.textContent = ''; };
   const autoSend = () => loadPref('loom.autoSend', true) !== false;
   // the small model on this device: asked once before it is fetched (about 230 MB)
   const mayLoad = async () => {
@@ -449,8 +562,9 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
     field.value = base;
     showSend();
     if (res.later) {
-      const at = embedded ? project : placeNow().project;
-      const msg = push({ who: 'me', text: t('loom.voice.waiting', { time: clock(seconds) }), project: at, spoken: 'waiting' });
+      const c = chat();
+      const at = embedded ? project : c.topic || placeNow().project;
+      const msg = push({ who: 'me', text: t('loom.voice.waiting', { time: clock(seconds) }), project: at, spoken: 'waiting' }, c.id);
       await keepForMac({ wav: wavOf(pcm), lang, prompt, rough: '', msg, note: '', project: at, seconds });
       return;
     }
@@ -516,10 +630,15 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
       liveEngine().then((engine) => {
         if (!engine || rec !== r) return;
         r.canLater = engine === 'here' && hasHelperNow();
-        live = liveWriter(r, { engine, lang, prompt: r.prompt, onText: ({ text }) => {
+        live = liveWriter(r, { engine, lang, prompt: r.prompt, onText: ({ text, tentative }) => {
           if (rec !== r) return;
           field.value = base ? `${base} ${text}` : text;
           el.classList.toggle('live-text', !!field.value);
+          // 0.37.0: while you speak a copy of the field shows the words that stand, and lighter those still moving
+          // (a text field cannot colour a part of its text)
+          const firm = tentative && field.value.endsWith(tentative) ? field.value.slice(0, field.value.length - tentative.length).trimEnd() : field.value;
+          liveFirm.textContent = firm;
+          liveMoving.textContent = tentative && firm ? ` ${tentative}` : tentative || '';
           fitField();
         } });
       }).catch(() => {});

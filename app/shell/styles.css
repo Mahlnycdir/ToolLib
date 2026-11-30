@@ -3810,3 +3810,29 @@ math[display="block"] { display: block; overflow-x: auto; max-width: 100%; }
   .focus-widget .loom-focus .loom-go { display: flex; justify-content: center; width: 100%; height: 48px; box-sizing: border-box; font-size: 15px; }
   .focus-widget .loom-focus .loom-focus-text { flex: 1 1 0; }
 }
+
+/* ------------------------------------------------------------------ 0.37.0 Gespräche und Sprache */
+/* the chat in the head: its name and what it answers from; a tap shows the chats */
+.talk-chat { display: inline-flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; padding: 4px 6px; margin-left: -4px; border: 0; border-radius: 8px; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.talk-chat:hover, .talk-chat:focus-visible { background: rgba(127, 127, 127, 0.12); }
+.talk-chat-text { display: flex; flex-direction: column; min-width: 0; }
+.talk-chat-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 22ch; }
+.talk-chat-scope { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30ch; }
+.loom-talk.chat-wide .talk-chat-scope { color: var(--accent); }
+.talk-chat .talk-chat-more { width: 14px; height: 14px; opacity: 0.6; flex: none; }
+.talk-head .talk-state { margin-left: auto; }
+.talk-head .talk-menu { flex: none; }
+/* writing along: the words that stand, and lighter those still moving (a copy of the field while you speak) */
+.talk-live { display: none; flex: 1; min-width: 0; font-size: 14px; line-height: 1.4; padding: 8px 0; max-height: 120px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.loom-talk.listening.live-text .talk-live { display: block; }
+.loom-talk.listening.live-text .talk-in { display: none; }
+.live-moving, .cm-dictate-moving { color: var(--muted); font-style: italic; }
+/* dictation in notes and pages */
+.dictate-btn.on { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 0 calc(var(--level, 0) * 6px) rgba(127, 127, 127, 0.18); }
+.note-view.dictating .note-saved, .dictating .note-saved { opacity: 0.4; }
+.pe-tools .pe-dictate { flex: none; }
+@media (max-width: 759px) {
+  .talk-chat-name { max-width: 16ch; }
+  .talk-chat-scope { max-width: 22ch; }
+  .pe-tools .pe-dictate span:not(.icon) { display: none; }
+}

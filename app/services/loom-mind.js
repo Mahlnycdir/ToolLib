@@ -99,11 +99,14 @@ function sentences(md) {
 }
 
 // The best few sentences for a question, each from one node, with the formula of a card when it has one.
-export async function answerFrom(question, { lang = 'en', limit = 3 } = {}) {
+// within (0.37.0): a Set of slugs, the knowledge of the chat's project; a hit outside it is only counted (outside)
+export async function answerFrom(question, { lang = 'en', limit = 3, within = null } = {}) {
   const words = keyWords(question);
   const query = words.join(' ');
-  if (!query) return { found: [], query };
-  const hits = searchNodes(query, { limit: 8 }).filter((d) => !['project', 'library', 'research'].includes(d.type));
+  if (!query) return { found: [], query, outside: 0 };
+  const all = searchNodes(query, { limit: within ? 40 : 8 }).filter((d) => !['project', 'library', 'research'].includes(d.type));
+  const hits = within ? all.filter((d) => within.has(d.slug)).slice(0, 8) : all;
+  const outside = within ? all.length - all.filter((d) => within.has(d.slug)).length : 0;
   const stems = [...new Set(words.map((w) => stem(w)))];
   const hit = (list) => stems.filter((q) => list.some((w) => near(q, w))).length;
   const scored = [];
@@ -126,7 +129,7 @@ export async function answerFrom(question, { lang = 'en', limit = 3 } = {}) {
     scored.push({ d, quote, tex: firstFormula(body) || '', score: (best?.score || 0.1) + 0.3 / (rank + 1) });
   }
   scored.sort((a, b) => b.score - a.score);
-  return { found: scored.slice(0, limit), query };
+  return { found: scored.slice(0, limit), query, outside };
 }
 
 // ------------------------------------------------------------------ suggestions, always with a reason

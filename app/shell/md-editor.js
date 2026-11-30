@@ -11,7 +11,7 @@ import {
   syntaxHighlighting, HighlightStyle, bracketMatching, StreamLanguage, LanguageDescription, autocompletion, completionKeymap,
   closeBrackets, closeBracketsKeymap, snippet, startCompletion, acceptCompletion, completionStatus, searchKeymap,
   highlightSelectionMatches, markdown, markdownLanguage, python, javascript, yaml, shell, stex, tags,
-  insertNewlineContinueMarkup, deleteMarkupBackward,
+  insertNewlineContinueMarkup, deleteMarkupBackward, StateField, StateEffect, Transaction, WidgetType,
 } from '../../vendor/editor/editor.js';
 import { h } from '../services/ui.js';
 import { loadPref } from '../services/prefs.js';
@@ -300,6 +300,27 @@ export function replaceAll(view, r) {
 // A change from outside (sync, merge) is not your typing: it does not count as an edit of yours.
 const External = Annotation.define();
 
+// Dictation (0.37.0): the words still moving, shown lighter after those that stand; a picture, not text.
+const setMoving = StateEffect.define();
+class MovingWords extends WidgetType {
+  constructor(text) { super(); this.text = text; }
+  eq(o) { return o.text === this.text; }
+  toDOM() { return h('span', { class: 'cm-dictate-moving', text: this.text }); }
+  ignoreEvent() { return true; }
+}
+const movingField = StateField.define({
+  create: () => Decoration.none,
+  update(deco, tr) {
+    let next = deco.map(tr.changes);
+    for (const e of tr.effects) {
+      if (!e.is(setMoving)) continue;
+      next = e.value && e.value.text ? Decoration.set([Decoration.widget({ widget: new MovingWords(e.value.text), side: 1 }).range(e.value.at)]) : Decoration.none;
+    }
+    return next;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
 // ------------------------------------------------------------------ the editor
 export function createEditor(host, opts = {}) {
   const compartments = { lists: new Compartment(), brackets: new Compartment() };
@@ -319,6 +340,7 @@ export function createEditor(host, opts = {}) {
     compartments.lists.of(loadPref('editor.lists', true) !== false ? listKeys() : []),
     syntaxHighlighting(style),
     mathMarks,
+    movingField,
     compartments.brackets.of(brackets ? [closeBrackets(), keymap.of(closeBracketsKeymap)] : []),
     EditorState.languageData.of(() => [{ closeBrackets: { brackets: ['(', '[', '{', '$'] } }]),
     autocompletion({ override: [completer(opts)], icons: false, activateOnTyping: true, closeOnBlur: true, maxRenderedOptions: 60, addToOptions: [] }),
@@ -408,6 +430,32 @@ export function createEditor(host, opts = {}) {
       const pre = a === 0 ? '' : before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
       const post = b >= doc.length ? '\n' : after.startsWith('\n\n') ? '' : after.startsWith('\n') ? '\n' : '\n\n';
       view.dispatch({ changes: { from: a, to: b, insert: pre + md + post }, selection: { anchor: a + pre.length + md.length }, scrollIntoView: true, userEvent: 'input' });
+    },
+    // Dictation (0.37.0): what you say goes in where the cursor is, while you speak; show(firm, moving) puts the words
+    // that stand into the text and those still moving after them (lighter, not yet text); end(text) leaves the final
+    // text, one step for Undo; cancel() takes it all back out.
+    dictate() {
+      const from = view.state.selection.main.head;
+      const before = view.state.doc.sliceString(Math.max(0, from - 1), from);
+      const lead = from > 0 && before && !/\s/.test(before) ? ' ' : '';
+      let len = 0;
+      const quiet = Transaction.addToHistory.of(false);
+      const put = (text, moving, history = false) => {
+        const ins = text ? lead + text : '';
+        view.dispatch({
+          changes: { from, to: from + len, insert: ins },
+          selection: { anchor: from + ins.length },
+          effects: setMoving.of({ at: from + ins.length, text: moving ? `${ins ? ' ' : lead}${moving}` : '' }),
+          scrollIntoView: true,
+          ...(history ? { userEvent: 'input.dictate' } : { annotations: quiet }),
+        });
+        len = ins.length;
+      };
+      return {
+        show(firm, moving = '') { put(String(firm || '').trim(), String(moving || '').trim()); },
+        end(text) { put('', ''); put(String(text || '').trim(), '', true); },
+        cancel() { put('', ''); },
+      };
     },
     // A LaTeX template (#1 … #0) at the cursor; outside a formula it comes in $ … $.
     insertTemplate(template, { display = false } = {}) {

@@ -12,6 +12,7 @@ import { renderMarkdown, exportMarkdown } from './markdown.js';
 import { searchNodes, nodeBySlug, allNodes } from '../services/search.js';
 import { nodeHref } from './node-view.js';
 import { createEditor } from './md-editor.js';
+import { dictateButton } from './dictate.js';
 import { keyTitle } from '../services/keys.js';
 import { saveImage, assetUrl, savePlot } from '../services/assets.js';
 import { openTexPalette } from './tex-palette.js';
@@ -208,7 +209,9 @@ export function mountEditor(opts) {
     start: () => split || 50,
     move: (v, dx) => { split = clamp(v + (dx / Math.max(1, wrapEl.clientWidth)) * 100, 20, 80); setSplit(split); },
     done: () => savePref('library.split', split), reset: () => { split = 0; setSplit(0); } }));
-  el.append(h('div', { class: 'pe-head' }, title, helpsBox), h('div', { class: 'pe-tools' }, bar, modes, status), wrapEl);
+  // 0.37.0: dictating into the page, where the cursor is
+  const dictate = dictateButton({ cls: 'btn small pe-dictate', session: () => editor.dictate() });
+  el.append(h('div', { class: 'pe-head' }, title, helpsBox), h('div', { class: 'pe-tools' }, bar, dictate, modes, status), wrapEl);
 
   // ---------------------------------------------------------------- what the completion offers
   const linkHits = (q) => {
