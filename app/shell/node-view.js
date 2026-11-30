@@ -1,4 +1,5 @@
 // Reading the knowledge: the view of one node and the Python cheatsheet with all snippets.
+import { pageHead } from './views.js';
 import { diagramFor, loopDiagramBox } from './loop-diagram.js';
 import { h, toast, copyText, confirmDialog } from '../services/ui.js';
 import { loadPref, savePref } from '../services/prefs.js';
@@ -360,9 +361,7 @@ export async function renderNode(main, path, ctx) {
 
 // ------------------------------------------------------------------ Python cheatsheet
 export function renderCheatsheet(main, mod, { go }) {
-  const head = h('div', { class: 'module-head' },
-    iconEl(mod.icon, 'tile big'),
-    h('div', {}, h('h1', { class: 'view-title', text: t(`module.${mod.id}.name`) }), h('p', { class: 'lead', text: t(`module.${mod.id}.desc`) })));
+  const head = pageHead({ kicker: t('rail.group.know'), title: t(`module.${mod.id}.name`), lead: t(`module.${mod.id}.desc`) });
   const input = h('input', { class: 'field', type: 'search', placeholder: t('cheatsheet.filter'), 'aria-label': t('cheatsheet.filter'), autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
   const list = h('div', { class: 'snippets' });
 

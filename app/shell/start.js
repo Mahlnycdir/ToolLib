@@ -31,10 +31,9 @@ import { trail } from '../services/trail.js';
 import { newBlockId } from '../services/widget-store.js';
 import {
   DEFAULT_START, DEFAULT_THEMES, START_WIDGETS, addStartBlock, cachedStart, loadStart, onStartChange, removeStartWidget, restoreStartWidget, saveStartBlock, saveStartContent, setPult, setStartLayout,
-  setStartThemes, setStartWidgets, startSnapshot,
+  setStartThemes, setStartWidgets, startSnapshot, restoreOldOrder,
 } from '../services/start-store.js';
 import { problemBox } from './problem-ui.js';
-import { CREATORS } from './create.js';
 import { nodeHref, nodeTitle, typeLabel, typeTile } from './node-view.js';
 import { paintProject } from './projects-view.js';
 import { conflictActions } from './conflict-actions.js';
@@ -60,15 +59,9 @@ export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
   const ready = indexState().ready;
 
   // ---------------------------------------------------------------- the head (fixed): the date, a greeting, arrange, create
-  const verbs = h('div', { class: 'verbs', role: 'group', 'aria-label': t('create.title') });
-  verbs.append(h('button', { type: 'button', class: 'verb verb-search', onclick: focusCommand }, iconEl('search'), h('span', { text: t('start.search') })));
-  for (const c of CREATORS.filter((x) => x.start !== false)) {
-    const b = h('button', { type: 'button', class: 'verb', dataset: { id: c.id }, title: t(`create.${c.id}.hint`), onclick: () => c.run({ go }) }, iconEl(c.icon), h('span', { text: t(`create.${c.id}`) }));
-    paintAccent(b, c.accent);
-    verbs.append(b);
-  }
+  // 0.36.1 (Ordnung): the row of verbs is gone from Heute; making something new is "+" and ⌘K in the bar on top
   const today = new Date().toLocaleDateString(getLang() === 'de' ? 'de-DE' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-  const arrange = h('button', { type: 'button', class: 'btn small start-arrange', 'aria-pressed': 'false' }, iconEl('blocks'), h('span', { text: t('start.arrange') }));
+  const arrange = h('button', { type: 'button', class: 'btn small ghost start-arrange', 'aria-pressed': 'false' }, iconEl('blocks'), h('span', { text: t('start.arrange') }));
   // 0.33.0: arranging is a state of the page; the board is drawn anew with ×, corners and the tray
   let arranging = false;
   const setArranging = (on) => {
@@ -83,7 +76,7 @@ export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
   };
   arrange.addEventListener('click', () => setArranging(!arranging));
   main.append(h('header', { class: 'start-head' },
-    h('div', {}, h('p', { class: 'start-hello muted', text: today }), h('h1', { class: 'start-ask', text: greeting() })), arrange, verbs));
+    h('div', {}, h('p', { class: 'start-hello muted', text: today }), h('h1', { class: 'start-ask', text: greeting() })), arrange));
 
   if (!isConfigured() || indexState().hasKnowledge === false) {
     main.append(h('section', { class: 'card start-setup' }, h('h2', { text: t('home.knowledge.title') }),
@@ -102,7 +95,7 @@ export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
     board.replaceChildren(startGrid(s, { go, ready, arranging, onArrange: setArranging }));
   }
   if (cachedStart()) draw(cachedStart());
-  loadStart().then((s) => { if (board.isConnected) draw(s); });
+  loadStart().then((s) => { if (board.isConnected) { draw(s); tellNewOrder(s); } });
   const stop = onStartChange(() => {
     if (!board.isConnected) { stop(); return; }
     // while you type in a widget the board waits, so the field keeps its text and its focus
@@ -144,6 +137,13 @@ export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
       foot.before(note);
     }
   })();
+}
+
+// 0.36.1: the first time Heute shows the new order on this device, it says so, with "Undo" (back to what you had)
+function tellNewOrder(s) {
+  if (!s.reordered || !s.old || loadPref('start.order.told', false)) return;
+  savePref('start.order.told', true);
+  toast(t('start.order.new'), 'info', 12000, { label: t('delete.undo'), run: async () => { await restoreOldOrder(s.old); toast(t('start.order.back'), 'ok'); } });
 }
 
 // The light of Heute (0.32.0): the project in focus, its next step and how far it is (done of all steps).
@@ -189,7 +189,9 @@ function focusWidget({ go }) {
   const phone = () => window.matchMedia('(max-width: 640px)').matches;
   const draw = () => {
     const card = focusCard({ go });
-    host.replaceChildren(...(card ? [card, focusRows({ go, skipFirst: true, max: phone() ? 2 : 0 })] : [noFocus({ go })]));
+    // 0.36.1: below the light, the other projects in focus under their own heading
+    const rest = focusList().length > 1;
+    host.replaceChildren(...(card ? [card, rest ? h('h2', { class: 'focus-rows-h', text: t('start.focus.others') }) : null, focusRows({ go, skipFirst: true, max: phone() ? 2 : 0 })].filter(Boolean) : [noFocus({ go })]));
   };
   draw();
   const stop = onFocusChange(() => { if (!host.isConnected) { stop(); return; } draw(); });

@@ -33,7 +33,11 @@ export const START_FILE = 'start.md';
 // small step, ideas by theme and the workbench joined the five of 0.28.0.
 export const START_WIDGETS = ['focus', 'loom', 'problem', 'step', 'themes', 'bench', 'pult', 'resume', 'inbox', 'projects', 'tools'];
 const NEW_033 = ['focus', 'loom', 'problem', 'step', 'themes'];
-export const DEFAULT_START = { widgets: ['focus', 'loom', 'problem', 'step', 'themes', 'pult', 'resume', 'inbox', 'bench'], wide: [], size: { focus: '2x1', loom: '2x1', problem: '2x1', pult: '2x1' } };
+// 0.36.1 (Ordnung, ENTE 30.11.: „0.36.1 ist so genehmigt“): Heute in three zones. Now (the light of priority 1 with
+// the other projects in focus below it, 2×2) and Loom beside it, then the inbox, then where you left off. The
+// others (the question, one small step, ideas, the control panel, the workbench, projects, tools) wait in the tray.
+export const DEFAULT_START = { widgets: ['focus', 'loom', 'inbox', 'resume'], wide: [], size: { focus: '2x2', loom: '2x1', inbox: '2x1', resume: '2x1' } };
+const ORDER_MARK = 2;   // `order: 2` in start.md: the layout of 0.36.1 was laid on once
 export const PULT_MAX = 4;
 export const DEFAULT_THEMES = THEMES.map((x) => x.id);   // ENTE's interests, all of them at first
 const FILE = `${KNOWLEDGE}/${START_FILE}`;
@@ -68,6 +72,12 @@ function cleanCol(raw) {
 // A start.md from before 0.33.0 gets the new widgets once, in front, with their sizes (marker `loom: 1`, so a widget
 // you take away later does not come back).
 function migrated(meta) {
+  // 0.36.1: a start.md from before shows the new order once (your own building blocks after it); "Undo" in the
+  // toast on Heute writes back what you had (restoreOldOrder), the first change writes the new one
+  if (meta.widgets != null && Number(meta.order) !== ORDER_MARK) {
+    const blocks = widgetList(meta.widgets, START_WIDGETS).filter((w) => !START_WIDGETS.includes(w));
+    return { widgets: [...DEFAULT_START.widgets, ...blocks], size: { ...DEFAULT_START.size }, reordered: true };
+  }
   const widgets = meta.widgets == null ? DEFAULT_START.widgets : widgetList(meta.widgets, START_WIDGETS);
   if (meta.loom != null || meta.widgets == null) return { widgets, size: sizeMap(meta) };
   const size = sizeMap(meta);
@@ -77,12 +87,14 @@ function migrated(meta) {
 
 function parse(text) {
   const meta = parseNode(text, START_FILE).meta || {};
-  const { widgets, size } = migrated(meta);
+  const { widgets, size, reordered = false } = migrated(meta);
   return {
     found: true,
     widgets,
     size,
-    col: colMap(meta),
+    reordered,
+    old: reordered ? { widgets: widgetList(meta.widgets, START_WIDGETS), size: sizeMap(meta), col: colMap(meta) } : null,
+    col: reordered ? {} : colMap(meta),
     wide: Object.keys(size).filter((id) => size[id][0] === '2'),
     pult: meta.pult == null ? null : asList(meta.pult).filter((p) => /^projects\/[\w.-]+\.md$/.test(p)),
     focus: meta.focus == null ? null : asList(meta.focus).filter((p) => /^projects\/[\w.-]+\.md$/.test(p)),
@@ -118,13 +130,32 @@ const AFTER = ['title', 'type'];
 // marker; from then on the file says it all.
 function withMarker(text) {
   const meta = parseNode(text, START_FILE).meta || {};
-  if (meta.loom != null) return text;
+  if (meta.widgets != null && Number(meta.order) !== ORDER_MARK) {
+    const { widgets, size } = migrated(meta);
+    let next = setField(text, 'widgets', yamlValue(widgets), AFTER);
+    next = removeField(removeField(setField(next, 'size', JSON.stringify(size), ['widgets', ...AFTER]), 'wide'), 'col');
+    if (meta.loom == null) next = setField(next, 'loom', '1', ['size', 'widgets', ...AFTER]);
+    return setField(next, 'order', String(ORDER_MARK), ['loom', 'size', 'widgets', ...AFTER]);
+  }
+  // every file written from now on carries the marker, so the new order is laid on only once
+  const marked = (x) => (Number(meta.order) === ORDER_MARK ? x : setField(x, 'order', String(ORDER_MARK), ['loom', 'size', 'widgets', ...AFTER]));
+  if (meta.loom != null) return marked(text);
   const { widgets, size } = migrated(meta);
   let next = setField(text, 'widgets', yamlValue(widgets), AFTER);
   next = setField(next, 'size', JSON.stringify(size), ['widgets', ...AFTER]);
   next = removeField(next, 'wide');
-  return setField(next, 'loom', '1', ['size', 'widgets', ...AFTER]);
+  return marked(setField(next, 'loom', '1', ['size', 'widgets', ...AFTER]));
 }
+// "Undo" after the new order: what you had, with the marker, so it stays
+export const restoreOldOrder = (old) => changeStart((text) => {
+  let next = setField(text, 'widgets', yamlValue(widgetList(old.widgets, START_WIDGETS)), AFTER);
+  next = removeField(setField(next, 'size', JSON.stringify(cleanSizes(old.size)), ['widgets', ...AFTER]), 'wide');
+  const cols = cleanCol(old.col);
+  next = Object.keys(cols).length ? setField(next, 'col', JSON.stringify(cols), ['size', 'widgets', ...AFTER]) : removeField(next, 'col');
+  return setField(next, 'order', String(ORDER_MARK), ['loom', 'size', 'widgets', ...AFTER]);
+});
+// "Keep it": the new order written (the marker included)
+export const keepNewOrder = () => changeStart((text) => text);
 const cleanSizes = (sizes) => Object.fromEntries(Object.entries(sizes || {}).filter(([id, v]) => /^[a-z0-9]{2,16}$/.test(id) && SIZE_NAMES.includes(v) && v !== '1x1'));
 export const setStartWidgets = (list) => changeStart((text) => setField(text, 'widgets', yamlValue(widgetList(list, START_WIDGETS)), AFTER));
 export const setStartSizes = (sizes) => changeStart((text) => removeField(setField(text, 'size', JSON.stringify(cleanSizes(sizes)), ['widgets', ...AFTER]), 'wide'));

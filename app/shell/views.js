@@ -27,13 +27,20 @@ export function syncButton(onSync, { primary = true } = {}) {
     iconEl('refresh'), label);
 }
 
+// 0.36.1 (Ordnung): one head for every tool. A small line above (where you are), the title, one sentence (the whole
+// text as its title when it is cut), and on the right the actions of the page, the main one first. The class stays
+// module-head, so older styles and tests keep finding it.
+export function pageHead({ kicker = '', title, lead = '', actions = [] }) {
+  return h('header', { class: 'module-head page-head' },
+    h('div', { class: 'page-head-text' },
+      kicker ? h('span', { class: 'page-kicker', text: kicker }) : null,
+      h('h1', { class: 'view-title', text: title }),
+      lead ? h('p', { class: 'lead', text: lead, title: lead }) : null),
+    actions.filter(Boolean).length ? h('div', { class: 'page-actions' }, ...actions.filter(Boolean)) : null);
+}
+
 export function renderModule(main, mod) {
-  const head = h('div', { class: 'module-head' },
-    iconEl(mod.icon, 'tile big'),
-    h('div', {},
-      h('h1', { class: 'view-title', text: t(`module.${mod.id}.name`) }),
-      h('p', { class: 'lead', text: t(`module.${mod.id}.desc`) })));
-  main.append(head);
+  main.append(pageHead({ title: t(`module.${mod.id}.name`), lead: t(`module.${mod.id}.desc`) }));
   main.append(card(null,
     h('span', { class: 'badge', text: t('module.planned') }),
     h('p', { class: 'muted', text: mod.step ? t('module.arrives', { step: mod.step }) : t('module.later') })));

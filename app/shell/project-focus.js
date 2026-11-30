@@ -17,7 +17,7 @@ import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { nodeByPath, nodeBySlug } from '../services/search.js';
 import { getNode, localize } from '../services/nodes.js';
-import { boardOf, nextUp } from '../services/projects.js';
+import { boardOf } from '../services/projects.js';
 import { neighbourhood, relationsOf } from '../services/relations.js';
 import { firstFormula } from '../services/library-store.js';
 import { diveInto, diveOf, onDiveChange, setFrom, surfaceWith, upTo } from '../services/dive.js';
@@ -84,10 +84,8 @@ export function focusView(p, ctx) {
 
   // ---- at the top: the next step and every section as a way in
   function surfaceLevel(secs) {
-    const next = nextUp(p.steps || []);
+    // 0.36.1: the next step stands once, in the head of the project (not here again)
     const wrap = h('div', { class: 'lf-top-level' });
-    if (next) wrap.append(h('div', { class: 'lf-here' }, h('span', { class: 'lf-here-k', text: t('dive.next') }), h('p', { class: 'lf-here-t', text: next.text }),
-      p.goal ? h('p', { class: 'lf-here-lead', text: p.goal }) : null));
     const ways = h('div', { class: 'lf-ways' });
     for (const s of secs) {
       if (!s.items.length) continue;

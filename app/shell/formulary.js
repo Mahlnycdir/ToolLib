@@ -3,6 +3,7 @@
 // Every topic has an overview card (type: topic, file name = topic id) that links its cards in reading order.
 // A card says what it follows from (derived_from) and which conventions it uses (conventions); "Leads to" is
 // computed from the other cards. These fields are also the data for the network view that comes later.
+import { pageHead } from './views.js';
 import { h } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
@@ -86,9 +87,7 @@ export function cardSections(node, d, lang = getLang()) {
 
 // ------------------------------------------------------------------ the module
 export function renderFormulary(main, mod) {
-  const head = h('div', { class: 'module-head' },
-    iconEl(mod.icon, 'tile big'),
-    h('div', {}, h('h1', { class: 'view-title', text: t(`module.${mod.id}.name`) }), h('p', { class: 'lead', text: t(`module.${mod.id}.desc`) })));
+  const head = pageHead({ kicker: t('rail.group.know'), title: t(`module.${mod.id}.name`), lead: t(`module.${mod.id}.desc`) });
   const input = h('input', { class: 'field', type: 'search', placeholder: t('formulary.filter'), 'aria-label': t('formulary.filter'), autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
   const count = h('p', { class: 'muted small formulary-count' });
   const list = h('div', { class: 'formulary' });

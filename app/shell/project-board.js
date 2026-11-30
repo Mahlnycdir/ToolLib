@@ -68,17 +68,22 @@ export function projectBody(p, ctx) {
     e.preventDefault();
     try { await capture(quick.value, { project: path }); toast(t('note.kept'), 'ok'); ctx.refocus.set('quick'); redraw(); } catch { toast(t('create.failed'), 'error', 5000); }
   });
-  const act = (key, iconName, fn, cls = '') => h('button', { type: 'button', class: `btn small ${cls}`, onclick: fn }, iconEl(iconName), h('span', { text: t(key) }));
-  const actions = h('div', { class: 'project-add' },
-    quick,
-    h('div', { class: 'project-add-btns' },
-      act('project.fromKnowledge.btn', 'search', () => knowledgePicker(p, ctx), 'add-know'),
-      act('project.do.search', 'globe', () => here(() => { queueSearch(p.title); go('#/m/scraper'); })),
-      act('create.crawl', 'globe', () => here(() => newCrawl({ go }))),
-      act('project.write', 'file', () => openWriting(path, { go })),
-      act('create.card', 'vars', () => here(() => newCard({ go }))),
-      act('create.note', 'edit', async () => { if (await newNote({ project: path })) redraw(); }),
-      act('create.snippet', 'code', () => here(() => newSnippet({ go })))));
+  // 0.36.1 (Ordnung): one line: the thought, a photo, and "Add" with the seven ways (before: seven buttons in a row)
+  const ADD = [
+    ['project.fromKnowledge.btn', 'search', () => knowledgePicker(p, ctx)],
+    ['create.card', 'vars', () => here(() => newCard({ go }))],
+    ['create.note', 'edit', async () => { if (await newNote({ project: path })) redraw(); }],
+    ['create.snippet', 'code', () => here(() => newSnippet({ go }))],
+    ['project.write', 'file', () => openWriting(path, { go })],
+    ['project.do.search', 'globe', () => here(() => { queueSearch(p.title); go('#/m/scraper'); })],
+    ['create.crawl', 'globe', () => here(() => newCrawl({ go }))],
+  ];
+  const addBtn = h('button', { type: 'button', class: 'btn project-add-btn' }, iconEl('plus'), h('span', { text: t('project.add') }));
+  addBtn.addEventListener('click', async () => {
+    const v = await actionSheet(t('project.add.title', { title: p.title }), ADD.map(([key, ic], i) => ({ label: t(key), icon: ic, value: String(i) })));
+    if (v != null && ADD[+v]) ADD[+v][2]();
+  });
+  const actions = h('div', { class: 'project-add' }, quick);
 
   // 0.33.0: a photo goes into a quick note of the project (P33)
   const photo = photoButton({ cls: 'small', onPath: async (img) => {
@@ -86,7 +91,7 @@ export function projectBody(p, ctx) {
   } });
   const quickRow = h('div', { class: 'project-quick' });
   quick.before(quickRow);
-  quickRow.append(quick, photo);
+  quickRow.append(quick, photo, addBtn);
   return [actions, cardsArea(p, members, ctx)];
 }
 
@@ -123,7 +128,8 @@ function cardsArea(p, members, ctx) {
         b.addEventListener('click', async () => { if (id === v) return; keepView(p.slug, id); await fresh(); show(id); holder.querySelector(id === 'canvas' ? '.pc' : '.board')?.focus?.({ preventScroll: true }); });
         return b;
       }));
-    const top = (title) => h('div', { class: 'board-top' }, h('h2', { class: 'board-h' }, h('span', { text: title })), sw);
+    // 0.36.1: the views are tabs; the title of a view is there for screen readers only
+    const top = (title) => h('div', { class: 'board-top' }, h('h2', { class: 'board-h sr-only' }, h('span', { text: title })), sw);
     if (v === 'canvas') holder.replaceChildren(canvasArea(p, ctx, sw));
     else if (v === 'board') holder.replaceChildren(board(p, members, ctx, sw));
     else if (v === 'widgets') holder.replaceChildren(h('section', { class: 'board-wrap widgets-wrap' }, top(t('project.view.widgets')), widgetsArea(p, members, ctx)));

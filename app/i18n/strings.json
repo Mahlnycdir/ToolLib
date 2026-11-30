@@ -3139,5 +3139,21 @@
   "shelf.book.hasPages": { "en": "That project has pages of its own already; a project keeps one set of pages.", "de": "Das Projekt hat schon eigene Seiten; ein Projekt hat einen Satz Seiten." },
   "shelf.book.delete": { "en": "Delete …", "de": "Löschen …" },
   "shelf.book.deleteDoc": { "en": "Delete the documentation", "de": "Dokumentation löschen" },
-  "shelf.book.deleteDoc.what": { "en": "\"{title}\": {n} pages can go with it (pages with your marks stay).", "de": "„{title}“: {n} Seiten können mitgehen (Seiten mit deinen Markierungen bleiben)." }
+  "shelf.book.deleteDoc.what": { "en": "\"{title}\": {n} pages can go with it (pages with your marks stay).", "de": "„{title}“: {n} Seiten können mitgehen (Seiten mit deinen Markierungen bleiben)." },
+  "rail.group.work": { "en": "Work", "de": "Arbeit" },
+  "rail.group.know": { "en": "Knowledge", "de": "Wissen" },
+  "rail.group.tools": { "en": "Tools", "de": "Werkzeuge" },
+  "tabbar.more": { "en": "More", "de": "Mehr" },
+  "start.order.new": { "en": "Heute is arranged anew: now, Loom, inbox, where you left off. The rest waits under \"Arrange\".", "de": "Heute ist neu geordnet: Jetzt, Loom, Eingang, Weitermachen. Der Rest wartet unter „Anordnen“." },
+  "start.order.back": { "en": "Heute is as it was.", "de": "Heute ist wieder wie vorher." },
+  "start.focus.others": { "en": "Projects in focus", "de": "Projekte im Fokus" },
+  "lp.go.short": { "en": "Go on", "de": "Weiter" },
+  "lp.structure.h": { "en": "Structure", "de": "Struktur" },
+  "lp.steps.h": { "en": "Steps · {done} of {all}", "de": "Schritte · {done} von {all}" },
+  "lp.steps.none": { "en": "Steps", "de": "Schritte" },
+  "project.add.title": { "en": "Add to {title}", "de": "Zu {title} hinzufügen" },
+  "projects.section1": { "en": "1 section", "de": "1 Abschnitt" },
+  "projects.sectionN": { "en": "{n} sections", "de": "{n} Abschnitte" },
+  "projects.card1": { "en": "1 card", "de": "1 Karte" },
+  "projects.cardN": { "en": "{n} cards", "de": "{n} Karten" }
 }

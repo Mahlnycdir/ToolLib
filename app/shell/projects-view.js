@@ -1,6 +1,7 @@
 // Projects (0.15.0): the list of your projects, the view of one project and the view of a note.
 // Since 0.18.0 a project is a board with your own sections and widgets (project-board.js); the card of a project (list,
 // Start) still shows the way its knowledge takes: collect, keep, apply.
+import { pageHead } from './views.js';
 import { loadInkNote } from '../services/kladde-store.js';
 import { thumbnail } from '../services/ink.js';
 import { h, toast, confirmDialog, promptDialog, actionSheet, debounce, loadPref, savePref } from '../services/ui.js';
@@ -89,12 +90,11 @@ let refocus = '';   // 'step' or 'quick': the field that keeps the focus when th
 // colour = section) and the days left. Nothing is wider than the screen, on the phone one column.
 export function renderProjects(main, mod, { go }) {
   main.dataset.view = 'projects';
-  const head = h('div', { class: 'module-head' }, iconEl(mod.icon, 'tile big'),
-    h('div', {}, h('h1', { class: 'view-title', text: t('module.projects.name') }), h('p', { class: 'lead', text: t('module.projects.desc') })));
   const add = h('button', { type: 'button', class: 'btn primary new-project', onclick: () => newProject({ go }) }, iconEl('plus'), h('span', { text: t('create.project') }));
   const prios = h('button', { type: 'button', class: 'btn', onclick: () => openFocusSheet() }, iconEl('target'), h('span', { text: t('focus.manage') }));
+  const head = pageHead({ kicker: t('rail.group.work'), title: t('module.projects.name'), lead: t('module.projects.desc'), actions: [prios, add] });
   const list = h('div', { class: 'project-overview' });
-  main.append(head, h('div', { class: 'btn-row' }, add, prios), list);
+  main.append(head, list);
   let showDone = false;
 
   function draw() {
@@ -158,7 +158,7 @@ export function projectTile(d, { go } = {}) {
     type: 'button', class: `btn small focus-btn${rank ? ' on' : ''}`, 'aria-pressed': String(!!rank), title: t(rank ? 'focus.remove' : 'project.focus.hint'),
     onclick: (e) => { e.stopPropagation(); if (rank) removeFromFocus(d.path); else addToFocus(d.path); },
   }, iconEl('target'), h('span', { text: t(rank ? 'project.focus.on' : 'focus.add') }));
-  const bar = h('div', { class: 'tile-sections', title: t('projects.sections', { n: secs.length, cards }) });
+  const bar = h('div', { class: 'tile-sections', title: secCount(secs.length, cards) });
   for (const x of secs) {
     if (!x.items.length) continue;
     const seg = h('span', { class: 'tile-seg', title: `${sectionTitle(x)} · ${x.items.length}` });
@@ -179,7 +179,7 @@ export function projectTile(d, { go } = {}) {
         h('p', { class: 'tile-next' }, h('span', { class: 'muted small', text: t('project.next') }), h('span', { text: st.next || t(all ? 'steps.allDone' : 'project.next.none') })))),
     bar,
     h('div', { class: 'tile-foot muted small' },
-      h('span', { text: t('projects.sections', { n: secs.length, cards }) }),
+      h('span', { text: secCount(secs.length, cards) }),
       due != null ? h('span', { class: due <= 3 ? 'soon' : '', text: due === 0 ? t('due.today') : t(due < 0 ? 'pult.dueAgo' : 'pult.dueIn', { n: Math.abs(due) }) }) : null,
       focusBtn));
   tile.addEventListener('click', (e) => { if (!e.target.closest('a, button')) open(); });
@@ -256,15 +256,15 @@ export async function renderProject(main, path, ctx) {
   const rank = focusRank(path);
   const inFocus = !!rank;
 
-  // head: back, title, focus
-  box.append(h('button', { type: 'button', class: 'btn small back-btn', onclick: () => go('#/m/projects') }, iconEl('chevronLeft'), h('span', { text: t('module.projects.name') })));
+  // head (0.36.1, Ordnung): one head with everything about the project once: ring, where it stands, title, goal, the next
+  // step with "Weiter", and the actions. Structure (left) and the side (right) no longer repeat it.
   const title = h('h1', { class: 'view-title project-h', text: p.title });
   const rename = async () => {
     const v = await promptDialog(t('project.rename'), { value: p.title, validate: (x) => (x.trim() ? '' : t('project.needTitle')) });
     if (v && v.trim() !== p.title && await setProjectField(path, 'title', v)) redraw();
   };
   // 0.33.7: in focus with its priority; a tap changes the priority or takes it out
-  const focus = h('button', { type: 'button', class: `btn focus-btn${inFocus ? ' on primary' : ''}`, 'aria-pressed': String(inFocus) }, iconEl('target'),
+  const focus = h('button', { type: 'button', class: `btn small focus-btn${inFocus ? ' on' : ''}`, 'aria-pressed': String(inFocus) }, iconEl('target'),
     h('span', { text: inFocus ? t('project.focus.rank', { n: rank }) : t('project.focus.set') }));
   focus.addEventListener('click', async () => {
     if (!inFocus) { addToFocus(path); redraw(); return; }
@@ -296,13 +296,31 @@ export async function renderProject(main, path, ctx) {
   // 0.33.0: this project beside the page you are on (Mac; the tab can be pulled to the right edge too)
   const beside = h('button', { type: 'button', class: 'icon-btn project-beside', 'aria-label': t('side.open'), title: t('side.open'), html: icon('split') });
   beside.addEventListener('click', () => window.dispatchEvent(new CustomEvent('loom:side', { detail: nodeHref(path) })));
-  box.append(h('header', { class: 'project-top' }, h('div', { class: 'project-names' }, title, p.state !== 'active' ? h('span', { class: 'chip', text: stateLabel(p.state) }) : null), h('div', { class: 'project-actions' }, focus, beside, more)));
   const goal = h('button', { type: 'button', class: `project-goal-btn${p.goal ? '' : ' muted'}`, text: p.goal || t('project.goal.add') });
   goal.addEventListener('click', async () => {
     const v = await promptDialog(t('project.goal'), { value: p.goal, placeholder: t('project.goalHint') });
     if (v != null && v.trim() !== p.goal && await setProjectField(path, 'goal', v)) redraw();
   });
-  box.append(goal);
+  const left = daysLeft(p);
+  const kicker = [t('lp.project'), inFocus ? t('project.focus.rank', { n: rank }) : '', left != null ? t(left >= 0 ? 'lp.daysLeft' : 'lp.overdue', { n: Math.abs(left) }) : '', p.state !== 'active' ? stateLabel(p.state) : ''].filter(Boolean).join(' · ');
+  const next = nextUp(p.steps || []);
+  let nextBox = null;
+  if (next) {
+    const goOn = h('button', { type: 'button', class: 'btn now lp-go' }, iconEl('play'), h('span', { text: t('lp.go.short') }));
+    goOn.title = t('lp.go', { min: 15 });
+    goOn.addEventListener('click', () => {
+      if (!loadPref('timer', null)) savePref('timer', { path, start: Date.now(), minutes: 15 });
+      toast(t('lp.go.started', { step: next.text }), 'ok', 4000);
+    });
+    nextBox = h('div', { class: 'lp-next' }, h('span', { class: 'lp-next-text' }, h('span', { class: 'lp-next-k', text: t('lp.next') }), h('span', { class: 'lp-next-t', text: next.text })), goOn);
+  }
+  const back = h('button', { type: 'button', class: 'icon-btn back-btn project-back', 'aria-label': t('module.projects.name'), title: t('module.projects.name'), html: icon('chevronLeft'), onclick: () => go('#/m/projects') });
+  box.append(h('header', { class: 'project-top' },
+    back,
+    ringSvg(partOf(p), 56),
+    h('div', { class: 'project-names' }, h('span', { class: 'page-kicker project-kicker', text: kicker }), title, goal),
+    nextBox,
+    h('div', { class: 'project-actions' }, focus, beside, more)));
   if (p.repo) box.append(repoRow(p.repo, go));
 
   // 0.33.0 (Loom, entwurf J5): the structure on the left, the views in the middle (Fokus, Board, Leinwand, Widgets),
@@ -464,6 +482,8 @@ function ringSvg(part, size = 44) {
   svg.append(label);
   return svg;
 }
+// 0.36.1: "1 section · 1 card", not "1 sections · 1 cards"
+const secCount = (n, cards) => `${t(n === 1 ? 'projects.section1' : 'projects.sectionN', { n })} · ${t(cards === 1 ? 'projects.card1' : 'projects.cardN', { n: cards })}`;
 const partOf = (p) => { const all = (p.steps || []).length; return all ? (p.steps || []).filter((x) => x.done).length / all : 0; };
 const daysLeft = (p) => (p.due ? Math.ceil((new Date(`${p.due}T23:59:59`).getTime() - Date.now()) / 86400000) : null);
 
@@ -474,7 +494,6 @@ function projectStructure(p, ctx) {
   const draw = () => {
     const secs = boardOf(p, projectNodes(p.links));
     const d = diveOf(path);
-    const left = daysLeft(p);
     const kids = (pid) => secs.filter((x) => (x.parent || '') === pid);
     const total = (x) => x.items.length + kids(x.id).reduce((n, c) => n + total(c), 0);
     const list = h('ol', { class: 'lp-secs' });
@@ -498,9 +517,7 @@ function projectStructure(p, ctx) {
     };
     for (const s of kids('')) row(s, 0);
     aside.replaceChildren(
-      h('span', { class: 'lp-kicker', text: t('lp.project') }),
-      h('div', { class: 'lp-struct-head' }, ringSvg(partOf(p), 40), h('div', {}, h('b', { class: 'lp-struct-title', text: p.title }),
-        h('span', { class: 'muted small', text: [`${Math.round(partOf(p) * 100)} %`, left != null ? t(left >= 0 ? 'lp.daysLeft' : 'lp.overdue', { n: Math.abs(left) }) : ''].filter(Boolean).join(' · ') }))),
+      h('h2', { class: 'lp-h', text: t('lp.structure.h') }),
       list,
       h('p', { class: 'lp-struct-foot muted small', text: t('lp.structure.hint') }));
   };
@@ -513,24 +530,9 @@ function projectStructure(p, ctx) {
 // their lights, the conversation with Loom for this project ("Laut gedacht"), and the other projects.
 function projectSide(p, ctx) {
   const { path, go } = ctx;
-  const next = nextUp(p.steps || []);
-  const left = daysLeft(p);
-  const card = h('section', { class: 'lp-card' },
-    h('div', { class: 'lp-card-head' }, ringSvg(partOf(p), 52), h('div', {}, h('h2', { text: p.title }), h('p', { class: 'muted small', text: [p.goal, left != null ? t(left >= 0 ? 'lp.daysLeft' : 'lp.overdue', { n: Math.abs(left) }) : ''].filter(Boolean).join(' · ') }))));
-  if (next) {
-    const goOn = h('button', { type: 'button', class: 'btn primary lp-go' }, iconEl('play'), h('span', { text: t('lp.go', { min: 15 }) }));
-    goOn.addEventListener('click', () => {
-      if (!loadPref('timer', null)) savePref('timer', { path, start: Date.now(), minutes: 15 });
-      toast(t('lp.go.started', { step: next.text }), 'ok', 4000);
-    });
-    card.append(h('div', { class: 'lp-next' }, h('span', { class: 'lp-next-k', text: t('lp.next') }), h('p', { class: 'lp-next-t', text: next.text }), goOn));
-  }
-  card.append(stepsEditor(p, ctx));
-  const others = projects().filter((x) => x.path !== path && x.state !== 'done').slice(0, 3);
-  const more = others.length ? h('div', { class: 'lp-others' }, others.map((x) => {
-    const a = h('a', { class: 'lp-other', href: nodeHref(x.path) }, h('span', { class: 'project-dot', 'aria-hidden': 'true' }), h('b', { text: x.title }), h('span', { class: 'muted small', text: x.steps?.next || t(`project.state.${x.state}`) }));
-    paintProject(a, x.slug);
-    return a;
-  })) : null;
-  return h('aside', { class: 'lp-side' }, card, talkPanel({ go, project: path, embedded: true }), more);
+  // 0.36.1: Loom for this project first, then the steps (the project itself stands once, in the head)
+  const all = (p.steps || []).length;
+  const done = (p.steps || []).filter((x) => x.done).length;
+  const steps = h('section', { class: 'lp-steps' }, h('h2', { class: 'lp-h', text: all ? t('lp.steps.h', { done, all }) : t('lp.steps.none') }), stepsEditor(p, ctx));
+  return h('aside', { class: 'lp-side' }, h('section', { class: 'lp-loom' }, talkPanel({ go, project: path, embedded: true })), steps);
 }

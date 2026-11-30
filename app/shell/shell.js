@@ -354,6 +354,7 @@ export function startShell(root) {
   }
 
   // ---------------------------------------------------------------- module bar
+  const RAIL_GROUPS = [['work', ['projects', 'shelf']], ['know', ['formulary', 'cheatsheet', 'net']], ['tools', ['scraper', 'kobra', 'kladde']]];
   function railButton({ id, iconName, label, active, onclick, accentId }) {
     const tile = iconEl(iconName, 'tile');
     paintAccent(tile, accentId);
@@ -370,13 +371,23 @@ export function startShell(root) {
     rail.replaceChildren();
     rail.append(h('button', { type: 'button', class: 'brand', 'aria-label': t('nav.home'), title: t('nav.home'), onclick: () => go('#/home') },
       h('span', { class: 'brand-loom' }, loomMark(26)), h('span', { class: 'brand-name', text: t('app.name') })));
-    rail.append(railButton({ id: 'home', iconName: 'home', label: t('nav.home'), active: route.kind === 'home', accentId: 'shell', onclick: () => go('#/home') }));
+    // 0.36.1 (Ordnung): the tools in three groups, each with a small name: work, knowledge, tools
     const list = h('div', { class: 'rail-modules' });
     const nodeModule = route.kind === 'node' ? (route.path.startsWith('projects/') || route.path.startsWith('notes/') ? 'projects' : typeAccent(nodeByPath(route.path)?.type)) : '';
-    for (const m of READY) {
-      const active = (route.kind === 'module' && route.mod.id === m.id) || nodeModule === m.id || (route.kind === 'form' && m.id === 'cheatsheet') || (route.kind === 'write' && m.id === 'projects');
-      list.append(railButton({ id: m.id, iconName: m.icon, label: t(`module.${m.id}.name`), active, accentId: m.id, onclick: () => (m.href ? location.assign(m.href) : go(`#/m/${m.id}`)) }));
-    }
+    const home = railButton({ id: 'home', iconName: 'home', label: t('nav.home'), active: route.kind === 'home', accentId: 'shell', onclick: () => go('#/home') });
+    const placed = new Set();
+    RAIL_GROUPS.forEach(([gid, ids], gi) => {
+      const items = ids.map((id) => READY.find((m) => m.id === id)).filter(Boolean);
+      if (gi === RAIL_GROUPS.length - 1) items.push(...READY.filter((m) => !placed.has(m.id) && !ids.includes(m.id) && !RAIL_GROUPS.some(([, xs]) => xs.includes(m.id))));
+      if (gi) list.append(h('span', { class: 'rail-sep', 'aria-hidden': 'true' }));
+      list.append(h('span', { class: 'rail-group', text: t(`rail.group.${gid}`) }));
+      if (gid === 'work') list.append(home);
+      for (const m of items) {
+        placed.add(m.id);
+        const active = (route.kind === 'module' && route.mod.id === m.id) || nodeModule === m.id || (route.kind === 'form' && m.id === 'cheatsheet') || (route.kind === 'write' && m.id === 'projects');
+        list.append(railButton({ id: m.id, iconName: m.icon, label: t(`module.${m.id}.name`), active, accentId: m.id, onclick: () => (m.href ? location.assign(m.href) : go(`#/m/${m.id}`)) }));
+      }
+    });
     rail.append(list);
     rail.append(h('div', { class: 'rail-spacer' }));
     rail.append(themeButton());
@@ -861,7 +872,9 @@ export function startShell(root) {
       item('home', 'home', t('nav.home'), route.kind === 'home', () => go('#/home')),
       item('projects', 'target', t('module.projects.name'), (route.kind === 'module' && route.mod.id === 'projects') || isProject, () => go('#/m/projects')),
       item('shelf', 'shelf', t('module.shelf.name'), route.kind === 'module' && route.mod.id === 'shelf', () => go('#/m/shelf')),
-      item('tools', 'blocks', t('tabbar.tools'), false, () => setDrawer(true)));
+      // 0.36.1: research has its own place at the bottom, the rest behind "More"
+      item('scraper', 'globe', t('module.scraper.name'), (route.kind === 'module' && route.mod.id === 'scraper'), () => go('#/m/scraper')),
+      item('tools', 'more', t('tabbar.more'), false, () => setDrawer(true)));
     tabbar.setAttribute('aria-label', t('tabbar.label'));
   }
 

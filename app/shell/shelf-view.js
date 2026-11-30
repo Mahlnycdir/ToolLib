@@ -8,6 +8,7 @@
 //
 // For Python readers: the data comes from services/shelf.js as lists of dicts; this file only draws them. What you
 // chose (tab, project, open documentation) lives in `st` while the app is open, so the reader comes back to it.
+import { pageHead } from './views.js';
 import { h, toast, actionSheet, confirmDialog, modal } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { getLang, t } from '../i18n/i18n.js';
@@ -75,8 +76,7 @@ export function renderShelf(main, mod, { go }) {
   const chips = h('div', { class: 'shelf-projects', role: 'group', 'aria-label': t('shelf.projects') });
   const filter = h('input', { class: 'field shelf-filter', type: 'search', placeholder: t('shelf.filter'), 'aria-label': t('shelf.filter'), value: st.filter, enterkeyhint: 'search', autocomplete: 'off' });
   const body = h('div', { class: 'shelf-body' });
-  const head = h('div', { class: 'module-head' }, iconEl(mod.icon, 'tile big'),
-    h('div', {}, h('h1', { class: 'view-title', text: t('module.shelf.name') }), h('p', { class: 'lead', text: t('shelf.lead') })));
+  const head = pageHead({ kicker: t('rail.group.work'), title: t('module.shelf.name'), lead: t('shelf.lead') });
   top.append(head, tabs, h('div', { class: 'shelf-filters' }, filter, chips));
   root.append(top, body);
   main.append(root);
