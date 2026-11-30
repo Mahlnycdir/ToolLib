@@ -56,15 +56,17 @@ export async function newPageIn(projectPath, title) {
 }
 
 export function renderWrite(main, { go }) {
-  const open = loadPref('library.open', null);
+  let open = loadPref('library.open', null);
   if (!open?.path || (indexState().ready && !nodeByPath(open.path))) {
     if (open?.path) savePref('library.open', null);
-    // no page open: the pages of the project in focus, if it has some; otherwise the projects
+    // no page open: the pages of the project in focus, if it has some; otherwise the projects.
+    // 0.36: drawn right here. Before, location.replace('#/m/library') onto the same address fired no hashchange,
+    // and the page stayed empty (a fresh device, or the pages you had open were gone).
     const p = focusProject();
     const lib = p ? projectLibrary(p) : null;
-    if (lib) { savePref('library.open', { path: lib.path, page: '', at: Date.now() }); location.replace('#/m/library'); return; }
-    location.replace('#/m/projects');
-    return;
+    if (!lib) { location.replace('#/m/projects'); return; }
+    open = { path: lib.path, page: '', at: Date.now() };
+    savePref('library.open', open);
   }
   main.dataset.view = 'library-open';
   const host = h('div', { class: 'lib-host' });

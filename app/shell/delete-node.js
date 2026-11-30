@@ -10,7 +10,8 @@ import { moduleOfType } from './modules.js';
 const names = (list) => { const [a, b] = getLang() === 'de' ? ['„', '“'] : ['“', '”']; return list.map((x) => `${a}${titleOf(x, getLang(), x.slug)}${b}`).join(', '); };
 
 // Asks, deletes and leads to the tool the node belonged to. Returns true when it was deleted.
-export async function askDelete(path, { go, title = '' } = {}) {
+// stay (0.36): delete from a list (the shelf) and stay there; Undo then also stays.
+export async function askDelete(path, { go, title = '', stay = false } = {}) {
   const d = nodeByPath(path);
   const name = title || (d ? titleOf(d, getLang(), d.slug) : path.split('/').pop());
   const { projects, folders, library, linkedFrom } = whatGoes(path);
@@ -41,10 +42,10 @@ export async function askDelete(path, { go, title = '' } = {}) {
   toast(t('delete.done', { title: name }), 'ok', 8000, {
     label: t('delete.undo'),
     run: async () => {
-      try { await undo(); toast(t('delete.undone'), 'ok'); go(`#/n/${path.split('/').map(encodeURIComponent).join('/')}`); }
+      try { await undo(); toast(t('delete.undone'), 'ok'); if (!stay) go(`#/n/${path.split('/').map(encodeURIComponent).join('/')}`); }
       catch (err) { toast(t('delete.failed', { error: err.message || String(err) }), 'error', 5000); }
     },
   });
-  location.replace(back);   // Back should not lead to what is gone
+  if (!stay) location.replace(back);   // Back should not lead to what is gone
   return true;
 }

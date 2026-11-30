@@ -396,7 +396,12 @@ export function createEditor(host, opts = {}) {
       const sel = view.state.selection.main;
       const a = at ?? sel.from;
       const b = at ?? sel.to;
-      if (inline) { view.dispatch({ changes: { from: a, to: b, insert: md }, selection: { anchor: a + md.length }, scrollIntoView: true, userEvent: 'input' }); return; }
+      if (inline) {
+        // 0.36: a citation keeps a space from the word before it ("shown in [@x]", not "shown in[@x]")
+        if (/^\[@/.test(md) && a > 0 && !/[\s([{]/.test(view.state.doc.sliceString(a - 1, a))) md = ` ${md}`;
+        view.dispatch({ changes: { from: a, to: b, insert: md }, selection: { anchor: a + md.length }, scrollIntoView: true, userEvent: 'input' });
+        return;
+      }
       const doc = view.state.doc;
       const before = doc.sliceString(Math.max(0, a - 2), a);
       const after = doc.sliceString(b, b + 2);

@@ -21,6 +21,7 @@ import { lightButton, stepsEditor } from './steps-ui.js';
 import { mountEditor, sectionOf } from './page-editor.js';
 import { draggable, dropZone } from './drag.js';
 import { nodeHref, typeLabel } from './node-view.js';
+import { overviewView, sourcesView, conceptView } from './library-places.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 const narrow = () => window.matchMedia('(max-width: 759px)').matches;
@@ -31,6 +32,9 @@ const urlOfClip = (m) => (m.doi ? `https://doi.org/${m.doi}` : m.arxiv ? `https:
 export function mountLibrary(host, opts) {
   const lang = getLang();
   const state = { lib: null, page: null, editor: null, dirty: false, saving: false, again: false, pane: opts.page ? 'page' : 'toc', side: loadPref('library.side', 'marks'), marks: null, filter: '', know: '' };
+  // 0.36: what the middle shows when no page is open: the overview, the sources, the concept document
+  const PLACES = ['overview', 'sources', 'concept'];
+  state.place = PLACES.includes(loadPref('library.place', 'overview')) ? loadPref('library.place', 'overview') : 'overview';
   let destroyed = false;
 
   const root = h('div', { class: 'lb', dataset: { pane: state.pane } });
@@ -94,7 +98,9 @@ export function mountLibrary(host, opts) {
     bar.replaceChildren(...[back, title, focus, side, view, more].filter(Boolean));
   }
   function drawTabs() {
-    tabs.replaceChildren(...[['toc', 'library.tab.toc'], ['page', 'library.tab.page'], ['side', 'library.tab.side']].map(([id, key]) => h('button', {
+    // 0.36: the middle tab names what it shows (a page, or the overview, sources, concept document)
+    const midKey = state.page || !state.lib ? 'library.tab.page' : `library.place.${state.place === 'concept' && !opts.projectOf?.() ? 'overview' : state.place}`;
+    tabs.replaceChildren(...[['toc', 'library.tab.toc'], ['page', midKey], ['side', 'library.tab.side']].map(([id, key]) => h('button', {
       type: 'button', role: 'tab', class: state.pane === id ? 'on' : '', 'aria-selected': String(state.pane === id), text: t(key), onclick: () => setPane(id),
     })));
   }
@@ -155,7 +161,15 @@ export function mountLibrary(host, opts) {
     const loose = lib.loose.length ? h('li', { class: 'lb-ch' }, h('div', { class: 'lb-ch-head' }, h('span', { class: 'lb-ch-title muted', text: t('library.loose') })),
       h('ul', { class: 'lb-pages' }, ...lib.loose.map((s) => pageRow(s, -1)))) : null;
     const addCh = h('button', { type: 'button', class: 'btn small', onclick: newChapter }, iconEl('plus'), h('span', { text: t('library.chapter.new') }));
-    toc.replaceChildren(h('div', { class: 'rs-head' }, h('h2', { text: t('library.toc') })), h('ol', { class: 'lb-chapters' }, ...[...items, loose].filter(Boolean)), h('div', { class: 'btn-row' }, addCh),
+    const proj = opts.projectOf?.() || null;
+    const cites = new Set(lib.chapters.flatMap((c) => c.pages).concat(lib.loose).flatMap((sl) => nodeBySlug(sl)?.cites || []));
+    const place = (id, ic, key, n) => h('button', {
+      type: 'button', class: `lb-place-btn${!state.page && state.place === id ? ' on' : ''}`, dataset: { place: id }, 'aria-current': !state.page && state.place === id ? 'true' : null,
+      onclick: () => showPlace(id),
+    }, iconEl(ic), h('span', { text: t(key) }), n != null ? h('span', { class: 'lb-place-n', text: String(n) }) : null);
+    const places = h('div', { class: 'lb-places' }, place('overview', 'outline', 'library.place.overview'), place('sources', 'bookmark', 'library.place.sources', cites.size),
+      proj ? place('concept', 'board', 'library.place.concept') : null);
+    toc.replaceChildren(places, h('div', { class: 'rs-head' }, h('h2', { text: t('library.toc') })), h('ol', { class: 'lb-chapters' }, ...[...items, loose].filter(Boolean)), h('div', { class: 'btn-row' }, addCh),
       h('p', { class: 'muted small lb-drag-hint', text: t(narrow() ? 'library.drag.touch' : 'library.drag') }));
   }
 
@@ -310,7 +324,7 @@ export function mountLibrary(host, opts) {
     if (pv && p.pv) requestAnimationFrame(() => { pv.scrollTop = p.pv; });
   }
 
-  function closePage() {
+  function closePage(draw = true) {
     rememberPlace();
     state.editor?.destroy();
     state.editor = null;
@@ -318,7 +332,7 @@ export function mountLibrary(host, opts) {
     state.page = null;
     state.heads = [];
     savePref('library.open', { path: opts.path, page: '' });
-    drawMid();
+    if (draw) { drawMid(); drawToc(); }
   }
 
   async function openPage(path) {
@@ -337,17 +351,44 @@ export function mountLibrary(host, opts) {
     drawToc();
     drawBar();
     drawSide();
+    drawTabs();
   }
 
+  // 0.36: a place instead of a page (the page closes, its text is saved first)
+  async function showPlace(id) {
+    if (state.page) { await flush(); closePage(false); }
+    state.place = id;
+    savePref('library.place', id);
+    drawMid();
+    drawToc();
+    drawTabs();
+    if (narrow()) setPane('page');
+  }
+  // Cite from the sources: into the page open, else the page you wrote in last (it opens), else a hint
+  async function citeFromShelf(slug) {
+    if (!state.page) {
+      const tg = loadPref('library.target', null);
+      const path = tg?.path && nodeByPath(tg.path)?.library === state.lib.slug ? tg.path : '';
+      if (!path) { toast(t('library.pickPageFirst'), 'info'); return; }
+      await openPage(path);   // the cursor goes back where you left it in that page
+    }
+    put(`[@${slug}]`, { inline: true });
+  }
   function drawMid() {
     rememberPlace();
     state.editor?.destroy();
     state.editor = null;
     edPath = '';
     if (!state.page) {
-      const has = state.lib.chapters.some((c) => c.pages.length) || state.lib.loose.length;
-      const first = h('button', { type: 'button', class: 'btn primary', onclick: () => newPage(0) }, iconEl('plus'), h('span', { text: t('library.page.first') }));
-      mid.replaceChildren(h('div', { class: 'lb-empty' }, h('p', { class: 'muted', text: has ? t('library.pickPage') : t('library.noPages') }), has ? null : first));
+      const proj = opts.projectOf?.() || null;
+      const place = state.place === 'concept' && !proj ? 'overview' : state.place;
+      const ctx = {
+        lib: state.lib, lang, project: proj ? nodeByPath(proj.path) || proj : null,
+        openPage: (path) => openPage(path), newPage: (i) => newPage(i), newChapter: () => newChapter(),
+        cite: (slug) => citeFromShelf(slug), onRead: async (path) => { await flush(); opts.onRead?.(path); },
+        onSaved: async (path) => { await reloadLib(); await openPage(path); },
+      };
+      mid.replaceChildren(place === 'sources' ? sourcesView(ctx) : place === 'concept' ? conceptView(ctx) : overviewView(ctx));
       return;
     }
     const ed = mountEditor({

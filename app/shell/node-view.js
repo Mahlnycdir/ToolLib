@@ -1,4 +1,5 @@
 // Reading the knowledge: the view of one node and the Python cheatsheet with all snippets.
+import { diagramFor, loopDiagramBox } from './loop-diagram.js';
 import { h, toast, copyText, confirmDialog } from '../services/ui.js';
 import { loadPref, savePref } from '../services/prefs.js';
 import { icon } from '../services/icons.js';
@@ -305,6 +306,10 @@ export async function renderNode(main, path, ctx) {
   // steps instead, each with its task and check (path-view.js).
   if (d.type === 'path' && !node.error) box.append(pathSection(node, { go }));
   else box.append(renderMarkdown(localize(choices ? markSpots(node.body, choices.pick) : node.body, lang), { onCopy: (text) => copyWithToast(text), onNodeLink }));
+
+  // 0.36: a loop integral shows its diagram, with the TikZ code to copy
+  const diagram = CARD_TYPES.has(d.type) ? diagramFor(d.slug, node.meta) : null;
+  if (diagram) box.append(loopDiagramBox(diagram, { lang, onCopy: (text) => copyWithToast(text) }));
 
   // Formulary: symbols, follows from, conventions; for a topic the cards its text does not name
   box.append(...cardSections(node, d, lang));

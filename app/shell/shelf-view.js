@@ -8,13 +8,15 @@
 //
 // For Python readers: the data comes from services/shelf.js as lists of dicts; this file only draws them. What you
 // chose (tab, project, open documentation) lives in `st` while the app is open, so the reader comes back to it.
-import { h } from '../services/ui.js';
+import { h, toast, actionSheet, confirmDialog, modal } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { getLang, t } from '../i18n/i18n.js';
 import { loadPref, savePref } from '../services/prefs.js';
 import { indexState, onIndexChange, onNodesChange } from '../services/search.js';
 import { DOC_SUGGESTIONS, READ_AT, continueItems, docByKey, docFor, docs, progressOf, texts, works } from '../services/shelf.js';
-import { focusProject, projectLibrary, projects } from '../services/projects.js';
+import { addToProject, focusProject, projectLibrary, projects, projectsWith, removeFromProject } from '../services/projects.js';
+import { deleteLibrary } from '../services/library-store.js';
+import { deleteClips, deleteFolder, runPages } from '../services/research-store.js';
 import { crawlDialog, crawlPanel, pageTree } from './crawl-view.js';
 import { openWriting } from './library-home.js';
 import { projectAccent } from './projects-view.js';
@@ -118,7 +120,7 @@ export function renderShelf(main, mod, { go }) {
 
   // ---------------------------------------------------------------- one book
   // kind: text | doc | work; the cover is a button, the line below says how far you are and to which project it belongs
-  function book({ kind, title, sub, cover, progress = null, done = false, state = '', projects: ps = [], open, label }) {
+  function book({ kind, title, sub, cover, progress = null, done = false, state = '', projects: ps = [], open, label, menu = null }) {
     const bar = progress == null ? null : h('span', { class: 'book-bar', 'aria-hidden': 'true' }, h('span', { style: { width: `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%` } }));
     const coverBtn = h('button', { type: 'button', class: 'book-cover', style: { '--cv': cover }, 'aria-label': [label, title, sub, state].filter(Boolean).join(', ') },
       h('span', { class: 'book-kind', 'aria-hidden': 'true' }, iconEl(kind === 'doc' ? 'globe' : kind === 'text' ? 'edit' : 'book')),
@@ -126,6 +128,12 @@ export function renderShelf(main, mod, { go }) {
       sub ? h('span', { class: 'book-sub', text: sub }) : null,
       bar);
     coverBtn.addEventListener('click', open);
+    // 0.36: a book can be moved to another project or deleted (⋯ below it, or a right click / long press on it)
+    let more = null;
+    if (menu) {
+      more = h('button', { type: 'button', class: 'icon-btn book-more', title: t('shelf.book.menu'), 'aria-label': `${t('shelf.book.menu')}: ${title}`, html: icon('more'), onclick: (e) => { e.stopPropagation(); menu(); } });
+      coverBtn.addEventListener('contextmenu', (e) => { e.preventDefault(); menu(); });
+    }
     const tags = ps.slice(0, 2).map((p) => {
       const chip = h('button', { type: 'button', class: 'book-project', title: t('shelf.onlyProject', { project: p.title }) }, h('span', { class: 'book-dot', style: { background: projectAccent(p.slug).color } }), h('span', { text: p.title }));
       chip.addEventListener('click', () => setProject(p.slug));
@@ -133,7 +141,7 @@ export function renderShelf(main, mod, { go }) {
     });
     if (ps.length > 2) tags.push(h('span', { class: 'muted small', text: `+${ps.length - 2}` }));
     return h('article', { class: `book book-${kind}${done ? ' done' : ''}` }, coverBtn,
-      h('div', { class: 'book-meta' }, state ? h('span', { class: `book-state${done ? ' ok' : ''}`, text: state }) : null, ...tags));
+      h('div', { class: 'book-meta' }, state ? h('span', { class: `book-state${done ? ' ok' : ''}`, text: state }) : null, ...tags, more));
   }
   const workState = (w) => (w.read ? t('shelf.state.read') : w.progress > 0 ? t('shelf.state.percent', { n: Math.round(w.progress * 100) }) : t('shelf.state.new'));
 
@@ -154,22 +162,95 @@ export function renderShelf(main, mod, { go }) {
       });
     },
     texts: (x) => book({
+      menu: () => bookMenu('text', x),
       kind: 'text', title: x.title, sub: x.last ? t('shelf.lastWrote', { title: x.last.title }) : '', cover: x.project ? projectAccent(x.project.slug).color : coverOf(x.slug),
       state: [pagesText(x.pages), x.at ? ago(x.at) : ''].filter(Boolean).join(' · '), projects: x.project ? [x.project] : [],
       open: () => openText(x.path, x.last?.path || '', x.project),
     }),
     docs: (x) => book({
+      menu: () => bookMenu('doc', x),
       kind: 'doc', title: docTitle(x), sub: x.scope.replace(/\/$/, ''), cover: coverOf(x.scope),
       progress: x.pages ? x.read / x.pages : 0, done: x.pages > 0 && x.read === x.pages,
       state: x.running ? t('shelf.doc.running') : t('shelf.docRead', { read: x.read, n: x.pages }), projects: x.projects,
       open: () => openDoc(x.key),
     }),
     works: (x) => book({
+      menu: () => bookMenu('work', x),
       kind: 'work', title: x.title, sub: byLine(x.authors, x.year) || hostOf(x.url), cover: coverOf(x.authors[0] || x.title),
       progress: x.read ? 1 : x.progress, done: x.read, state: workState(x), projects: x.projects,
       open: () => readClip(x.path),
     }),
   };
+
+  // ---------------------------------------------------------------- moving and deleting a book (0.36.0)
+  // work: a kept work (clip) · text: the pages of a project (library) · doc: a documentation (folder, or a lost run)
+  async function bookMenu(kind, x) {
+    const slug = kind === 'doc' ? x.folder?.slug : x.slug;
+    const owners = slug ? projectsWith(slug) : [];
+    const title = kind === 'doc' ? docTitle(x) : x.title;
+    const v = await actionSheet(title, [
+      { label: t('shelf.book.open'), icon: kind === 'text' ? 'edit' : 'book', value: 'open' },
+      slug ? { label: t(owners.length ? 'shelf.book.move' : 'shelf.book.toProject'), icon: 'target', value: 'move' } : null,
+      slug && owners.length && kind !== 'text' ? { label: owners.length === 1 ? t('shelf.book.out', { project: owners[0].title }) : t('shelf.book.outAll'), icon: 'minus', value: 'out' } : null,
+      '-',
+      { label: t('shelf.book.delete'), icon: 'trash', value: 'delete', danger: true },
+    ].filter(Boolean));
+    if (!v) return;
+    try {
+      if (v === 'open') {
+        if (kind === 'work') readClip(x.path);
+        else if (kind === 'doc') openDoc(x.key);
+        else openText(x.path, x.last?.path || '', x.project);
+      } else if (v === 'move') await moveBook(kind, x, slug, owners);
+      else if (v === 'out') {
+        for (const p of owners) await removeFromProject(p.path, slug);
+        toast(t('shelf.book.outDone'), 'ok');
+      } else if (v === 'delete') await deleteBook(kind, x, title, owners);
+    } catch (e) {
+      console.warn('Book', v, e);
+      toast(t('snippet.failed', { error: e.message || String(e) }), 'error', 5000);
+    }
+  }
+  async function moveBook(kind, x, slug, owners) {
+    const own = new Set(owners.map((p) => p.path));
+    const list = projects().filter((p) => !own.has(p.path) && p.state !== 'done');
+    if (!list.length) { toast(t('shelf.book.noOther'), 'info'); return; }
+    const to = await actionSheet(t('shelf.book.moveTo'), list.map((p) => ({ label: p.title, value: p.path, icon: 'target' })));
+    if (!to) return;
+    // the pages of a project: one set per project
+    if (kind === 'text' && projectLibrary(projects().find((p) => p.path === to))) { toast(t('shelf.book.hasPages'), 'warn', 6000); return; }
+    await addToProject(to, [slug]);
+    for (const p of owners) await removeFromProject(p.path, slug);
+    toast(t('shelf.book.moved', { project: projects().find((p) => p.path === to)?.title || '' }), 'ok');
+  }
+  async function deleteBook(kind, x, title, owners) {
+    if (kind === 'work') {
+      const { askDelete } = await import('./delete-node.js');
+      await askDelete(x.path, { go, title, stay: true });   // with Undo, out of its projects too
+      return;
+    }
+    if (kind === 'text') {
+      if (!(await confirmDialog(t('library.delete'), t('library.delete.confirm', { title, count: x.pages }), { okLabel: t('library.delete'), danger: true }))) return;
+      for (const p of owners) await removeFromProject(p.path, x.slug);
+      await deleteLibrary(x.path);
+      toast(t('library.deleted'), 'ok');
+      return;
+    }
+    // a documentation: its folder, and its pages unless you marked something in them or keep them elsewhere
+    const pages = x.folder ? runPages(x.folder) : x.clips.filter((d) => !d.marked);
+    const pick = await modal({
+      title: t('shelf.book.deleteDoc'), body: h('p', { text: t('shelf.book.deleteDoc.what', { title, n: pages.length }) }), dismissValue: null,
+      actions: [{ label: t('action.cancel'), value: null }, ...(x.folder ? [{ label: t('research.folder.delete.only'), value: 'folder' }] : []), ...(pages.length ? [{ label: t('research.folder.delete.pages', { n: pages.length }), kind: 'danger', value: 'all' }] : [])],
+    });
+    if (!pick) return;
+    if (pick === 'all' && pages.length) await deleteClips(pages.map((d) => d.path));
+    if (x.folder) {
+      for (const p of owners) await removeFromProject(p.path, x.folder.slug);
+      await deleteFolder(x.folder.path);
+    }
+    if (st.doc === x.key) st.doc = '';
+    toast(t('research.folder.deleted'), 'ok');
+  }
 
   // ---------------------------------------------------------------- the shelves
   function shelfHead(id, n, { more = false } = {}) {
