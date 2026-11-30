@@ -13,7 +13,7 @@ import { h, toast, actionSheet, confirmDialog, modal } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { getLang, t } from '../i18n/i18n.js';
 import { loadPref, savePref } from '../services/prefs.js';
-import { indexState, onIndexChange, onNodesChange } from '../services/search.js';
+import { indexState, nodeByPath, onIndexChange, onNodesChange } from '../services/search.js';
 import { DOC_SUGGESTIONS, READ_AT, continueItems, docByKey, docFor, docs, progressOf, texts, works } from '../services/shelf.js';
 import { addToProject, focusProject, projectLibrary, projects, projectsWith, removeFromProject } from '../services/projects.js';
 import { deleteLibrary } from '../services/library-store.js';
@@ -127,12 +127,23 @@ export function renderShelf(main, mod, { go }) {
       h('span', { class: 'book-title', text: title }),
       sub ? h('span', { class: 'book-sub', text: sub }) : null,
       bar);
-    coverBtn.addEventListener('click', open);
+    let pressed = false;   // a long press opened the menu: the click after it does not open the book
+    let viaCtx = false;    // … opened by the browser's own long press / right click (contextmenu)
+    coverBtn.addEventListener('click', (e) => { if (pressed) { pressed = false; e.preventDefault(); return; } open(e); });
     // 0.36: a book can be moved to another project or deleted (⋯ below it, or a right click / long press on it)
     let more = null;
     if (menu) {
       more = h('button', { type: 'button', class: 'icon-btn book-more', title: t('shelf.book.menu'), 'aria-label': `${t('shelf.book.menu')}: ${title}`, html: icon('more'), onclick: (e) => { e.stopPropagation(); menu(); } });
-      coverBtn.addEventListener('contextmenu', (e) => { e.preventDefault(); menu(); });
+      coverBtn.addEventListener('contextmenu', (e) => { e.preventDefault(); clearTimeout(press); if (viaCtx) return; viaCtx = true; pressed = true; menu(); });
+      // 0.37.1: a long press opens it on the phone too (iOS sends no contextmenu)
+      let press = 0;
+      // the menu opens once the finger lifts, after the click that comes with it (else that click lands on the menu)
+      coverBtn.addEventListener('pointerdown', () => { viaCtx = false; pressed = false; });
+      let at = null;
+      coverBtn.addEventListener('touchstart', (e) => { const p = e.touches[0]; at = p ? [p.clientX, p.clientY] : null; pressed = false; clearTimeout(press); press = setTimeout(() => { pressed = true; navigator.vibrate?.(10); }, 550); }, { passive: true });
+      coverBtn.addEventListener('touchmove', (e) => { const p = e.touches[0]; if (!at || !p || Math.abs(p.clientX - at[0]) + Math.abs(p.clientY - at[1]) > 8) { clearTimeout(press); pressed = false; } }, { passive: true });
+      coverBtn.addEventListener('touchcancel', () => { clearTimeout(press); pressed = false; }, { passive: true });
+      coverBtn.addEventListener('touchend', () => { clearTimeout(press); if (pressed && !viaCtx) setTimeout(menu, 320); }, { passive: true });
     }
     const tags = ps.slice(0, 2).map((p) => {
       const chip = h('button', { type: 'button', class: 'book-project', title: t('shelf.onlyProject', { project: p.title }) }, h('span', { class: 'book-dot', style: { background: projectAccent(p.slug).color } }), h('span', { text: p.title }));
@@ -155,7 +166,9 @@ export function renderShelf(main, mod, { go }) {
         });
       }
       const done = x.progress >= READ_AT;
+      const kept = !x.doc && nodeByPath(x.path);
       return book({
+        menu: kept ? () => bookMenu('work', { ...x, slug: kept.slug }) : null,
         kind: x.doc ? 'doc' : 'work', title: x.title, sub: x.doc ? docTitle(x.doc) : byLine(x.authors, x.year), cover: coverOf(x.doc ? x.doc.scope : (x.authors[0] || x.title)),
         progress: x.progress, done, state: `${done ? t('shelf.state.read') : t('shelf.state.percent', { n: Math.round(x.progress * 100) })} · ${ago(x.at)}`,
         projects: x.projects, label: t('shelf.kind.read'), open: () => readClip(x.path),

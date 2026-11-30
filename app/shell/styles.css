@@ -3836,3 +3836,71 @@ math[display="block"] { display: block; overflow-x: auto; max-width: 100%; }
   .talk-chat-scope { max-width: 22ch; }
   .pe-tools .pe-dictate span:not(.icon) { display: none; }
 }
+
+/* ------------------------------------------------------------------ 0.37.1 */
+/* the ⋯ of a book is always to be seen (ENTE could not find how to delete a book) */
+.book-more { opacity: 0.55; }
+.book:hover .book-more, .book-more:focus-visible { opacity: 1; }
+/* strips that slide sideways do not move up and down by a pixel, and do not pull the page along at their ends
+   (ENTE: "Ansicht nicht fixiert, verschiebt sich, wenn ich slide") */
+.shelf-tabs, .shelf-projects, .books.row, .segmented, .pe-bar, .lp-tabs, .rd-tabs { overflow-y: hidden; overscroll-behavior-x: contain; }
+@media (max-width: 759px) {
+  /* the app itself never bounces or slides as a whole (iOS); each list scrolls in itself */
+  html, body { overscroll-behavior: none; }
+  .main, .lb-toc, .lb-side, .rd-text, .rd-outline, .rd-marks { overscroll-behavior-y: contain; }
+  /* a page of the library on the phone: one scroll for title, tools and text, the tools stay on top; before, the text
+     had a small window of its own (265 px) under fixed heads, and the head jumped away when you began to write */
+  .lb[data-pane="page"] .lb-page { display: block; overflow-y: auto; overscroll-behavior-y: contain; }
+  .lb-page > .pe { display: block; }
+  .lb-page .pe-tools { position: sticky; top: 0; z-index: 4; background: var(--bg); }
+  .lb-page .pe-panes { display: block; }
+  .lb-page .pe-write, .lb-page .pe-text { display: block; height: auto; min-height: 50vh; overflow: visible; }
+  .lb-page .pe-text .md-editor { height: auto; min-height: 50vh; }
+  .lb-page .pe-text .cm-scroller { overflow: visible; }
+  .lb-page .pe-preview { overflow: visible; min-height: 50vh; }
+  .lb.writing { grid-template-rows: auto auto minmax(0, 1fr); }
+  .lb.writing .lb-bar, .lb.writing .pe-head { display: revert; }
+  .lb.writing .pe-head { display: flex; }
+}
+/* list text in the editor reads like any text (the whole item was bold teal; only its "-" is marked) */
+.tk-list, :root[data-theme="dark"] .tk-list { color: inherit; font-weight: inherit; }
+@media (max-width: 759px) {
+  /* the bar of a library on the phone in one row: back, title, the rest */
+  .lb-bar { flex-wrap: nowrap; }
+  .lb-bar .rd-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; order: 0; }
+}
+/* a section you jumped to from the structure lights up a moment */
+.board-col.flash-here, .board-sub.flash-here { animation: flash-here 1.5s ease-out; }
+@keyframes flash-here { 0%, 30% { box-shadow: 0 0 0 2px var(--accent); } 100% { box-shadow: 0 0 0 2px transparent; } }
+/* research: examples to tap under the tasks */
+.rs-task-ex { display: block; color: var(--muted); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+.rs-examples { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 2px 0 6px; }
+.rs[data-mode="read"] .rs-examples { display: none; }
+.rs-ex { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-ex-how { flex-basis: 100%; }
+@media (max-width: 759px) {
+  .rs-examples { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .rs-examples::-webkit-scrollbar { display: none; }
+  .rs-ex { flex: none; }
+  .rs-ex-how { display: none; }
+  .rs-task-ex { display: none; }
+}
+.rs-taskzone { grid-area: tasks; min-width: 0; }
+.rs-taskzone > .rs-tasks { grid-area: auto; }
+.rs-taskzone > .rs-examples { padding: 6px 16px 2px; }
+.rs[data-mode="read"] > .rs-taskzone { display: none; }
+@media (max-width: 759px) {
+  .rs[data-pane="detail"] > .rs-taskzone { display: none; }
+  .rs-taskzone > .rs-examples { padding: 4px 12px 2px; }
+}
+/* a long formula in the text slides in itself instead of making the whole text slide sideways (reader, preview,
+   notes; the reader's text was 494 px wide on a 390 px iPhone) */
+@media (max-width: 759px) {
+  .rd-inner .math-inline, .pe-preview .math-inline, .note-read .math-inline, .node-body .math-inline, .lb-page .math-inline { scrollbar-width: none; display: inline-block; max-width: 100%; overflow-x: auto; overflow-y: hidden; vertical-align: middle; padding: 2px 0; overscroll-behavior-x: contain; }
+}
+.rd-text, .pe-preview, .note-read { overflow-x: hidden; }
+/* a long word or address in a text wraps instead of making the page 12 px too wide (a page with "[@https://…]") */
+.md, .rd-inner, .pe-preview, .note-read { overflow-wrap: break-word; }
+/* the tabs of a library on the phone keep one height (a long name like "Concept document" broke into two lines and
+   pushed everything below down when you switched) */
+.lb-tabs button, .rd-tabs button { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

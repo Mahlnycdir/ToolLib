@@ -473,6 +473,117 @@ export function liveWriter(rec, { engine, lang = speechLang().slice(0, 2), promp
   };
 }
 
+// ------------------------------------------------------------------ at once: the device's own recognition (0.37.1)
+// ENTE (30.11.): "Es soll so funktionieren wie in Claude. Ich spreche und sofort wird transkribiert, egal ob ich auf dem
+// Mac oder am Handy bin." The recognition built into Safari and Chrome (SpeechRecognition) writes while you speak,
+// word by word, on the Mac and the iPhone, also without the Mac helper. Your dictionary (loom.words) and the clean-up
+// apply to it as to Whisper; where the Mac is in reach, Whisper may still write the recording down precisely at the
+// end (loom-talk.js, dictate.js). Off in Settings › Loom (loom.instant): then the recording as before.
+// It must be started inside the tap (Safari's rule), so instantWriter() is called before anything is awaited.
+// Same face as liveWriter: { engine, hold, said, busy, broken, reason, seconds(), silence(), finish(), cancel() }.
+const Recognition = () => (typeof window === 'undefined' ? null : window.SpeechRecognition || window.webkitSpeechRecognition || null);
+export const instantAvailable = () => !!Recognition();
+// a browser that has the recognition but where it does not work (Vivaldi, Brave: no service behind it) is remembered
+// for two weeks, so the next tap records at once (pref loom.instant.broken { at, reason })
+export function instantFailed(reason) { savePref('loom.instant.broken', { at: Date.now(), reason: String(reason || '').slice(0, 40) }); }
+const instantBrokenHere = () => { const b = loadPref('loom.instant.broken', null); return !!(b && Date.now() - Number(b.at) < 14 * 24 * 3600 * 1000 && b.reason !== 'not-allowed'); };
+export const instantOn = () => loadPref('loom.instant', true) !== false && instantAvailable() && !instantBrokenHere();
+export function instantWriter({ lang = speechLang(), onText = () => {}, holdWord = true, onSound = () => {} } = {}) {
+  const R = Recognition();
+  const started = Date.now();
+  let heard = Date.now();
+  let done = [];        // what earlier rounds made final (Safari ends a round after a pause; it starts again)
+  let firm = '';        // final in this round
+  let moving = '';      // still moving in this round
+  let active = true;
+  let broken = false;
+  let reason = '';
+  let hold = false;
+  let rec = null;
+  let ended = null;     // resolves when the last round ended
+  let restarts = 0;
+  const short = String(lang).slice(0, 2);
+  const low = (x) => String(x).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const show = () => {
+    let stable = clean([...done, firm].filter(Boolean).join(' '));
+    if (holdWord) { const w = waitWord(stable, short); hold = w.hold && !moving; if (w.hold) stable = w.text; }
+    const tentative = moving ? clean(moving) : '';
+    onText({ text: [stable, tentative].filter(Boolean).join(' '), stable, tentative, hold });
+  };
+  function round() {
+    rec = new R();
+    rec.lang = lang;
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    ended = new Promise((resolve) => {
+      rec.onresult = (e) => {
+        const finals = []; let m = '';
+        for (let i = 0; i < e.results.length; i++) {
+          const r = e.results[i];
+          const text = String(r[0]?.transcript || '').trim();
+          if (!text) continue;
+          if (!r.isFinal) { m = m ? `${m} ${text}` : text; continue; }
+          // Safari on the iPhone repeats what came before at the start of a new final result: keep the longer one
+          const prev = finals[finals.length - 1];
+          if (prev && low(text).startsWith(low(prev))) finals[finals.length - 1] = text;
+          else if (!prev || !low(prev).endsWith(low(text))) finals.push(text);
+        }
+        firm = finals.join(' ');
+        // … and an unfinished result may repeat the final ones as well
+        moving = firm && low(m).startsWith(low(firm)) ? m.slice(firm.length).trim() : m;
+        heard = Date.now();
+        onSound();
+        show();
+      };
+      rec.onsoundstart = () => { heard = Date.now(); onSound(); };
+      rec.onspeechstart = () => { heard = Date.now(); };
+      rec.onerror = (e) => {
+        if (e.error === 'no-speech' || e.error === 'aborted') return;
+        reason = e.error || 'error';
+        if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network', 'language-not-supported'].includes(reason)) { broken = true; active = false; }
+      };
+      rec.onend = () => {
+        // the round is over: what was still moving counts as said
+        const last = [firm, moving].filter(Boolean).join(' ').trim();
+        if (last) done.push(last);
+        firm = ''; moving = '';
+        show();
+        resolve();
+        if (active && !broken && restarts < 400) { restarts += 1; setTimeout(() => { if (active) { try { round(); } catch (err) { console.warn('speech: instant again', err); broken = true; reason = err?.name || 'start'; } } }, 60); }
+      };
+    });
+    rec.start();
+  }
+  round();   // throws when the browser refuses at once (the caller falls back to recording)
+  return {
+    engine: 'browser',
+    get hold() { return hold; },
+    get said() { return done.length > 0 || !!firm || !!moving; },
+    get busy() { return false; },
+    get broken() { return broken; },
+    get reason() { return reason; },
+    seconds: () => (Date.now() - started) / 1000,
+    silence: () => (Date.now() - heard) / 1000,
+    async finish() {
+      active = false;
+      try { rec.stop(); } catch { /* already over */ }
+      await Promise.race([ended, new Promise((r) => setTimeout(r, 1500))]);
+      if (firm || moving) { done.push([firm, moving].filter(Boolean).join(' ')); firm = ''; moving = ''; }
+      let text = clean(done.join(' '));
+      if (holdWord) text = waitWord(text, short).text;
+      return { text, broken: broken && !text, reason };
+    },
+    cancel() { active = false; try { rec.abort(); } catch { /* over */ } },
+  };
+}
+// The precise text of a recording from the Mac, or '' (not in reach, nothing said). For the end of an instant take.
+export async function preciseOnMac(pcm, { lang = speechLang().slice(0, 2), prompt = '' } = {}) {
+  if (!pcm || isSilent(pcm)) return '';
+  if (speechEngine() === 'here' || !(await macState()).ok) return '';
+  try { return clean(await onMac(pcm, { lang, prompt })); } catch (e) { console.warn('speech: precise', e); return ''; }
+}
+
 // ------------------------------------------------------------------ recordings that wait for the Mac
 // { id, at, wav, lang, prompt, rough, msg, note, project, seconds } in IndexedDB.
 const DB = 'toollib-speech';

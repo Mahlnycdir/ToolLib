@@ -36,7 +36,7 @@ import { inline } from './markdown.js';
 import { loomMark } from './loom.js';
 import { photoButton, imageLine } from './photo.js';
 import { MODULES } from './modules.js';
-import { SPEECH_LANGS, speechLang, setSpeechLang, record, isSilent, writeDown, vocabulary, keepForMac, wavOf, drain, loadHere, learnWords, liveEngine, liveWriter, warmUp, activeEngine, AUTO_SECONDS, MAX_SECONDS } from '../services/speech.js';
+import { SPEECH_LANGS, speechLang, setSpeechLang, record, isSilent, writeDown, vocabulary, keepForMac, wavOf, drain, loadHere, learnWords, liveEngine, liveWriter, warmUp, activeEngine, AUTO_SECONDS, MAX_SECONDS, instantOn, instantWriter, instantFailed, preciseOnMac, speechEngine } from '../services/speech.js';
 import { hasHelper as hasHelperNow } from '../services/research.js';
 import { saveNote } from '../services/notes.js';
 import { addMessage, archiveChat, archivedChats, chatById, chatMarkdown, chatTitle, currentChat, deleteChat, editMessage, markSaved, newChat, onChatsChange, openChats, renameChat, selectChat, setWide } from '../services/chats.js';
@@ -520,6 +520,7 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
   // the text first. Same in "Laut denken".
   let rec = null;
   let live = null;
+  let instantBroken = false;   // the device's recognition refused once: recording from then on (this panel)
   let base = '';
   let busy = false;
   let tick = 0;
@@ -544,7 +545,7 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
     } catch (e) { console.warn('speech model', e); showHint('loom.model.failed'); return false; }
   };
   // the text is there: into the field after what stood there before; sent at once when it came by itself (auto)
-  async function landed(text, { precise, later, pcm, lang, prompt, seconds, auto }) {
+  async function landed(text, { precise, later, pcm, lang, prompt, seconds, auto, instant = false }) {
     field.value = base ? `${base} ${text}` : text;
     const keep = later && !precise && !base;
     pending = { text: field.value, precise, later: keep, keep: keep ? { wav: wavOf(pcm), lang, prompt, seconds } : null };
@@ -552,7 +553,7 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
     showSend();
     if (auto) { await send(field.value); return; }
     if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) { field.focus({ preventScroll: true }); field.setSelectionRange(field.value.length, field.value.length); }
-    if (!precise && !later) showHint('loom.mic.roughOnly', {}, 6000);
+    if (!precise && !later && !instant) showHint('loom.mic.roughOnly', {}, 6000);
   }
   // written down only now (nothing wrote along): the Mac, the device, or it waits as a voice message
   async function heard(pcm, seconds, { lang, prompt }) {
@@ -570,6 +571,34 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
     }
     showHint('loom.mic.nothing');
   }
+  // the end of an instant take: the text at once; where the Mac heard it too, its precise text replaces it (when you
+  // have not changed it yet), or is waited for when it is sent by itself
+  async function instantDone(out, lw, { pcm, lang, prompt, seconds, auto }) {
+    if (!out.text) {
+      if (out.broken) {
+        instantBroken = true;
+        instantFailed(out.reason);
+        if (pcm) { await heard(pcm, seconds, { lang, prompt }); return; }
+        showHint('loom.mic.instantFailed', { error: out.reason || '?' });
+      } else showHint('loom.mic.silent', {}, 5000);
+      field.value = base;
+      showSend();
+      return;
+    }
+    const refine = pcm ? preciseOnMac(pcm, { lang, prompt }) : null;
+    const go = auto && !lw.hold;
+    if (go && refine) { const p = await refine; await landed(p || out.text, { precise: !!p, later: false, instant: true, pcm, lang, prompt, seconds, auto: true }); return; }
+    await landed(out.text, { precise: false, later: false, instant: true, pcm, lang, prompt, seconds, auto: go });
+    if (refine && !go) {
+      const shown = field.value;
+      refine.then((p) => {
+        if (!p || field.value !== shown || !pending) return;
+        field.value = base ? `${base} ${p}` : p;
+        pending = { ...pending, text: field.value, precise: true };
+        fitField();
+      });
+    }
+  }
   async function finish({ auto = false } = {}) {
     const r = rec;
     const lw = live;
@@ -586,7 +615,8 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
       const seconds = r.seconds();
       const pcm = await r.stop();
       const out = lw ? await lw.finish() : null;
-      if (out && !out.broken) {
+      if (lw && lw.engine === 'browser') await instantDone(out, lw, { pcm, lang, prompt, seconds, auto });
+      else if (out && !out.broken) {
         if (out.text) await landed(out.text, { precise: lw.engine === 'mac', later: lw.engine === 'here' && !!r.canLater, pcm, lang, prompt, seconds, auto: auto && !lw.hold });
         else { field.value = base; showSend(); showHint('loom.mic.silent', {}, 5000); }
       } else await heard(pcm, seconds, { lang, prompt });
@@ -595,17 +625,17 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
     mic.disabled = false;
     state.textContent = t('loom.ready');
   }
-  mic.addEventListener('click', async () => {
-    if (busy) return;
-    if (rec) { finish(); return; }
-    hint.hidden = true;
-    let r;
-    try {
-      r = await record({ onLevel: (v) => el.style.setProperty('--level', v.toFixed(2)) });
-    } catch (e) {
-      showHint(e?.name === 'NotAllowedError' || e?.name === 'SecurityError' ? 'loom.mic.denied' : e?.name === 'NotSupportedError' ? 'loom.mic.none' : 'loom.mic.failed', { error: e?.name || '?' });
-      return;
-    }
+  // the words while you speak: into the field, and into the copy that shows the moving ones lighter (0.37.0)
+  function showLive({ text, tentative }) {
+    field.value = base ? `${base} ${text}` : text;
+    el.classList.toggle('live-text', !!field.value);
+    // a text field cannot colour a part of its text
+    const firm = tentative && field.value.endsWith(tentative) ? field.value.slice(0, field.value.length - tentative.length).trimEnd() : field.value;
+    liveFirm.textContent = firm;
+    liveMoving.textContent = tentative && firm ? ` ${tentative}` : tentative || '';
+    fitField();
+  }
+  function begin(r) {
     rec = r;
     base = field.value.trim();
     field.readOnly = true;
@@ -615,9 +645,59 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
     mic.title = t('loom.mic.stop');
     mic.setAttribute('aria-label', t('loom.mic.stop'));
     state.textContent = t('loom.recording', { time: '0:00' });
+    r.prompt = vocabulary({ project: embedded ? project : placeNow().project, lang: speechLang().slice(0, 2) });
+    tick = setInterval(() => {
+      if (rec !== r) return;
+      const sec = r.seconds();
+      const quiet = r.silence();
+      if (r.instant) el.style.setProperty('--level', String(Math.max(0, 0.8 - quiet * 0.8).toFixed(2)));
+      // the device's recognition gave up while you spoke (no network, refused): what was recorded is written down
+      if (live && live.engine === 'browser' && live.broken) { if (r.pcmRec && !live.said) fallBack(r); else finish(); return; }
+      if (live && live.hold) state.textContent = t('loom.hold');
+      else if (live && live.said && autoSend() && quiet >= AUTO_SECONDS - 3) state.textContent = t('loom.autosend.in', { n: Math.max(1, Math.ceil(AUTO_SECONDS - quiet)) });
+      else state.textContent = t('loom.recording', { time: clock(sec) });
+      if (live && live.said && !live.hold && !live.busy && autoSend() && quiet >= AUTO_SECONDS) { finish({ auto: true }); return; }
+      if (sec >= MAX_SECONDS) finish();
+    }, 250);
+  }
+  // 0.37.1 (ENTE: "wie in Claude … sofort transkribiert"): the device's own recognition, started inside the tap.
+  // On the Mac with the helper the recording runs beside it, so Whisper can make the text precise at the end.
+  function listenAtOnce() {
+    const r = { instant: true, prompt: '', canLater: false, pcmRec: null };
+    let iw;
+    try {
+      iw = instantWriter({ lang: speechLang(), onText: (x) => { if (rec === r) showLive(x); } });
+    } catch (e) { console.warn('speech: instant', e); instantBroken = true; return false; }
+    r.seconds = iw.seconds;
+    r.silence = iw.silence;
+    r.stop = async () => (r.pcmRec ? r.pcmRec.stop() : null);
+    r.cancel = () => { iw.cancel(); r.pcmRec?.cancel(); };
+    live = iw;
+    begin(r);
+    field.placeholder = t('loom.listening.instant');
+    if (window.matchMedia('(hover: hover) and (pointer: fine)').matches && hasHelperNow() && speechEngine() !== 'here') {
+      record({}).then((pr) => { if (rec === r) r.pcmRec = pr; else pr.cancel(); }).catch(() => {});
+    }
+    return true;
+  }
+  mic.addEventListener('click', async () => {
+    if (busy) return;
+    if (rec) { finish(); return; }
+    hint.hidden = true;
+    if (instantOn() && !instantBroken && listenAtOnce()) return;
+    let r;
+    try {
+      r = await record({ onLevel: (v) => el.style.setProperty('--level', v.toFixed(2)) });
+    } catch (e) {
+      showHint(e?.name === 'NotAllowedError' || e?.name === 'SecurityError' ? 'loom.mic.denied' : e?.name === 'NotSupportedError' ? 'loom.mic.none' : 'loom.mic.failed', { error: e?.name || '?' });
+      return;
+    }
+    begin(r);
+    startLive(r);
+  });
+  // who writes along is found out while you already speak (the recording keeps everything from the start)
+  function startLive(r) {
     const lang = speechLang().slice(0, 2);
-    r.prompt = vocabulary({ project: embedded ? project : placeNow().project, lang });
-    // who writes along is found out while you already speak (the recording keeps everything from the start)
     // 0.33.7: the field says who writes down (and the model wakes at once, so the first words do not wait for it)
     field.placeholder = t('loom.listening');
     const wantLive = loadPref('loom.live', true) !== false;
@@ -630,30 +710,24 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
       liveEngine().then((engine) => {
         if (!engine || rec !== r) return;
         r.canLater = engine === 'here' && hasHelperNow();
-        live = liveWriter(r, { engine, lang, prompt: r.prompt, onText: ({ text, tentative }) => {
-          if (rec !== r) return;
-          field.value = base ? `${base} ${text}` : text;
-          el.classList.toggle('live-text', !!field.value);
-          // 0.37.0: while you speak a copy of the field shows the words that stand, and lighter those still moving
-          // (a text field cannot colour a part of its text)
-          const firm = tentative && field.value.endsWith(tentative) ? field.value.slice(0, field.value.length - tentative.length).trimEnd() : field.value;
-          liveFirm.textContent = firm;
-          liveMoving.textContent = tentative && firm ? ` ${tentative}` : tentative || '';
-          fitField();
-        } });
+        live = liveWriter(r, { engine, lang, prompt: r.prompt, onText: (x) => { if (rec === r) showLive(x); } });
       }).catch(() => {});
     }
-    tick = setInterval(() => {
-      if (rec !== r) return;
-      const sec = r.seconds();
-      const quiet = r.silence();
-      if (live && live.hold) state.textContent = t('loom.hold');
-      else if (live && live.said && autoSend() && quiet >= AUTO_SECONDS - 3) state.textContent = t('loom.autosend.in', { n: Math.max(1, Math.ceil(AUTO_SECONDS - quiet)) });
-      else state.textContent = t('loom.recording', { time: clock(sec) });
-      if (live && live.said && !live.hold && !live.busy && autoSend() && quiet >= AUTO_SECONDS) { finish({ auto: true }); return; }
-      if (sec >= MAX_SECONDS) finish();
-    }, 250);
-  });
+  }
+  // the device's recognition gave up while the recording ran beside it (Vivaldi has it, but nothing behind it):
+  // the same take goes on with the recording and Whisper, and this device records from the next tap on
+  function fallBack(r) {
+    const pr = r.pcmRec;
+    instantFailed(live?.reason || 'broken');
+    live?.cancel();
+    live = null;
+    clearInterval(tick);
+    const before = base;
+    field.value = before;
+    begin(pr);
+    base = before;
+    startLive(pr);
+  }
   // Escape while recording: thrown away
   el.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !rec) return;

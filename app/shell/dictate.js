@@ -10,7 +10,8 @@
 import { h, toast, confirmDialog, loadPref, savePref } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t } from '../i18n/i18n.js';
-import { record, liveEngine, liveWriter, writeDown, vocabulary, speechLang, warmUp, loadHere, MAX_SECONDS } from '../services/speech.js';
+import { record, liveEngine, liveWriter, writeDown, vocabulary, speechLang, warmUp, loadHere, MAX_SECONDS, instantOn, instantWriter, instantFailed, preciseOnMac, speechEngine } from '../services/speech.js';
+import { hasHelper } from '../services/research.js';
 
 const clock = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 
@@ -29,6 +30,7 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
   let ses = null;
   let tick = 0;
   let busy = false;
+  let instantBroken = false;
   const idle = () => {
     btn.classList.remove('on');
     btn.setAttribute('aria-pressed', 'false');
@@ -61,7 +63,12 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
       const pcm = await r.stop();
       const out = lw ? await lw.finish() : null;
       let text = out && !out.broken ? out.text : '';
-      if (!out || out.broken) {
+      // 0.37.1: an instant take: the Mac's precise text where it heard it too
+      if (lw?.engine === 'browser') {
+        if (text && pcm) { label.textContent = t('loom.writing'); text = (await preciseOnMac(pcm, { lang: speechLang().slice(0, 2), prompt: r.prompt })) || text; }
+        if (!text && out.broken) { instantBroken = true; instantFailed(out.reason); if (!pcm) toast(t('loom.mic.instantFailed', { error: out.reason || '?' }), 'info', 6000); }
+      }
+      if ((!out || out.broken) && pcm) {
         const res = await writeDown(pcm, { lang: speechLang().slice(0, 2), prompt: r.prompt, mayLoad });
         text = res.text;
         if (!text) toast(t(res.later ? 'dictate.nobody' : 'loom.mic.nothing'), 'info', 6000);
@@ -73,20 +80,11 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
     label.textContent = t('dictate');
   }
   btn.addEventListener('mousedown', (e) => e.preventDefault());   // the cursor stays in the text
-  btn.addEventListener('click', async () => {
-    if (busy) return;
-    if (rec) { stop(); return; }
-    const s = session?.();
-    if (!s) return;
-    let r;
-    try { r = await record({ onLevel: (v) => btn.style.setProperty('--level', v.toFixed(2)) }); } catch (e) {
-      toast(t(e?.name === 'NotAllowedError' || e?.name === 'SecurityError' ? 'loom.mic.denied' : e?.name === 'NotSupportedError' ? 'loom.mic.none' : 'loom.mic.failed', { error: e?.name || '?' }), 'error', 6000);
-      return;
-    }
+  // the take starts: the button shows it, Esc throws it away, the time runs
+  function begin(r, s) {
     rec = r;
     ses = s;
-    const lang = speechLang().slice(0, 2);
-    r.prompt = vocabulary({ project, lang });
+    r.prompt = vocabulary({ project, lang: speechLang().slice(0, 2) });
     btn.classList.add('on');
     btn.setAttribute('aria-pressed', 'true');
     btn.querySelector('.icon').innerHTML = icon('stop');
@@ -94,8 +92,40 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
     tick = setInterval(() => {
       if (rec !== r) return;
       label.textContent = t('dictate.on', { time: clock(r.seconds()) });
-      if (r.seconds() >= MAX_SECONDS) stop();
+      if (r.instant) btn.style.setProperty('--level', String(Math.max(0, 0.8 - r.silence() * 0.8).toFixed(2)));
+      if (r.seconds() >= MAX_SECONDS || (r.instant && live?.broken)) stop();
     }, 250);
+  }
+  // 0.37.1: at once with the device's own recognition (started inside the tap); on the Mac with the helper the
+  // recording beside it, for Whisper's precise text at the end
+  function atOnce(s) {
+    const r = { instant: true, pcmRec: null };
+    let iw;
+    try { iw = instantWriter({ lang: speechLang(), holdWord: false, onText: ({ stable, tentative }) => { if (rec === r) s.show(stable, tentative); } }); } catch (e) { console.warn('dictate: instant', e); instantBroken = true; return false; }
+    r.seconds = iw.seconds;
+    r.silence = iw.silence;
+    r.stop = async () => (r.pcmRec ? r.pcmRec.stop() : null);
+    r.cancel = () => { iw.cancel(); r.pcmRec?.cancel(); };
+    live = iw;
+    begin(r, s);
+    if (window.matchMedia('(hover: hover) and (pointer: fine)').matches && hasHelper() && speechEngine() !== 'here') {
+      record({}).then((pr) => { if (rec === r) r.pcmRec = pr; else pr.cancel(); }).catch(() => {});
+    }
+    return true;
+  }
+  btn.addEventListener('click', async () => {
+    if (busy) return;
+    if (rec) { stop(); return; }
+    const s = session?.();
+    if (!s) return;
+    if (instantOn() && !instantBroken && atOnce(s)) return;
+    let r;
+    try { r = await record({ onLevel: (v) => btn.style.setProperty('--level', v.toFixed(2)) }); } catch (e) {
+      toast(t(e?.name === 'NotAllowedError' || e?.name === 'SecurityError' ? 'loom.mic.denied' : e?.name === 'NotSupportedError' ? 'loom.mic.none' : 'loom.mic.failed', { error: e?.name || '?' }), 'error', 6000);
+      return;
+    }
+    begin(r, s);
+    const lang = speechLang().slice(0, 2);
     liveEngine().then((engine) => {
       if (rec !== r || !engine) return;
       warmUp(engine);

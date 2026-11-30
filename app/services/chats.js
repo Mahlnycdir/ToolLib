@@ -88,8 +88,22 @@ export function chatTitle(c, { topicName = (p) => nodeByPath(p)?.title || '', ge
   if (!c) return '';
   if (c.title) return c.title;
   const first = c.msgs.find((m) => m.who === 'me' && m.text && !m.spoken?.startsWith?.('wait'));
-  if (first) return clean(first.text, 48);
+  if (first) return shortTitle(first.text);
   return c.topic ? topicName(c.topic) || c.topic : general;
+}
+
+// 0.37.1 (ENTE: "automatische Titel kürzer fassen"): a few words, at most about 28 characters, cut at a word;
+// fill words at the start ("notiere", "was ist", "kannst du") go
+const LEAD = /^(?:(?:bitte|hey|loom|also|ok(?:ay)?|und|so)[,\s]+)*(?:notier(?:e)?|schreib(?:e)?|merk dir|kannst du( mir)?|könntest du|wie (?:war|ist)|was (?:war|ist|sind)|what(?:'s| is| are)|note|please)\b[:,\s]*/i;
+export function shortTitle(text, max = 28) {
+  let s = clean(text, 200).replace(LEAD, '').replace(/[?!.…:]+$/, '').trim();
+  if (!s) s = clean(text, 200);
+  s = s.charAt(0).toUpperCase() + s.slice(1);
+  if (s.length <= max) return s;
+  const words = s.split(' ');
+  let out = '';
+  for (const w of words) { if ((out ? `${out} ${w}` : w).length > max) break; out = out ? `${out} ${w}` : w; }
+  return `${(out || s.slice(0, max)).replace(/[,;:–-]+$/, '')}…`;
 }
 
 // The current chat for a topic: the one open last with that topic (a project's page), or the current one overall

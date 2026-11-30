@@ -99,6 +99,8 @@ export function loomSpeechCard() {
     row(t('settings.loom.speech.lang'), t('settings.loom.speech.lang.hint'), langSeg),
     row(t('settings.loom.speech.engine'), t('settings.loom.speech.engine.hint'), engineSeg),
     row(t('settings.loom.speech.active'), '', active),
+    // 0.37.1: the device's own recognition writes at once (as in Claude); off: the recording as before
+    check('loom-instant', 'loom.instant', t('settings.loom.speech.instant'), t('settings.loom.speech.instant.hint'), true),
     check('loom-live', 'loom.live', t('settings.loom.speech.live'), t('settings.loom.speech.live.hint'), true),
     check('loom-autosend', 'loom.autoSend', t('settings.loom.speech.auto'), t('settings.loom.speech.auto.hint'), true),
     row(t('settings.loom.speech.mac'), `${MODEL_NAMES.mac}. ${t('settings.loom.speech.mac.hint')}`, mac),

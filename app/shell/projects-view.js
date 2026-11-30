@@ -498,6 +498,33 @@ const secCount = (n, cards) => `${t(n === 1 ? 'projects.section1' : 'projects.se
 const partOf = (p) => { const all = (p.steps || []).length; return all ? (p.steps || []).filter((x) => x.done).length / all : 0; };
 const daysLeft = (p) => (p.due ? Math.ceil((new Date(`${p.due}T23:59:59`).getTime() - Date.now()) / 86400000) : null);
 
+// 0.37.1 (ENTE: "wenn ich auf einen der Punkte klicke … automatisch dahin scrollen, x- und y-Achse"): the board
+// slides sideways to the section's column and the page scrolls to the section itself; it lights up a moment.
+// (scrollIntoView with 'nearest' moved only one of the two scrollers, and the board not at all.) The board may not be
+// drawn yet right after switching to it: a few frames are waited for.
+export function showSection(id, tries = 20) {
+  const el = document.getElementById(`station-${id}`);
+  if (!el || !el.offsetParent) { if (tries > 0) requestAnimationFrame(() => showSection(id, tries - 1)); return; }
+  const smooth = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+  const board = el.closest('.board');
+  const col = el.closest('.board-col') || el;
+  if (board && board.scrollWidth > board.clientWidth + 1) {
+    const br = board.getBoundingClientRect();
+    const cr = col.getBoundingClientRect();
+    board.scrollTo({ left: Math.max(0, board.scrollLeft + cr.left - br.left - 8), behavior: smooth });
+  }
+  const main = el.closest('.main');
+  if (main) {
+    const head = main.querySelector('.lp-center > header, .board-top');
+    const offset = (head && getComputedStyle(head).position === 'sticky' ? head.getBoundingClientRect().height : 0) + 12;
+    main.scrollTo({ top: Math.max(0, main.scrollTop + el.getBoundingClientRect().top - main.getBoundingClientRect().top - offset), behavior: smooth });
+  }
+  el.classList.remove('flash-here');
+  void el.offsetWidth;
+  el.classList.add('flash-here');
+  setTimeout(() => el.classList.remove('flash-here'), 1600);
+}
+
 function projectStructure(p, ctx) {
   const { path } = ctx;
   const lang = getLang();
@@ -513,8 +540,8 @@ function projectStructure(p, ctx) {
       li.style.setProperty('--sec', colourVar(s.color));
       const b = h('button', { type: 'button', class: 'lp-sec-btn', onclick: () => {
         keepView(p.slug, 'board');
-        ctx.showView?.('board');
-        requestAnimationFrame(() => document.getElementById(`station-${s.id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+        // the board is drawn anew first (switchTo is async), then the section is looked for
+        Promise.resolve(ctx.showView?.('board')).catch(() => {}).then(() => showSection(s.id));
       } }, h('span', { class: 'board-dot' }), h('span', { class: 'lp-sec-t', text: sectionTitle(s) }), h('span', { class: 'lp-sec-n', text: String(total(s)) }));
       li.append(b);
       if (d.from === s.id && d.trail.length) {

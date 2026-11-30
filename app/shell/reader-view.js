@@ -101,7 +101,12 @@ export function mountReader(host, opts) {
     }
     const again = state.doc ? h('button', { type: 'button', class: 'btn small', title: t('reader.refetch'), 'aria-label': t('reader.refetch'), onclick: () => load({ refetch: true }) }, iconEl('refresh')) : null;
     const size = h('button', { type: 'button', class: 'btn small rd-size', title: t('reader.size'), 'aria-label': t('reader.size'), onclick: cycleSize }, h('span', { text: 'Aa' }));
-    bar.replaceChildren(...[back, title, via, save, link, again, size].filter(Boolean));   // null would show as the word "null" (until 0.15.1 while loading and after an error)
+    // 0.37.1 (ENTE: "Bücher können noch nicht gelöscht werden"): a kept work can be deleted right here (with Undo)
+    const drop = state.clipPath && nodeByPath(state.clipPath) ? h('button', { type: 'button', class: 'btn small rd-delete', title: t('shelf.book.delete'), 'aria-label': t('shelf.book.delete'), onclick: async () => {
+      const { askDelete } = await import('./delete-node.js');
+      if (await askDelete(state.clipPath, { title: work.title, stay: true })) opts.onBack?.();
+    } }, iconEl('trash')) : null;
+    bar.replaceChildren(...[back, title, via, save, link, again, size, drop].filter(Boolean));   // null would show as the word "null" (until 0.15.1 while loading and after an error)
   }
 
   function cycleSize() {

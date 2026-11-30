@@ -194,7 +194,9 @@ export function renderResearch(main) {
   const mid = keepScroll(h('section', { class: 'rs-results', 'aria-label': t('research.results') }));
   const right = h('section', { class: 'rs-detail', 'aria-label': t('research.details') });
   const readerHost = h('div', { class: 'rs-reader' });
-  root.append(tasksBar, top, side, mid, right, loomSide, readStart, collectHost, readerHost);
+  // 0.37.1 (ENTE: "Beispiele vorgeben … sodass man genau weiß, wie man das nutzen kann"): examples to tap under the tasks
+  const examples = h('div', { class: 'rs-examples', 'aria-label': t('research.ex') });
+  root.append(h('div', { class: 'rs-taskzone' }, tasksBar, examples), top, side, mid, right, loomSide, readStart, collectHost, readerHost);
   main.append(root);
 
   // ---------------------------------------------------------------- the bar on top
@@ -216,6 +218,7 @@ export function renderResearch(main) {
       savePref('research.mode', m);
       input.placeholder = t(m === 'learn' ? 'research.placeholder.learn' : 'research.placeholder');
       drawModes();
+      drawExamples();
       st.selected = null; st.web1 = null;
       st.list = 'hits'; st.folder = '';
       if (st.query) run(st.query, { keep: true }); else view.drawAll();
@@ -294,12 +297,27 @@ export function renderResearch(main) {
     tasksBar.replaceChildren(...TASKS.map((x) => {
       const on = st.task === x.id;
       const b = h('button', { type: 'button', class: `rs-task${on ? ' on' : ''}`, 'aria-pressed': String(on), dataset: { task: x.id } },
-        iconEl(x.icon, 'rs-task-icon'), h('span', { class: 'rs-task-t' }, h('strong', { text: t(`research.task.${x.id}`) }), h('span', { class: 'small rs-task-s', text: t(`research.task.${x.id}.s`) })));
+        iconEl(x.icon, 'rs-task-icon'), h('span', { class: 'rs-task-t' }, h('strong', { text: t(`research.task.${x.id}`) }), h('span', { class: 'small rs-task-s', text: t(`research.task.${x.id}.s`) }),
+          h('span', { class: 'small rs-task-ex', text: t('research.ex.like', { x: exampleList(x.id)[0] }) })));
       b.addEventListener('click', () => setTask(x.id));
       return b;
     }));
+    drawExamples();
     // on the phone the row scrolls: the task you are in stays in sight
     if (narrow()) requestAnimationFrame(() => { const on = tasksBar.querySelector('.rs-task.on'); if (on) tasksBar.scrollLeft = Math.max(0, on.offsetLeft - 12); });
+  }
+  // the examples of the task you are in: a tap puts it where it belongs (and searches at once)
+  const exampleList = (task) => t(`research.ex.${task === 'search' && st.mode === 'learn' ? 'learn' : task}`).split('|').map((x) => x.trim()).filter(Boolean);
+  function drawExamples() {
+    const task = st.task;
+    examples.replaceChildren(h('span', { class: 'muted small rs-ex-label', text: t('research.ex') }), ...exampleList(task).map((x) => h('button', { type: 'button', class: 'chip small rs-ex', text: x, onclick: () => useExample(task, x) })),
+      h('span', { class: 'muted small rs-ex-how', text: t(`research.ex.${task}.how`) }));
+  }
+  function useExample(task, x) {
+    if (task === 'search') { input.value = x; run(x); return; }
+    if (task === 'read') { const f = readStart.querySelector('.rs-read-input'); if (f) { f.value = x; f.focus(); } return; }
+    if (task === 'crawl') { const f = root.querySelector('.rs-crawl-input'); if (f) { f.value = x; f.focus(); } return; }
+    if (task === 'collect') { queueTask('collect', { title: x }); drawTaskBody(); }
   }
   // what only one task shows: the start of "Lesen", the surface of "Daten sammeln"
   let collectEl = null;
