@@ -1,7 +1,7 @@
 // Service worker: keeps the whole app in a cache so Toollib starts without a network, keeps Python in a cache of
 // its own and carries input() from the Python worker to the page (the synchronous channel, from Kobra's sw.js).
 // Raise VERSION with every release; the shell then offers "Reload" for the update.
-const VERSION = '0.39.3';
+const VERSION = '0.39.4';
 const CACHE = `toollib-${VERSION}`;
 // Python (vendor/pyodide) is big and changes only with a new Pyodide version, so its cache survives app updates.
 // Keep PYODIDE equal to "pyodide" in vendor/pyodide/toollib-bundle.json.
@@ -66,6 +66,8 @@ const FILES = [
   './app/shell/settings/research.js',
   './app/shell/settings/kobra.js',
   './app/shell/settings/python.js',
+  './app/services/offline.js',
+  './app/shell/settings/storage.js',
   './app/shell/settings/device.js',
   './app/shell/settings/backup.js',
   './app/shell/modules.js',
@@ -229,7 +231,9 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     // Only Toollib's own old caches are removed; Kobra's caches on the same domain stay untouched.
     for (const key of await caches.keys()) {
-      if (key.startsWith('toollib-') && key !== CACHE && key !== PY_CACHE && key !== PDF_CACHE && key !== SPEECH_CACHE) await caches.delete(key);
+      // 0.39.4: an older Python stays until the app has carried its unchanged files over (services/offline.js).
+      if (key.startsWith('toollib-python-')) continue;
+      if (key.startsWith('toollib-') && key !== CACHE && key !== PDF_CACHE && key !== SPEECH_CACHE) await caches.delete(key);
     }
     await self.clients.claim();
   })());
@@ -298,6 +302,7 @@ self.addEventListener('message', (event) => {
   const msg = event.data || {};
   if (msg.type === 'skipWaiting') self.skipWaiting();
   else if (msg.type === 'version') event.source?.postMessage({ type: 'version', version: VERSION });
+  else if (msg.type === 'caches') event.ports?.[0]?.postMessage({ app: CACHE, python: PY_CACHE, pdf: PDF_CACHE, speech: SPEECH_CACHE });
   else if (msg.type === 'sync-reply') {
     const key = `${msg.token}/${msg.id}`;
     const w = waiting.get(key);

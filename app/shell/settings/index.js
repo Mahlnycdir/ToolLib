@@ -29,6 +29,7 @@ import { researchCard, helperCard, researchSourcesCard, learnCard } from './rese
 import { kobraCard } from './kobra.js';
 import { pythonCard } from './python.js';
 import { deviceCard } from './device.js';
+import { storageCards } from './storage.js';
 import { backupCard } from './backup.js';
 
 // group: where the tile stands in the control centre; colour: from the one colour system (colors.js);
@@ -43,6 +44,7 @@ export const PAGES = [
   { id: 'helper', icon: 'server', group: 'links', colour: 'orange', cards: () => [helperCard()] },
   { id: 'research', icon: 'search', group: 'links', colour: 'sky', cards: () => [researchCard(), researchSourcesCard(), learnCard()] },
   { id: 'kobra', icon: 'code', group: 'links', colour: 'yellow', cards: () => [kobraCard()] },
+  { id: 'storage', icon: 'download', group: 'device', colour: 'green', cards: (o) => storageCards(o) },   // 0.39.4
   { id: 'python', icon: 'py', group: 'device', colour: 'yellow', cards: () => [pythonCard()] },
   { id: 'device', icon: 'device', group: 'device', colour: 'slate', cards: (o) => [deviceCard(o), keyboardCard()] },
   { id: 'backup', icon: 'shield', group: 'device', colour: 'blue', cards: () => [backupCard()] },

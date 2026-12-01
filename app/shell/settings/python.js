@@ -59,7 +59,8 @@ export function pythonCard() {
       h('p', { class: 'muted', text: t('settings.python.hint', { python: info.python, pyodide: info.pyodide }) }),
       h('p', { class: 'muted small', text: versions }),
       h('div', { class: 'python-store' }, meter, status),
-      h('div', { class: 'btn-row' }, stored.complete ? null : store, stored.stored ? remove : null));
+      h('div', { class: 'btn-row' }, stored.complete ? null : store, stored.stored ? remove : null),
+      h('p', { class: 'small' }, h('a', { href: '#/settings/storage', text: t('settings.python.manage') })));
   };
   draw();
   return box;
