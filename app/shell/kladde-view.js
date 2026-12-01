@@ -16,8 +16,11 @@ import {
 } from '../services/kladde-store.js';
 import { readInk, readerState } from '../services/ink-read.js';
 import { isConfigured } from '../services/sync.js';
+import { nodeByPath } from '../services/search.js';
 import { jpegPdf, canvasJpeg } from '../services/pdf-lite.js';
 import { typeset, mathReady } from './math.js';
+import { openSnip, contentRect, whereChooser, defaultWhere } from './kladde-share.js';
+import { projectsOfNote, attachToProject, detachFromProject } from '../services/kladde-store.js';
 
 const SMOOTH = 0.45;         // Glättung: 0 = roh … 0.8 = sehr weich
 const ZONE = 0.75;           // ab 75 % der Lupenbreite wird weitergerückt
@@ -46,6 +49,8 @@ const ICONS = {
   image: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 16l5-5 4 4 2.5-2.5 5.5 5.5"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   tex: '<path d="M4 7h7M7.5 7v10M13 7l7 10M20 7l-7 10"/>',
+  crop: '<path d="M7 3v14h14"/><path d="M3 7h14v14"/>',
+  pin: '<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/>',
 };
 const ic = (name) => `<svg class="kl-ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
@@ -64,14 +69,19 @@ export function renderKladde(main, mod, { go }) {
   const titleBtn = h('button', { type: 'button', class: 'kl-title', 'aria-label': t('kladde.rename') });
   const libBtn = h('button', { type: 'button', class: 'kl-libbtn', 'aria-label': t('kladde.allNotes'), html: ic('book') }, h('span', { text: t('kladde.notes') }));
   const menuBtn = tb('more', t('kladde.more'), { 'aria-haspopup': 'true' });
+  // 0.38.0: where the note hangs (a project and its section), one tap away
+  const projLabel = h('span', { class: 'kl-proj-label' });
+  const projBtn = h('button', { type: 'button', class: 'kl-proj', 'aria-haspopup': 'true', title: t('kladde.proj.title'), html: ic('pin') }, projLabel);
+  const projPop = h('div', { class: 'kl-pop kl-projpop', hidden: true, role: 'dialog', 'aria-label': t('kladde.proj.title') });
   const stage = h('div', { class: 'kl-stage' });
   const penBtn = tb('pen', t('kladde.pen'), { 'aria-pressed': 'true' });
   const eraserBtn = tb('eraser', t('kladde.eraser'), { 'aria-pressed': 'false' });
+  const snipBtn = tb('crop', t('kladde.snip'), { 'aria-pressed': 'false' });
   const swatches = h('div', { class: 'kl-swatches' }, ...['ink', 'blue', 'red', 'green'].map((c) => h('button', { type: 'button', class: 'kl-sw', dataset: { color: c }, 'aria-label': t(`kladde.ink.${c}`), style: { '--c': `var(--kl-ink-${c})` } }, h('i'))));
   const undoBtn = tb('undo', t('kladde.undo'), { disabled: true });
   const redoBtn = tb('redo', t('kladde.redo'), { disabled: true });
   const lupeBtn = tb('lupe', t('kladde.lupe'), { 'aria-pressed': 'true' });
-  const tools = h('nav', { class: 'kl-bar kl-tools', 'aria-label': t('kladde.tools') }, penBtn, eraserBtn, swatches, h('span', { class: 'kl-grow' }), undoBtn, redoBtn, lupeBtn);
+  const tools = h('nav', { class: 'kl-bar kl-tools', 'aria-label': t('kladde.tools') }, penBtn, eraserBtn, swatches, snipBtn, h('span', { class: 'kl-grow' }), undoBtn, redoBtn, lupeBtn);
   const readout = h('span', { class: 'kl-readout', title: t('kladde.readout') });
   const lupebar = h('div', { class: 'kl-bar kl-lupebar', 'aria-label': t('kladde.lupeBar') },
     lb('left', t('kladde.step.left'), { step: 'left' }), lb('up', t('kladde.step.up'), { step: 'up' }), lb('down', t('kladde.step.down'), { step: 'down' }),
@@ -101,17 +111,19 @@ export function renderKladde(main, mod, { go }) {
   const libClose = tb('close', t('kladde.back'));
   const libNew = h('button', { type: 'button', class: 'kl-fab', id: 'kl-new', html: ic('plus') }, h('span', { text: t('kladde.new') }));
   const library = h('section', { class: 'kl-library', hidden: true, 'aria-label': t('kladde.allNotes') },
-    h('div', { class: 'kl-lib-head' }, h('div', {}, h('h1', { text: t('module.kladde.name') }), libCount), libClose),
+    h('div', { class: 'kl-lib-head' }, h('div', { class: 'kl-lib-headtext' }, h('span', { class: 'page-kicker', text: t('rail.group.tools') }), h('h1', { text: t('module.kladde.name') }), h('p', { class: 'kl-lib-lead', text: t('kladde.lead') }), libCount), libClose),
     libOld, libList, libEmpty,
     h('div', { class: 'kl-lib-foot' }, h('span', { class: 'kl-sync', text: t('kladde.where') }), libNew));
   const root = h('div', { class: 'kl' },
-    h('header', { class: 'kl-bar kl-top' }, libBtn, titleBtn, status, menuBtn),
-    stage, tools, lupebar, padEl, scrim, widthpop, menu, library);
+    h('header', { class: 'kl-bar kl-top' }, libBtn, titleBtn, projBtn, status, menuBtn),
+    stage, tools, lupebar, padEl, scrim, widthpop, menu, projPop, library);
   main.append(root);
 
   // ───────── Zustand ─────────
   let note = null;             // { path, title, created, paper, lupe, strokes, text }
   let live = null;             // Strich, der gerade entsteht
+  let snipSel = null;          // 0.38.0: the frame of a snip while you draw it: { a: [x, y], b: [x, y] } in page units
+  let toolBefore = 'pen';      // the tool to go back to after a snip
   let tool = 'pen';
   let lupeOn = true;
   let padAspect = 1.3;
@@ -147,7 +159,7 @@ export function renderKladde(main, mod, { go }) {
       host.prepend(this.base, this.over);
       this.bctx = this.base.getContext('2d');
       this.octx = this.over.getContext('2d');
-      this.w = 0; this.h = 0; this.dpr = 1; this.fitW = 0;
+      this.w = 0; this.h = 0; this.dpr = 1; this.fitW = 0; this.fitH = 0;
       this.s = 0.4; this.ox = 0; this.oy = 0;          // nur Seite: Bildschirm = (Seite − o) · s
       this.dirtyBase = true; this.dirtyOver = true;
       this.ptrs = new Map(); this.mode = 'idle';
@@ -188,7 +200,7 @@ export function renderKladde(main, mod, { go }) {
         }
       }
       if (this.role === 'page') {
-        if (Math.abs(w - this.fitW) > 0.5) this.fit();
+        if (Math.abs(w - this.fitW) > 0.5 || (w > hh * 1.15 && Math.abs(hh - this.fitH) > 40)) this.fit();
         this.clampView();
         if (lupeOn) this.reveal();
       } else {
@@ -201,8 +213,11 @@ export function renderKladde(main, mod, { go }) {
     }
 
     fit() {
-      this.fitW = this.w;
-      this.s = this.w / PAGE_W;
+      this.fitW = this.w; this.fitH = this.h;
+      // 0.38.0: on a wide, low screen the page filled the width and showed only a flat strip. Now it is at most about
+      // as wide as the screen is high, in the middle of the desk, so you see a readable part of the page.
+      const show = this.w > this.h * 1.15 ? Math.min(this.w, Math.max(520, this.h * 1.05)) : this.w;
+      this.s = show / PAGE_W;
       this.ox = 0;
       this.oy = Math.max(0, note.lupe.y - 3 * GRID);
     }
@@ -250,6 +265,7 @@ export function renderKladde(main, mod, { go }) {
         c.setTransform(d, 0, 0, d, 0, 0);
         if (this.role === 'page' && lupeOn) this.drawLupe(c);
         if (this.role === 'pad' && prefs.autoAdvance) this.drawZone(c);
+        if (snipSel) this.drawSnip(c);
         if (this.eraser) {
           c.strokeStyle = pal.fg2; c.lineWidth = 1;
           c.beginPath(); c.arc(this.eraser.x, this.eraser.y, ERASER_R, 0, Math.PI * 2); c.stroke();
@@ -278,6 +294,16 @@ export function renderKladde(main, mod, { go }) {
       }
     }
 
+    // the frame of a snip, in page units drawn on this surface
+    drawSnip(c) {
+      const s = this.vs, vx = this.vx, vy = this.vy;
+      const [ax, ay] = snipSel.a, [bx, by] = snipSel.b;
+      const x = (Math.min(ax, bx) - vx) * s, y = (Math.min(ay, by) - vy) * s, w = Math.abs(bx - ax) * s, hh = Math.abs(by - ay) * s;
+      c.fillStyle = pal.lupeSoft; c.strokeStyle = pal.lupe; c.lineWidth = 1.5; c.setLineDash([6, 4]);
+      roundRect(c, x, y, w, hh, 3); c.fill(); c.stroke();
+      c.setLineDash([]);
+    }
+
     drawZone(c) {
       const x = Math.round(this.w * ZONE) + 0.5;
       c.fillStyle = pal.lupeSoft; c.fillRect(x, 0, this.w - x, this.h);
@@ -304,6 +330,8 @@ export function renderKladde(main, mod, { go }) {
       }
       if (this.mode !== 'idle') return;
       this.start = { x, y }; this.last = { x, y };
+      // 0.38.0: the snip tool draws a frame around a part of the page (also through the magnifier's field)
+      if (tool === 'snip') { const [px, py] = this.toPage(x, y); this.mode = 'snip'; snipSel = { a: [px, py], b: [px, py] }; invalidateOverlays(); return; }
       if (this.role === 'page' && lupeOn) {
         // Mit Lupe ist die Seite zum Navigieren da: Rahmen ziehen, Seite schieben, Tippen setzt die Lupe
         const [px, py] = this.toPage(x, y), L = note.lupe, m = 14 / this.s;
@@ -324,6 +352,7 @@ export function renderKladde(main, mod, { go }) {
       this.ptrs.set(e.pointerId, { x, y });
       switch (this.mode) {
         case 'pinch': this.updatePinch(); break;
+        case 'snip': if (snipSel) { snipSel.b = this.toPage(x, y); invalidateOverlays(); } break;
         case 'draw': for (const ev of coalesced(e)) { const [cx, cy] = this.local(ev); this.addSample(cx, cy); } break;
         case 'erase': for (const ev of coalesced(e)) { const [cx, cy] = this.local(ev); this.eraseAt(cx, cy); } break;
         case 'lupe':
@@ -346,6 +375,7 @@ export function renderKladde(main, mod, { go }) {
       if (cancelled) this.cancel();
       else if (this.mode === 'draw') this.finishStroke(x, y);
       else if (this.mode === 'erase') this.finishErase();
+      else if (this.mode === 'snip') finishSnip(this);
       else if (this.mode === 'pan' && lupeOn && Math.hypot(x - this.start.x, y - this.start.y) < 8) {
         const [px, py] = this.toPage(x, y);
         placeLupe(px, py);
@@ -358,6 +388,7 @@ export function renderKladde(main, mod, { go }) {
       clearTimeout(this.holdT);
       if (this.mode === 'draw' && live) { live = null; invalidateOverlays(); }
       if (this.mode === 'erase') this.finishErase();
+      if (this.mode === 'snip') { snipSel = null; invalidateOverlays(); }
       this.mode = 'ignore';
     }
 
@@ -586,6 +617,7 @@ export function renderKladde(main, mod, { go }) {
     lupeBtn.classList.toggle('on', v);
     lupeBtn.setAttribute('aria-pressed', String(v));
     app.dataset.kladdeLupe = v ? '1' : '';
+    root.classList.toggle('kl-nolupe', !v);
     cancelAdvance();
     page.invalidate(false);
   }
@@ -610,6 +642,7 @@ export function renderKladde(main, mod, { go }) {
     setStatus(n.path ? (n.inkRead === 'mac' ? t('kladde.waitsMac') : t('kladde.status.saved')) : t('kladde.status.new'));
     invalidateBases();
     savePref('kladde.last', n.path || '');
+    updateProj();
   }
 
   function markDirty() {
@@ -631,9 +664,16 @@ export function renderKladde(main, mod, { go }) {
       if (alive) setStatus(t('kladde.status.saving'));
       try {
         if (!n.path) {
-          n.path = await createInkNote({ title: n.title, paper: n.paper, strokes });
+          n.path = await createInkNote({ title: n.title, paper: n.paper, strokes, join: !n.attach?.project });
           rememberLupe(n.path, n.lupe);
           if (n === note) savePref('kladde.last', n.path);
+          // 0.38.0: chosen before anything was written (or started from a project's "Add")
+          if (n.attach?.project) {
+            const w = n.attach;
+            n.attach = null;
+            await attachToProject(n.path, w.project, w.section).catch((e) => console.warn('Kladde:', e));
+          }
+          if (alive && n === note) updateProj();
         } else await saveInk(n.path, { title: n.title, paper: n.paper, strokes });
         thumbs.delete(n.path);
         if (alive && n === note) setStatus(t('kladde.status.saved'));
@@ -790,17 +830,96 @@ export function renderKladde(main, mod, { go }) {
   }
 
   // ───────── Oberfläche ─────────
-  function setStatus(s) { status.textContent = s; }
+  function setStatus(s) { status.textContent = s; status.classList.toggle('warn', s === t('kladde.status.notSaved') || s === t('kladde.waitsMac')); }
   function hideHint() {
     if (prefs.hintSeen) return;
     hint.hidden = true;
     prefs.hintSeen = true; savePrefs();
   }
   function setTool(v) {
+    if (v === 'snip' && tool !== 'snip') toolBefore = tool || 'pen';
     tool = v;
-    for (const [b, name] of [[penBtn, 'pen'], [eraserBtn, 'eraser']]) { b.classList.toggle('on', v === name); b.setAttribute('aria-pressed', String(v === name)); }
+    for (const [b, name] of [[penBtn, 'pen'], [eraserBtn, 'eraser'], [snipBtn, 'snip']]) { b.classList.toggle('on', v === name); b.setAttribute('aria-pressed', String(v === name)); }
     root.classList.toggle('kl-hand', !v);
+    root.classList.toggle('kl-snipping', v === 'snip');
     updateSwatches();
+  }
+
+  // ───────── 0.38.0: Ausschnitt (a part of the page as a picture) ─────────
+  async function finishSnip(surface) {
+    const sel = snipSel;
+    snipSel = null;
+    invalidateOverlays();
+    setTool(toolBefore || 'pen');
+    if (!sel) return;
+    const r = { x0: Math.min(sel.a[0], sel.b[0]), y0: Math.min(sel.a[1], sel.b[1]), x1: Math.max(sel.a[0], sel.b[0]), y1: Math.max(sel.a[1], sel.b[1]) };
+    // a tap without dragging takes everything you wrote
+    const tap = (r.x1 - r.x0) * surface.vs < 10 && (r.y1 - r.y0) * surface.vs < 10;
+    const rect = tap ? contentRect(note.strokes) : r;
+    if (!rect || !note.strokes.length) { toast(t('kladde.emptyPage')); return; }
+    await saveNow();
+    await saving;
+    if (!alive) return;
+    await openSnip({ note, rect, go, paper: note.paper });
+  }
+
+  // ───────── 0.38.0: the note on a project ─────────
+  const projectTitle = (path) => nodeByPath(path)?.title || '';
+  function updateProj() {
+    const on = note.path ? projectsOfNote(note.path) : (note.attach?.project ? [{ path: note.attach.project, title: projectTitle(note.attach.project) }] : []);
+    projLabel.textContent = on.length ? (on.length > 1 ? `${on[0].title} +${on.length - 1}` : on[0].title) : t('kladde.proj.none');
+    projBtn.classList.toggle('on', on.length > 0);
+    projBtn.setAttribute('aria-label', on.length ? t('kladde.proj.hangs', { title: on.map((x) => x.title).join(', ') }) : t('kladde.proj.title'));
+  }
+  async function openProjPop() {
+    const n = note;
+    const on = n.path ? projectsOfNote(n.path) : [];
+    // what it already hangs on is not offered again
+    const exclude = on.map((p) => p.path);
+    const where = whereChooser(defaultWhere(n.path, n.attach, { exclude }), { exclude });
+    await where.ready;
+    if (n !== note) return;
+    const attach = h('button', { type: 'button', class: 'btn primary small kl-proj-go', text: t('kladde.proj.attach') });
+    attach.addEventListener('click', async () => {
+      const w = where.value();
+      if (!w.project) { closePopovers(); return; }
+      attach.disabled = true;
+      if (!n.path && !n.strokes.length) {
+        // nothing written yet: it goes there as soon as it is written
+        n.attach = w;
+        closePopovers(); updateProj();
+        toast(t('kladde.proj.later', { title: projectTitle(w.project) }), 'ok');
+        return;
+      }
+      try {
+        await saveNow(); await saving;
+        if (!n.path) throw new Error('not saved');
+        await attachToProject(n.path, w.project, w.section);
+        n.attach = null;
+        closePopovers(); updateProj();
+        toast(t('kladde.proj.done', { title: projectTitle(w.project) }), 'ok', 5000, { label: t('kladde.proj.toProject'), run: () => go(`#/n/${w.project}`) });
+      } catch (e) { console.warn('Kladde:', e); attach.disabled = false; toast(t('kladde.status.notSaved'), 'error'); }
+    });
+    const rows = on.map((p) => {
+      const x = h('button', { type: 'button', class: 'kl-proj-off', 'aria-label': t('kladde.proj.off', { title: p.title }), html: ic('close') });
+      x.addEventListener('click', async () => {
+        x.disabled = true;
+        await detachFromProject(n.path, p.path).catch((e) => console.warn(e));
+        updateProj();
+        row.remove();
+        toast(t('kladde.proj.offDone', { title: p.title }), 'ok');
+      });
+      const open = h('button', { type: 'button', class: 'kl-proj-open', text: p.title });
+      open.addEventListener('click', () => go(`#/n/${p.path}`));
+      const row = h('div', { class: 'kl-proj-row' }, open, x);
+      return row;
+    });
+    const parts = [];
+    if (rows.length) parts.push(h('div', { class: 'kl-sec' }, h('span', { class: 'kl-label', text: t('kladde.proj.on') }), ...rows));
+    parts.push(h('div', { class: 'kl-sec' }, h('span', { class: 'kl-label', text: rows.length ? t('kladde.proj.also') : t('kladde.proj.attachTo') }), where.el, attach));
+    projPop.replaceChildren(...parts);
+    openPop(projPop);
+    attach.focus({ preventScroll: true });
   }
   function updateSwatches() {
     for (const b of swatches.children) {
@@ -819,8 +938,8 @@ export function renderKladde(main, mod, { go }) {
   }
   function openPop(el) { closePopovers(); el.hidden = false; scrim.hidden = false; }
   function closePopovers() {
-    if (menu.hidden && widthpop.hidden) return;
-    menu.hidden = true; widthpop.hidden = true; scrim.hidden = true;
+    if (menu.hidden && widthpop.hidden && projPop.hidden) return;
+    menu.hidden = true; widthpop.hidden = true; projPop.hidden = true; scrim.hidden = true;
     if (root.contains(document.activeElement)) document.activeElement.blur?.();
   }
   let clearArmed = false;
@@ -861,6 +980,8 @@ export function renderKladde(main, mod, { go }) {
       const meta = h('span', { class: 'kl-row-meta', text: when && !Number.isNaN(when.getTime()) ? when.toLocaleString(locale(), { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '' });
       if (d.inkRead === 'mac') meta.append(h('em', { text: ` · ${t('kladde.waitsMac')}` }));
       if (note && d.path === note.path) meta.append(h('em', { text: ` · ${t('kladde.open')}` }));
+      const ps = projectsOfNote(d.path);
+      if (ps.length) meta.append(h('span', { class: 'kl-row-proj', text: ` · ${ps.map((p) => p.title).join(', ')}` }));
       const open = h('button', { type: 'button', class: 'kl-row-open' }, th, h('span', { class: 'kl-row-text' }, h('span', { class: 'kl-row-title', text: d.title || t('type.note') }), meta));
       open.addEventListener('click', () => openNote(d.path));
       const del = tb('trash', t('kladde.delete'));
@@ -905,6 +1026,12 @@ export function renderKladde(main, mod, { go }) {
     setTool(tool === 'pen' ? null : 'pen');
   });
   eraserBtn.addEventListener('click', () => setTool(tool === 'eraser' ? null : 'eraser'));
+  snipBtn.addEventListener('click', () => {
+    if (tool === 'snip') { setTool(toolBefore || 'pen'); return; }
+    setTool('snip');
+    toast(t('kladde.snip.hint'), 'info', 3500);
+  });
+  projBtn.addEventListener('click', () => { if (projPop.hidden) openProjPop(); else closePopovers(); });
   for (const b of swatches.children) b.addEventListener('click', () => { prefs.color = b.dataset.color; savePrefs(); setTool('pen'); });
   for (const b of widthpop.children) b.addEventListener('click', () => { prefs.width = +b.dataset.w; savePrefs(); updateWidth(); setTool('pen'); closePopovers(); });
   undoBtn.addEventListener('click', undo);
@@ -954,10 +1081,17 @@ export function renderKladde(main, mod, { go }) {
     if (!root.isConnected || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) return;
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) redo(); else undo(); }
-    else if (e.key === 'Escape' && (!menu.hidden || !widthpop.hidden || !library.hidden)) { e.stopPropagation(); closePopovers(); closeLibrary(); }
+    else if (e.key === 'Escape' && (!menu.hidden || !widthpop.hidden || !projPop.hidden || !library.hidden)) { e.stopPropagation(); closePopovers(); closeLibrary(); }
   }, true);
+  // a new note joins the project in focus a moment after it is written (projects.js): the chip follows
+  on(window, 'toollib:linked', (e) => { if (note?.path && (e.detail || []).includes(note.path)) updateProj(); });
   on(document, 'visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
   on(window, 'pagehide', () => saveNow());
+  // 0.38.0: on a wide screen the page stands on the left and the writing field beside it (not one flat strip above
+  // a flat field)
+  const wideWatch = new ResizeObserver(() => { const r = root.getBoundingClientRect(); root.classList.toggle('kl-wide', r.width >= 1000 && r.height >= 520); });
+  wideWatch.observe(root);
+  off.push(() => wideWatch.disconnect());
   const themeWatch = new MutationObserver(() => { readPalette(); invalidateBases(); });
   themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   off.push(() => themeWatch.disconnect());
@@ -983,6 +1117,13 @@ export function renderKladde(main, mod, { go }) {
   if (prefs.hintSeen) hint.hidden = true;
   const wanted = loadPref('kladde.open', '') || loadPref('kladde.last', '');
   savePref('kladde.open', '');
-  if (wanted && inkNotes().some((d) => d.path === wanted)) openNote(wanted);
+  // 0.38.0: "Add › Kladde" in a project starts a new note that goes into that project (and section) once written
+  const fromProject = loadPref('kladde.attach', null);
+  savePref('kladde.attach', null);
+  if (fromProject?.project && Date.now() - (fromProject.at || 0) < 10 * 60 * 1000) {
+    const n = freshNote();
+    n.attach = { project: fromProject.project, section: fromProject.section || '' };
+    setNote(n);
+  } else if (wanted && inkNotes().some((d) => d.path === wanted)) openNote(wanted);
   else setNote(freshNote());
 }

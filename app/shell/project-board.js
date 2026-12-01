@@ -73,6 +73,8 @@ export function projectBody(p, ctx) {
     ['project.fromKnowledge.btn', 'search', () => knowledgePicker(p, ctx)],
     ['create.card', 'vars', () => here(() => newCard({ go }))],
     ['create.note', 'edit', async () => { if (await newNote({ project: path })) redraw(); }],
+    // 0.38.0: a handwritten note that goes into this project as soon as you write
+    ['create.kladde', 'edit', () => { savePref('kladde.attach', { project: path, at: Date.now() }); savePref('kladde.open', ''); go('#/m/kladde'); }],
     ['create.snippet', 'code', () => here(() => newSnippet({ go }))],
     ['project.write', 'file', () => openWriting(path, { go })],
     ['project.do.search', 'globe', () => here(() => { queueSearch(p.title); go('#/m/scraper'); })],

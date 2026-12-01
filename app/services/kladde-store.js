@@ -7,7 +7,8 @@
 import { KNOWLEDGE, exists, readText, writeFile, removeFile } from './storage.js';
 import { parseNode, readNodeText, removeField, setField, writeNode } from './nodes.js';
 import { allNodes, nodeBySlug, refreshNode } from './search.js';
-import { deleteNote } from './notes.js';
+import { capture, deleteNote, loadNote, saveNote } from './notes.js';
+import { addToProject, placeItem, projectsWith, removeFromProject, skipAutoLink } from './projects.js';
 import { noteChange } from './sync.js';
 import { announce } from './channel.js';
 import { loadPref, savePref } from './prefs.js';
@@ -37,8 +38,9 @@ async function freeBase(base) {
   }
 }
 
-// A new handwritten note. Only written once it has strokes (saveInk with create).
-export async function createInkNote({ title, paper = 'grid', strokes = [] }) {
+// A new handwritten note. Only written once it has strokes (saveInk with create). join: false keeps it out of the
+// project in focus (0.38.0: it goes to a project you chose instead).
+export async function createInkNote({ title, paper = 'grid', strokes = [], join = true }) {
   const at = stamp();
   const slug = await freeBase(`kladde-${at.slice(0, 10)}-${at.slice(11, 13)}${at.slice(14, 16)}`);
   const path = `notes/${slug}.md`;
@@ -47,6 +49,7 @@ export async function createInkNote({ title, paper = 'grid', strokes = [] }) {
   await writeFile(inkFile(path, ink), encodeInk(strokes));
   await writeNode(path, text);
   await refreshNode(path);
+  if (!join) skipAutoLink(path);
   await noteChange(path, 'added');
   announce([path]);
   return path;
@@ -159,6 +162,45 @@ export async function askMac(path) {
   await noteChange(path, 'edited');
   announce([path]);
   return true;
+}
+
+// ------------------------------------------------------------------ Kladde in projects and notes (0.38.0)
+// A handwritten note hangs on a project like any note: it is in the project's links, and in a section of its board
+// if you chose one. A part of a page (a "snip") becomes a picture in assets/ and goes into a new note or into a note
+// you already have.
+const slugOfPath = (path) => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '');
+
+// The projects a note hangs on: [{ path, title }].
+export const projectsOfNote = (path) => projectsWith(slugOfPath(path)).map((p) => ({ path: p.path, title: p.title }));
+
+// Hangs the note on a project, in a section if one is given (the section is remembered per project, like the card
+// window does). Returns true if anything changed.
+export async function attachToProject(path, project, section = '') {
+  const slug = slugOfPath(path);
+  const added = await addToProject(project, [slug]);
+  let placed = false;
+  if (section) {
+    placed = await placeItem(project, slug, section, -1);
+    savePref('card.section', { ...loadPref('card.section', {}), [project]: section });
+  }
+  return !!(added || placed);
+}
+export const detachFromProject = (path, project) => removeFromProject(project, slugOfPath(path));
+
+// The snip as a new note: a first line as its title, the picture, and where it came from ([[kladde-…|title]]).
+// project: the project it goes into ('' = the inbox), section: a section of that project's board.
+export async function snipNote({ image, title, fromPath = '', fromTitle = '', fromLabel = 'Kladde', project = '', section = '' }) {
+  const from = fromPath ? `\n\n${fromLabel}: [[${slugOfPath(fromPath)}|${String(fromTitle || '').replace(/[\]|]/g, ' ').trim() || slugOfPath(fromPath)}]]` : '';
+  const text = `${String(title || '').trim() || 'Kladde'}\n\n![](${image})${from}`;
+  const path = await capture(text, project ? { project } : { inbox: true });
+  if (project && section) await attachToProject(path, project, section);
+  return path;
+}
+
+// The picture at the end of a note you already have (its title stays).
+export async function addImageToNote(path, image) {
+  const n = await loadNote(path);
+  return saveNote(path, `${n.text.replace(/\s+$/, '')}${n.text.trim() ? '\n\n' : ''}![](${image})`);
 }
 
 // ------------------------------------------------------------------ this device only

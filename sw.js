@@ -1,7 +1,7 @@
 // Service worker: keeps the whole app in a cache so Toollib starts without a network, keeps Python in a cache of
 // its own and carries input() from the Python worker to the page (the synchronous channel, from Kobra's sw.js).
 // Raise VERSION with every release; the shell then offers "Reload" for the update.
-const VERSION = '0.37.5';
+const VERSION = '0.38.0';
 const CACHE = `toollib-${VERSION}`;
 // Python (vendor/pyodide) is big and changes only with a new Pyodide version, so its cache survives app updates.
 // Keep PYODIDE equal to "pyodide" in vendor/pyodide/toollib-bundle.json.
@@ -193,6 +193,7 @@ const FILES = [
   './app/services/ink-read.js',
   './app/services/pdf-lite.js',
   './app/shell/kladde-view.js',
+  './app/shell/kladde-share.js',
   // Kobra (0.11.0): fast unverändert in kobra/, läuft unter Toollibs Service Worker
   './kobra/index.html',
   './kobra/styles.css',
