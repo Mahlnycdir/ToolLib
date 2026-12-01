@@ -71,6 +71,9 @@ export function cardText(v, date = today()) {
     `${lang === 'de' ? 'problems_de' : 'problems'}: [${q(v.title)}]`,
     v.clipSlug ? `links: [${q(v.clipSlug)}]` : null,
     v.work ? `sources:\n  - title: ${q(v.work.title)}\n    url: ${q(v.work.url || '')}\n    at: ${q(v.section || '')}` : null,
+    // 0.39.0: the collection of the archive it goes into (besides the one of its kind), and the tool it came from
+    v.collection ? `collection: [${q(v.collection)}]` : null,
+    v.fromTool ? `from_tool: ${v.fromTool}` : null,
     'source: you',
     'verified: false',
     `created: ${date}`,

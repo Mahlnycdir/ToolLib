@@ -131,7 +131,7 @@ async function cardFrom(text, { fromNote = '' } = {}) {
   const { cardDialog } = await import('./card-dialog.js');
   const values = await cardDialog({ text });
   if (!values) return { text: t('loom.card.later') };
-  const made = await createCard({ ...values, section: '', work: null, clipSlug: '' });
+  const made = await createCard({ ...values, fromTool: 'loom', section: '', work: null, clipSlug: '' });
   lastMade = made;
   const place = placeNow();
   if (fromNote) {
@@ -370,7 +370,7 @@ async function keepChat(c, how, { go }) {
     const { cardDialog } = await import('./card-dialog.js');
     const values = await cardDialog({ text: body, title, kind: 'term' });
     if (!values) return;
-    path = await createCard({ ...values, section: '', work: null, clipSlug: '' });
+    path = await createCard({ ...values, fromTool: 'loom', section: '', work: null, clipSlug: '' });
     if (c.topic && nodeByPath(c.topic)) await addToProject(c.topic, [slugOf(path)]);
   } else if (how === 'page') {
     const { newPageIn } = await import('./library-home.js');

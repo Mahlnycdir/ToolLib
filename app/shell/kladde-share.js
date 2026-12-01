@@ -18,6 +18,8 @@ import { saveImage } from '../services/assets.js';
 import { focusList, projects, loadProject, sectionsOf } from '../services/projects.js';
 import { notes } from '../services/notes.js';
 import { nodeByPath } from '../services/search.js';
+import { loadArchive, fieldsOf, nameOf, target, createEntry } from '../services/archive.js';
+import { getLang } from '../i18n/i18n.js';
 
 const PAPER = { paper: '#ffffff', rule: 'rgba(46,96,176,0.22)', dot: 'rgba(46,96,176,0.45)', ink: { ink: '#15171b', blue: '#1f4fd1', red: '#d02b2b', green: '#178a4c' } };
 const MAX_SIDE = 1600;   // what assets.js keeps; larger pictures would be made smaller there anyway
@@ -116,7 +118,11 @@ export async function openSnip({ note, rect, go, paper = 'grid' }) {
   const intoNote = h('button', { type: 'button', class: 'btn kl-snip-into', text: t('kladde.snip.intoNote') });
   const copy = h('button', { type: 'button', class: 'btn kl-snip-copy', text: t('kladde.snip.copy') });
   const share = h('button', { type: 'button', class: 'btn kl-snip-share', text: t('kladde.snip.share') });
-  const actions = h('div', { class: 'btn-row kl-snip-actions' }, asNote, intoNote, copy, share);
+  // 0.39.0: into a collection of the archive that keeps pictures (Photo)
+  const arc = await loadArchive().catch(() => null);
+  const picCols = arc ? arc.collections.filter((c) => !c.builtin && c.state !== 'proposed' && fieldsOf(arc, c).some((f) => f.kind === 'image')) : [];
+  const toArchive = picCols.length ? h('button', { type: 'button', class: 'btn kl-snip-archive', text: t('kladde.snip.toArchive') }) : null;
+  const actions = h('div', { class: 'btn-row kl-snip-actions' }, ...[asNote, intoNote, toArchive, copy, share].filter(Boolean));
   const body = h('div', { class: 'kl-snip' },
     h('div', { class: 'kl-snip-pic' }, img),
     h('label', { class: 'kl-snip-lines', for: 'kl-snip-lines' }, linesBox, h('span', { text: t('kladde.snip.lines') })),
@@ -170,6 +176,30 @@ export async function openSnip({ note, rect, go, paper = 'grid' }) {
     back.addEventListener('click', () => sheet.body.replaceChildren(body));
     sheet.body.replaceChildren(h('div', { class: 'kl-snip' }, h('p', { class: 'muted small', text: t('kladde.snip.pickNote') }),
       list.length ? ul : h('p', { class: 'muted', text: t('kladde.snip.noNotes') }), h('div', { class: 'btn-row' }, back)));
+  });
+
+  toArchive?.addEventListener('click', () => {
+    const want = target();
+    const list = [...picCols.filter((c) => c.id === want), ...picCols.filter((c) => c.id !== want)];
+    const ul = h('ul', { class: 'kl-snip-list' });
+    for (const c of list) {
+      const b = h('button', { type: 'button', class: 'kl-snip-pick', dataset: { id: c.id } }, h('span', { class: 'kl-snip-pick-title', text: nameOf(c, getLang()) }),
+        h('span', { class: 'muted small', text: c.id === want ? t('kladde.snip.archiveGoal') : t('module.archive.name') }));
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          const img = await store();
+          const key = fieldsOf(arc, c).find((f) => f.kind === 'image').key;
+          const path = await createEntry(arc, c, t('kladde.snip.noteTitle', { title: note.title }), { [key]: img, links: note.path ? note.path.split('/').pop().replace(/\.md$/, '') : '' }, { fromTool: 'kladde', lang: getLang() });
+          sheet.close();
+          toast(t('kladde.snip.archived', { title: nameOf(c, getLang()) }), 'ok', 6000, { label: t('kladde.snip.open'), run: () => go(`#/n/${path}`) });
+        } catch (e) { b.disabled = false; fail(e); }
+      });
+      ul.append(h('li', {}, b));
+    }
+    const back = h('button', { type: 'button', class: 'btn small', text: t('kladde.back') });
+    back.addEventListener('click', () => sheet.body.replaceChildren(body));
+    sheet.body.replaceChildren(h('div', { class: 'kl-snip' }, h('p', { class: 'muted small', text: t('kladde.snip.pickCollection') }), ul, h('div', { class: 'btn-row' }, back)));
   });
 
   copy.addEventListener('click', async () => {

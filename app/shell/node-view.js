@@ -315,6 +315,7 @@ export async function renderNode(main, path, ctx) {
   // Formulary: symbols, follows from, conventions; for a topic the cards its text does not name
   box.append(...cardSections(node, d, lang));
 
+
   if (libInfo && d.type === 'library') {
     const pageLink = (sl) => { const p = nodeBySlug(sl); return p ? h('a', { href: nodeHref(p.path), text: nodeTitle(p, lang) }) : h('span', { class: 'muted', text: sl }); };
     box.append(h('ol', { class: 'lb-contents' }, ...libInfo.chapters.map((c) => h('li', {}, h('strong', { text: c.title }),
@@ -356,7 +357,7 @@ export async function renderNode(main, path, ctx) {
     gh ? h('a', { class: 'gh-link', href: `https://github.com/${gh.owner}/${gh.name}/blob/HEAD/${path.split('/').map(encodeURIComponent).join('/')}`, target: '_blank', rel: 'noopener noreferrer', text: t('node.onGithub') }) : null));
   box.append(foot);
   // what the node belongs to (0.15.0): its projects, who links to it, what to do next
-  if (!node.conflict) main.append(contextBox(d, { go, redraw }));
+  if (!node.conflict) main.append(contextBox(d, { go, redraw, node }));
 }
 
 // ------------------------------------------------------------------ Python cheatsheet
@@ -383,18 +384,29 @@ export function renderCheatsheet(main, mod, { go }) {
   let only1 = loadPref('cheatsheet.group', '');
   const groupChips = h('div', { class: 'lang-chips group-chips', role: 'group', 'aria-label': t('cheatsheet.groups') });
   main.append(head, h('div', { class: 'filter-row' }, iconEl('search'), input), langs, groupChips, h('div', { class: 'cheat-bar' }, tools, newBtn), list);
+  let allGroups = false;   // 0.39.0: all groups shown, or the most used
   function drawGroups(all) {
     const count = {};
     for (const d of all) if (d.type === 'snippet' && inLang(d) && wanted(d)) count[d.group || 'other'] = (count[d.group || 'other'] || 0) + 1;
     const names = [...new Set([...GROUP_ORDER, ...Object.keys(count)])].filter((g) => count[g]);
     if (only1 && !count[only1]) only1 = '';
     groupChips.hidden = names.length < 4 || !!input.value.trim();
-    groupChips.replaceChildren(...['', ...names].map((g) => {
+    // 0.39.0: folded to the most used groups (and the one you picked); "+ n more" shows all
+    const FOLD = 8;
+    const top = new Set([...names].sort((x, y) => count[y] - count[x]).slice(0, FOLD));
+    if (only1) top.add(only1);
+    const shown = allGroups || names.length <= FOLD + 1 ? names : names.filter((g) => top.has(g));
+    groupChips.replaceChildren(...['', ...shown].map((g) => {
       const b = h('button', { type: 'button', class: `lang-chip${only1 === g ? ' on' : ''}`, 'aria-pressed': String(only1 === g), dataset: { group: g } },
         h('span', { text: g ? groupLabel(g) : t('cheatsheet.show.allGroups') }), g ? h('span', { class: 'count', text: String(count[g]) }) : null);
       b.addEventListener('click', () => { only1 = g; savePref('cheatsheet.group', g); draw(); });
       return b;
     }));
+    if (shown.length < names.length || allGroups) {
+      const more = h('button', { type: 'button', class: 'lang-chip group-more', 'aria-expanded': String(allGroups), text: allGroups ? t('cheatsheet.groups.less') : t('cheatsheet.groups.more', { n: names.length - shown.length }) });
+      more.addEventListener('click', () => { allGroups = !allGroups; draw(); });
+      if (names.length > FOLD + 1) groupChips.append(more);
+    }
   }
   // recipes are built from Python snippets: they show with all languages and with Python
   const inLang = (d) => (d.type === 'snippet' ? !only || d.language === only : !only || only === 'python');

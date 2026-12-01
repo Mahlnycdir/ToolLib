@@ -29,6 +29,8 @@ export const MODULES = [
   { id: 'shelf', icon: 'shelf', accent: 'green', types: [], keys: 'library bibliothek bücherregal regal bücher books shelf lesen read weiterlesen dokumentation docs papers funde' },
   { id: 'net', icon: 'net', accent: 'teal', types: [], keys: 'netz netzwerk network graph mindmap 3d verknüpfungen links' },   // 0.26.0: the network of your knowledge (net-view.js)
   { id: 'scraper', icon: 'globe', accent: 'blue', types: ['clip', 'research'] },                    // research window (0.14.0)
+  // 0.39.0: the archive, one place for every collection (archive-view.js); entries, collections and skills take its colour
+  { id: 'archive', icon: 'cube', accent: 'orange', types: ['item', 'collection', 'skill'], keys: 'archiv archive sammlung sammlungen collection collections fähigkeit skill fundus drucklibrary' },
   { id: 'formulary', icon: 'vars', accent: 'rose', types: ['formula', 'convention', 'definition', 'theorem', 'term', 'topic'] },   // stage 3 (0.12.0)
   { id: 'cheatsheet', icon: 'book', accent: 'sky', types: ['snippet', 'recipe'] },
   { id: 'kobra', icon: 'code', accent: 'yellow', types: [] },   // Kobra, since 0.22.0 a view inside Toollib (before: its own page kobra/)

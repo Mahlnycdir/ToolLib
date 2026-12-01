@@ -14,6 +14,7 @@ import { renderSettings, PAGES } from './settings/index.js';   // 0.25.0: contro
 import { linkFrom } from './link-ui.js';
 import { renderNet } from './net-view.js';
 import { renderShelf } from './shelf-view.js';
+import { renderArchive } from './archive-view.js';
 import { appearance, onThemeChange, setAppearance, shownTheme } from '../services/theme.js';
 import { applyUpdate, checkForUpdate, onPwaChange, pwaState } from '../services/pwa.js';
 import { isConfigured, onSyncChange, phaseText, refreshPending, syncKnowledge, syncState } from '../services/sync.js';
@@ -56,6 +57,7 @@ const VIEWS = {
   kladde: (main, mod, ctx) => renderKladde(main, mod, ctx),
   kobra: (main) => renderKobra(main),
   shelf: (main, mod, ctx) => renderShelf(main, mod, ctx),   // 0.29.0: the library to browse
+  archive: (main, mod, ctx) => renderArchive(main, mod, ctx),   // 0.39.0: #/m/archive, #/m/archive/new, #/m/archive/<collection>
   // 0.26.0: #/m/net/<slug> puts that node in the middle
   net: (main) => renderNet(main, { slug: (() => { try { return decodeURIComponent(location.hash.split('/')[3] || ''); } catch { return ''; } })() }),
 };
@@ -354,7 +356,8 @@ export function startShell(root) {
   }
 
   // ---------------------------------------------------------------- module bar
-  const RAIL_GROUPS = [['work', ['projects', 'shelf']], ['know', ['formulary', 'cheatsheet', 'net']], ['tools', ['scraper', 'kobra', 'kladde']]];
+  // 0.39.0: the group "Wissen" became the archive: its overview first, then the collections with their own views
+  const RAIL_GROUPS = [['work', ['projects', 'shelf']], ['know', ['archive', 'formulary', 'cheatsheet', 'net']], ['tools', ['scraper', 'kobra', 'kladde']]];
   function railButton({ id, iconName, label, active, onclick, accentId }) {
     const tile = iconEl(iconName, 'tile');
     paintAccent(tile, accentId);

@@ -13,7 +13,7 @@ import {
   removeQuery, runQuery, saveQuery, stopQuery, tableMarkdown, confirmRows, isHidden, visibleRows, hideRow, deleteRow, restoreRow,
 } from '../services/collect.js';
 import { canWebSearch, hasFetcher } from '../services/research.js';
-import { capture } from '../services/notes.js';
+import { keepCollected } from '../services/archive.js';
 import { focusPath } from '../services/projects.js';
 import { addStartBlock } from '../services/start-store.js';
 import { newBlockId } from '../services/widget-store.js';
@@ -349,9 +349,14 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     } catch { toast(t('reader.card.failed'), 'error', 5000); }
   }
 
+  // 0.39.0: "Als Sammlung" goes into the archive (Collected data), one entry per query, with the pages as sources;
+  // it also hangs on the project you work on, as the note did before
   async function keepAsNote() {
-    const text = `# ${t('collect.note.title', { title: q.title })}\n\n${tableMarkdown(q)}\n\n${t('collect.note.from', { date: (q.result?.fetched || '').slice(0, 10) })}`;
-    try { await capture(text, { project: focusPath() || '' }); toast(t('collect.kept'), 'ok'); } catch { toast(t('create.failed'), 'error', 5000); }
+    try {
+      const pages = [...new Set((q.result?.rows || []).filter((r) => !isHidden(q, r)).map((r) => r.page).filter(Boolean))];
+      const r = await keepCollected({ id: q.id, title: q.title, table: `${tableMarkdown(q)}\n\n${t('collect.note.from', { date: (q.result?.fetched || '').slice(0, 10) })}`, pages, project: focusPath() || '' });
+      toast(t(r.again ? 'collect.keptAgain' : 'collect.kept'), 'ok', 5000, { label: t('archive.open'), run: () => { location.hash = `#/n/${r.path}`; } });
+    } catch (e) { console.warn(e); toast(t('create.failed'), 'error', 5000); }
   }
   async function toWidget() {
     if (!q.id) return;

@@ -7,6 +7,7 @@ import { keepWork } from '../services/research-store.js';
 import { photoButton, imageLine } from './photo.js';
 import { typeset } from './math.js';
 import { focusProject, loadProject, sectionsOf, stationOf } from '../services/projects.js';
+import { loadArchive, nameOf, target, toolHere } from '../services/archive.js';
 
 // opts: { text, section, kind, workTitle, lang } → { kind, title, topic, text, lang, attach } or null
 // 0.35.0 (P24, "auch das Erstellen neuer Karten überarbeiten"): one tap. The kind as buttons, the title and the topic
@@ -57,6 +58,13 @@ export async function cardDialog({ text = '', section = '', kind = '', workTitle
     pick.addEventListener('change', () => { sec = pick.value; });
     hangs.append(...[h('span', { class: 'muted small', text: t('reader.card.hangs') }), workTitle ? h('span', { class: 'chip on cd-work', text: workTitle.slice(0, 60) }) : null, toggle, secs.length ? pick : null].filter(Boolean));
   } else if (workTitle) hangs.append(h('span', { class: 'muted small', text: t('reader.card.hangs') }), h('span', { class: 'chip on cd-work', text: workTitle.slice(0, 60) }));
+  // 0.39.0: into the archive: a card goes into the collection of its kind by itself (Formulary, Terms, Cheatsheet);
+  // here it can go into one of your own collections too (the one you came from with "Fill from" is chosen)
+  const arc = await loadArchive().catch(() => null);
+  const ownCols = arc ? arc.collections.filter((c) => !c.builtin && c.state !== 'proposed') : [];
+  const colSel = ownCols.length ? h('select', { class: 'field small cd-col', 'aria-label': t('archive.cardInto') },
+    h('option', { value: '', text: t('archive.cardKind') }), ...ownCols.map((c) => h('option', { value: c.id, selected: c.id === target() ? true : null, text: nameOf(c, getLang()) }))) : null;
+  const intoRow = colSel ? h('div', { class: 'cd-hangs cd-into' }, h('span', { class: 'muted small', text: t('archive.cardInto') }), colSel) : null;
   const form = h('div', { class: 'rd-card-form cd-form' },
     kinds, title,
     h('div', { class: 'cd-topicrow' }, topic, topicChips),
@@ -64,10 +72,11 @@ export async function cardDialog({ text = '', section = '', kind = '', workTitle
     preview, body,
     h('div', { class: 'cd-row' }, photoButton({ cls: 'small', onPath: (img) => { body.value = `${body.value.trim()}\n\n${imageLine(img)}`.trim(); } }), h('span', { class: 'grow' }), langs),
     hangs.childNodes.length ? hangs : null,
+    intoRow,
     section ? h('p', { class: 'muted small', text: t('reader.card.from', { work: workTitle, section }) }) : null);
   const done = () => {
     if (!title.value.trim() || !body.value.trim()) { toast(t('reader.card.empty'), 'error'); (title.value.trim() ? body : title).focus(); return undefined; }
-    const v = { kind: k, title: title.value.trim(), topic: topic.value.trim(), text: body.value.trim(), lang: ln, attach: attachOn && proj ? { project: proj.path, section: sec } : null };
+    const v = { kind: k, title: title.value.trim(), topic: topic.value.trim(), text: body.value.trim(), lang: ln, attach: attachOn && proj ? { project: proj.path, section: sec } : null, collection: colSel?.value || '', fromTool: toolHere() };
     if (v.topic) savePref('reader.topics', [v.topic, ...recent.filter((x) => x !== v.topic)].slice(0, 8));
     if (v.attach?.section) savePref('card.section', { ...loadPref('card.section', {}), [proj.path]: v.attach.section });
     return v;

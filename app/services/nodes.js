@@ -283,6 +283,9 @@ export function summary(node) {
     drawn: asList(m.links),   // 0.25.0: only those of the head, the ones you can take away again (relations.js)
     cites: m.type === 'page' || m.type === 'note' || m.type === 'project' ? citesOf(node) : [],
     at: String(m.at || m.created || ''),
+    // the archive (0.39.0): the collections a node is in (besides those that take it by its type), and the tool it came from
+    collection: asList(m.collection),
+    fromTool: m.from_tool ? String(m.from_tool) : '',
     // a note with handwriting (0.21.0): its strokes in a .ink file beside it, and whether the Mac should read them
     ink: m.type === 'note' && typeof m.ink === 'string' && /^[a-z0-9][a-z0-9.-]{0,120}\.ink$/.test(m.ink) ? m.ink : '',
     inkRead: m.type === 'note' ? String(m.ink_read || '') : '',

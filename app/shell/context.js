@@ -14,6 +14,7 @@ import { paintProject } from './projects-view.js';
 import { queueSearch } from './research-view.js';
 import { relationsPanel } from './link-ui.js';
 import { miniNet } from './net-view.js';
+import { archiveBox } from './archive-view.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 
@@ -26,7 +27,7 @@ export function backlinks(d, limit = 12) {
 }
 
 // d: the summary of the node; redraw() after a change.
-export function contextBox(d, { go, redraw }) {
+export function contextBox(d, { go, redraw, node = null }) {
   const lang = getLang();
   const box = h('aside', { class: 'ctx', 'aria-label': t('ctx.title') });
   box.append(h('h2', { text: t('ctx.title') }));
@@ -73,6 +74,9 @@ export function contextBox(d, { go, redraw }) {
   box.append(h('section', {}, h('h3', { text: t('module.projects.name') }), chips));
 
   // connections: both directions, every kind, and a button to draw a new one (0.25.0)
+  // 0.39.0: in the archive (its collections, where it came from, its fields); where it is used are the projects above and
+  // "Linked from" below, so they are not shown twice
+  if (node && !['project', 'collection', 'skill', 'library'].includes(d.type)) box.append(archiveBox(node, d, { go }));
   box.append(relationsPanel(d));
   // the small network: what lies around it, a tap opens the big one (0.26.0)
   box.append(miniNet(d));

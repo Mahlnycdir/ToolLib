@@ -101,6 +101,21 @@ export async function newProject({ go, title = '' } = {}) {
   } catch (e) { return failed(e); }
 }
 
+// 0.39.0: an entry of one of your collections in the archive (pick the collection, then its fields).
+export async function newEntry({ go } = {}) {
+  if (needsKnowledge()) return null;
+  const { loadArchive, nameOf, entriesOf, target } = await import('../services/archive.js');
+  const arc = await loadArchive();
+  const own = arc.collections.filter((c) => !c.builtin && c.state !== 'proposed');
+  if (!own.length) { toast(t('archive.noOwn'), 'info', 5000, { label: t('archive.new'), run: () => go?.('#/m/archive/new') }); return null; }
+  const want = target();
+  const list = [...own.filter((c) => c.id === want), ...own.filter((c) => c.id !== want)];
+  const id = list.length === 1 ? list[0].id : await actionSheet(t('archive.pickCollection'), list.map((c) => ({ label: nameOf(c, getLang()), detail: t('archive.entries', { n: entriesOf(c).length }), icon: 'cube', value: c.id })));
+  if (!id) return null;
+  const { entryForm } = await import('./archive-view.js');
+  return entryForm(arc, arc.collections.find((c) => c.id === id), go || ((x) => { location.hash = x; }));
+}
+
 // A card without a work behind it: straight from your head.
 export async function newCard({ go, text = '' } = {}) {
   if (needsKnowledge()) return null;
@@ -161,6 +176,7 @@ export const CREATORS = [
   { id: 'folder', icon: 'search', accent: 'scraper', key: 'r', run: openResearch, keys: 'research recherche suchen lernen finden paper' },
   { id: 'crawl', icon: 'globe', accent: 'scraper', key: 'w', start: false, run: newCrawl, keys: 'website durchgehen crawl seite scrape' },
   { id: 'card', icon: 'vars', accent: 'formulary', key: 'k', run: newCard, keys: 'card karte formel formula definition begriff term satz' },
+  { id: 'entry', icon: 'cube', accent: 'archive', key: 'a', run: newEntry, keys: 'archiv archive eintrag entry sammlung collection drucklibrary werkzeug teil' },   // 0.39.0
   { id: 'snippet', icon: 'code', accent: 'cheatsheet', key: 's', run: newSnippet, keys: 'snippet code baustein python' },
   { id: 'page', icon: 'file', accent: 'projects', key: 'b', run: newPage, keys: 'page seite schreiben bibliothek library text' },
   // 0.21.0: a handwritten page in Kladde
