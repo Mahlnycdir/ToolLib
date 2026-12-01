@@ -1,7 +1,7 @@
 // Service worker: keeps the whole app in a cache so Toollib starts without a network, keeps Python in a cache of
 // its own and carries input() from the Python worker to the page (the synchronous channel, from Kobra's sw.js).
 // Raise VERSION with every release; the shell then offers "Reload" for the update.
-const VERSION = '0.39.1';
+const VERSION = '0.39.2';
 const CACHE = `toollib-${VERSION}`;
 // Python (vendor/pyodide) is big and changes only with a new Pyodide version, so its cache survives app updates.
 // Keep PYODIDE equal to "pyodide" in vendor/pyodide/toollib-bundle.json.
@@ -218,8 +218,11 @@ const FILES = [
   './kobra/js/ui.js',
 ];
 
+// 0.39.2: every file is fetched past the browser's own HTTP cache (cache: 'reload'). Before, a new version filled its
+// cache with what the browser still kept from the last one (GitHub Pages allows keeping files for ten minutes): the
+// version number was new, the app looked as before, and a fresh window without the service worker looked right.
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)));
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))));
 });
 
 self.addEventListener('activate', (event) => {

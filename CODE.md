@@ -314,3 +314,7 @@ ENTE (14:17): „Die extra Shortcuts an der Seite für die Snippets und Formeln 
 - **Ansichten** (services/net-views.js, neu): eine Zeile „Ansichten“ unter den Knöpfen: „Alles“, „Nach Sammlungen“ und deine eigenen; „Ansicht speichern“ merkt Filter, Farben, Ebenen, Mitte, Tiefe, Projekt unter einem Namen in `net/views.json` im Wissen (synct), × löscht mit Rückgängig, die passende Ansicht ist markiert.
 - **Archiv › „Im Netz“** (Übersicht: alles nach Sammlungen; Sammlung: nur diese, `showArchiveInNet`).
 - Texte `net.byCollection*`, `net.planes.*collection`, `net.collections`, `net.noCollection`, `net.view*`, `archive.inNet`; CSS „0.39.1“; sw.js 0.39.1 mit net-views.js.
+
+## 0.39.2 Neue Version kommt wirklich an (01.12.)
+
+ENTE (14:33): „Beim Reload wurde die Version geupdated, sieht aber noch genauso aus (am Handy). Im neuen Fenster passt es.“ Ursache: sw.js füllte den Cache der neuen Version mit `cache.addAll(FILES)`, und der Browser lieferte dabei Dateien aus seinem eigenen HTTP-Cache (GitHub Pages erlaubt zehn Minuten). Die Versionsnummer kam aus dem neuen sw.js, die Dateien waren die alten. Jetzt holt die Installation jede Datei mit `cache: 'reload'` am HTTP-Cache vorbei. sw.js 0.39.2.
