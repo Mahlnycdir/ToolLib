@@ -204,9 +204,25 @@ export function conceptView(ctx) {
   const print = h('button', { type: 'button', class: 'btn small concept-print', onclick: () => printDoc() }, iconEl('download'), h('span', { text: t('concept.pdf') }));
   const copy = h('button', { type: 'button', class: 'btn small concept-copy', onclick: async () => { if (!built) return; const ok = await copyText(built.markdown); toast(ok ? t('concept.copied') : t('node.copyFailed'), ok ? 'ok' : 'error'); } }, iconEl('copy'), h('span', { text: t('concept.copy') }));
   const keep = h('button', { type: 'button', class: 'btn small primary concept-keep', onclick: () => keepAsPage() }, iconEl('book'), h('span', { text: t('concept.keep') }));
+  // 0.40.3: your own document: starts with the sections and cards of this concept, then you choose and arrange
+  const own = h('button', { type: 'button', class: 'btn small concept-own' }, iconEl('outline'), h('span', { text: t('doc.fromConcept') }));
+  own.addEventListener('click', async () => {
+    const { conceptOutline } = await import('../services/concept.js');
+    const { loadProject } = await import('../services/projects.js');
+    const { newDocument } = await import('./doc-view.js');
+    const p = await loadProject(ctx.project.path);
+    const items = [];
+    for (const sec of conceptOutline(p)) {
+      const cards = sec.items.filter((d) => d.type !== 'library');
+      if (!cards.length) continue;
+      items.push({ kind: sec.depth ? 'h2' : 'h1', text: sec.title });
+      for (const d of cards) items.push({ kind: 'card', slug: d.slug, show: null });
+    }
+    await newDocument({ project: ctx.project.path, title: t('doc.conceptTitle', { project: ctx.project.title }), items, go: ctx.go });
+  });
   root.append(h('header', { class: 'concept-head' },
     h('div', {}, h('span', { class: 'muted small lb-kicker', text: t('concept.kicker') }), h('h2', { text: t('concept.title') }), h('p', { class: 'muted small', text: t('concept.what') })),
-    h('div', { class: 'btn-row' }, notesBtn, copy, print, keep)),
+    h('div', { class: 'btn-row' }, notesBtn, copy, print, keep, own)),
   h('div', { class: 'concept-body' }, outline, doc));
 
   async function build() {

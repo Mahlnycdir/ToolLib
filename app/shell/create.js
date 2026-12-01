@@ -179,6 +179,8 @@ export const CREATORS = [
   { id: 'entry', icon: 'cube', accent: 'archive', key: 'a', run: newEntry, keys: 'archiv archive eintrag entry sammlung collection drucklibrary werkzeug teil' },   // 0.39.0
   { id: 'snippet', icon: 'code', accent: 'cheatsheet', key: 's', run: newSnippet, keys: 'snippet code baustein python' },
   { id: 'page', icon: 'file', accent: 'projects', key: 'b', run: newPage, keys: 'page seite schreiben bibliothek library text' },
+  // 0.40.3: a document from cards (A4, PDF)
+  { id: 'document', icon: 'outline', accent: 'projects', key: 'd', run: async (o) => (await import('./doc-view.js')).newDocument(o), keys: 'dokument document pdf a4 drucken print karten anordnen zusammenstellen' },
   // 0.21.0: a handwritten page in Kladde
   { id: 'ink', icon: 'edit', accent: 'kladde', key: 'h', start: false, run: ({ go }) => { savePref('kladde.open', ''); savePref('kladde.last', ''); go('#/m/kladde'); }, keys: 'handschrift handwriting kladde skizze sketch daumen thumb zeichnen draw' },
 ];

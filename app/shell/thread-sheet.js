@@ -104,6 +104,16 @@ export async function openThread({ path, title = '', onChange = () => {}, onClos
     const sug = h('button', { type: 'button', class: 'btn small thread-suggest', title: t('canvas.thread.suggest.hint') }, iconEl('wand'), h('span', { text: t('canvas.thread.suggest') }));
     sug.addEventListener('click', () => showSuggestion());
     top.append(sug);
+    // 0.40.3: the thread as a document (A4, PDF), its cards in this order
+    if (list.length) {
+      const asDoc = h('button', { type: 'button', class: 'btn small thread-doc' }, iconEl('outline'), h('span', { text: t('doc.fromThread') }));
+      asDoc.addEventListener('click', async () => {
+        const { newDocument } = await import('./doc-view.js');
+        const made = await newDocument({ project: path, title: t('doc.threadTitle', { project: p.title }), items: list.map((slug) => ({ kind: 'card', slug, show: null })), go: (href) => { sheet.close?.(); location.hash = href.slice(1); } });
+        if (made) toast(t('doc.made'), 'ok');
+      });
+      top.append(asDoc);
+    }
     if (list.length) {
       const clear = h('button', { type: 'button', class: 'link-btn thread-clear', text: t('canvas.thread.clear') });
       clear.addEventListener('click', async () => { if (await confirmDialog(t('canvas.thread'), t('canvas.thread.clear.confirm'), { okLabel: t('canvas.thread.clear'), danger: true })) { insertAt = -1; save([], { undo: t('thread.cleared') }); } });

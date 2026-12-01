@@ -16,6 +16,7 @@ import { renderNet } from './net-view.js';
 import { renderShelf } from './shelf-view.js';
 import { renderArchive } from './archive-view.js';
 import { renderWorkshop, renderBuild } from './workshop-view.js';
+import { renderDocument } from './doc-view.js';
 import { appearance, onThemeChange, setAppearance, shownTheme } from '../services/theme.js';
 import { applyUpdate, checkForUpdate, onPwaChange, pwaState } from '../services/pwa.js';
 import { isConfigured, onSyncChange, phaseText, refreshPending, syncKnowledge, syncState } from '../services/sync.js';
@@ -348,6 +349,7 @@ export function startShell(root) {
     if (type === 'project') return renderProject(main, path, ctx);
     if (type === 'note') return renderNote(main, path, ctx);
     if (type === 'build') { paintAccent(main, 'workshop'); return renderBuild(main, path, ctx); }   // 0.40
+    if (type === 'document') { paintAccent(main, 'projects'); return renderDocument(main, path, ctx); }   // 0.40.3
     return renderNode(main, path, ctx);
   }
 

@@ -4286,3 +4286,81 @@ a.ar-use-tool { color: var(--fg); }
 .sk-shape.draft .sk-stroke { stroke-dasharray: 5 4; }
 .sk-handle { fill: var(--bg); stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; cursor: move; }
 .sk-snapmark { fill: none; stroke: var(--light, var(--accent)); stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
+
+/* 0.40.3 Dokument aus Karten */
+.dv-tabs { display: none; gap: 6px; margin: 4px 0 8px; }
+.dv-tabs .chip[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
+.dv-wrap { display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 14px; align-items: start; }
+.dv-edit, .dv-preview { padding: 16px; margin: 0; min-width: 0; }
+.dv-list { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; }
+.dv-item { display: flex; gap: 8px; align-items: flex-start; padding: 8px; border: 1px solid var(--border); border-radius: 12px; }
+.dv-item.k-h1 { border-left: 4px solid var(--accent); }
+.dv-item.k-h2 { border-left: 4px solid color-mix(in srgb, var(--accent) 50%, transparent); margin-left: 12px; }
+.dv-item-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.dv-item-actions { display: flex; flex-direction: column; gap: 2px; }
+.dv-head-in.h1 { font-weight: 700; }
+.dv-text-in { height: auto; min-height: 64px; padding: 8px 10px; resize: vertical; }
+.dv-card-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dv-card-head .tile.small, .dv-pick .tile.small { width: 22px; height: 22px; }
+.dv-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.dv-chips .chip.small { height: 26px; padding: 0 9px; font-size: 12px; opacity: .55; }
+.dv-chips .chip.on { opacity: 1; background: color-mix(in srgb, var(--accent) 25%, transparent); }
+.dv-add { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.dv-h-set { margin-top: 18px; }
+.dv-set-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.dv-set-ticks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin: 8px 0; }
+.dv-picklist { display: grid; gap: 4px; max-height: 55vh; overflow: auto; margin-top: 8px; }
+.dv-pick { align-items: center; }
+.dv-prev-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 10px; }
+.dv-prev-head .ws-h { margin: 0; }
+.dv-range { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.ds-sizer { position: relative; overflow: hidden; }
+.ds-scale { transform-origin: 0 0; width: 210mm; }
+.ds-pages { display: flex; flex-direction: column; gap: 10mm; width: 210mm; --dm: 20mm; --dfs: 11pt; }
+.ds-page { position: relative; flex: none; width: 210mm; height: 297mm; padding: var(--dm); box-sizing: border-box; background: #fff; color: #111; box-shadow: 0 2px 14px rgba(0,0,0,.35); overflow: hidden; font-size: var(--dfs); line-height: 1.45; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+.ds-pages.serif .ds-page { font-family: Georgia, "Times New Roman", "Iowan Old Style", serif; }
+.ds-content { height: calc(297mm - 2 * var(--dm) - 8mm); overflow: hidden; }
+.ds-pages.cols2 .dp-body .ds-content { column-count: 2; column-gap: 7mm; column-fill: auto; }
+.ds-foot { position: absolute; left: var(--dm); right: var(--dm); bottom: calc(var(--dm) * .5); text-align: center; font-size: 9pt; color: #666; }
+.ds-page * { color: inherit; }
+.ds-page a { color: #1a4d8f; }
+.ds-page h1, .ds-page h2, .ds-page h3 { color: #111; margin: .8em 0 .35em; line-height: 1.2; }
+.ds-page h2 { font-size: 1.45em; }
+.ds-page h3 { font-size: 1.18em; }
+.ds-block { break-inside: avoid; margin: 0 0 .7em; }
+.ds-block p { margin: .35em 0; }
+.ds-block img { max-width: 100%; height: auto; }
+.ds-block pre, .ds-block .code-block { background: #f4f5f4 !important; color: #111 !important; border: 1px solid #ddd; border-radius: 4px; font-size: .85em; white-space: pre-wrap; }
+.ds-block .code-block .code-head, .ds-block .code-block button { display: none; }
+.ds-block .math { background: none !important; border: 0; }
+.ds-block .katex-display { margin: .4em 0; overflow-x: hidden; }
+.ds-cover { display: flex; flex-direction: column; justify-content: center; height: 100%; text-align: center; }
+.ds-cover h1 { font-size: 2.4em; margin: 0 0 .4em; }
+.ds-cover-proj { font-size: 1.2em; color: #444; }
+.ds-cover-date { color: #666; margin-top: 2em; }
+.ds-toc-title { font-size: 1.45em; }
+.ds-toc-row { display: flex; align-items: baseline; gap: 6px; margin: .25em 0; }
+.ds-toc-row.h2 { padding-left: 1.4em; font-size: .95em; }
+.ds-toc-dots { flex: 1; border-bottom: 1px dotted #999; transform: translateY(-3px); }
+.ds-ref { display: flex; gap: 8px; font-size: .92em; margin: 0 0 .35em; }
+.ds-ref-n { flex: none; min-width: 2.2em; color: #444; }
+@media (max-width: 860px) {
+  .dv-tabs { display: flex; }
+  .dv-wrap { grid-template-columns: 1fr; }
+  /* the hidden half keeps its layout, so the pages can still be measured */
+  .dv-wrap.show-edit .dv-preview { position: absolute; left: -10000px; top: 0; width: 360px; visibility: hidden; }
+  .dv-wrap.show-pages .dv-edit { display: none; }
+  .dv-set-row { grid-template-columns: 1fr 1fr; }
+}
+@media print {
+  html.ds-printing, html.ds-printing body { background: #fff !important; background-image: none !important; height: auto !important; overflow: visible !important; }
+  html.ds-printing::before, html.ds-printing::after, html.ds-printing body::before, html.ds-printing body::after { display: none !important; content: none !important; }
+  html.ds-printing body > *:not(.ds-print-root) { display: none !important; }
+  html.ds-printing .ds-print-root { display: block !important; position: static; }
+  html.ds-printing .ds-print-root .ds-pages { gap: 0; }
+  html.ds-printing .ds-print-root .ds-page { box-shadow: none; margin: 0; break-after: page; page-break-after: always; }
+  html.ds-printing .ds-print-root .ds-page:last-child { break-after: auto; page-break-after: auto; }
+}
+.ds-print-root { display: none; }
+.ds-block .code-block.math, .ds-block .code-block.math *, .ds-block .math-display { background: transparent !important; border: 0 !important; box-shadow: none !important; color: #111 !important; }
+.ds-block .code-block.math { padding: 0; margin: .3em 0; }
