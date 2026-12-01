@@ -15,6 +15,7 @@ import { linkFrom } from './link-ui.js';
 import { renderNet } from './net-view.js';
 import { renderShelf } from './shelf-view.js';
 import { renderArchive } from './archive-view.js';
+import { renderWorkshop, renderBuild } from './workshop-view.js';
 import { appearance, onThemeChange, setAppearance, shownTheme } from '../services/theme.js';
 import { applyUpdate, checkForUpdate, onPwaChange, pwaState } from '../services/pwa.js';
 import { isConfigured, onSyncChange, phaseText, refreshPending, syncKnowledge, syncState } from '../services/sync.js';
@@ -57,6 +58,7 @@ const VIEWS = {
   kladde: (main, mod, ctx) => renderKladde(main, mod, ctx),
   kobra: (main) => renderKobra(main),
   shelf: (main, mod, ctx) => renderShelf(main, mod, ctx),   // 0.29.0: the library to browse
+  workshop: (main, mod, ctx) => renderWorkshop(main, mod, ctx),   // 0.40: #/m/workshop, #/m/workshop/new
   archive: (main, mod, ctx) => renderArchive(main, mod, ctx),   // 0.39.0: #/m/archive, #/m/archive/new, #/m/archive/<collection>
   // 0.26.0: #/m/net/<slug> puts that node in the middle
   net: (main) => renderNet(main, { slug: (() => { try { return decodeURIComponent(location.hash.split('/')[3] || ''); } catch { return ''; } })() }),
@@ -345,6 +347,7 @@ export function startShell(root) {
     if (type === 'project' || type === 'note') { paintAccent(main, 'projects'); renderRail(); }
     if (type === 'project') return renderProject(main, path, ctx);
     if (type === 'note') return renderNote(main, path, ctx);
+    if (type === 'build') { paintAccent(main, 'workshop'); return renderBuild(main, path, ctx); }   // 0.40
     return renderNode(main, path, ctx);
   }
 
@@ -359,7 +362,7 @@ export function startShell(root) {
   // 0.39.0: the group "Wissen" became the archive. 0.39.1 (ENTE: "Die extra Shortcuts an der Seite für die Snippets und
   // Formeln können weg … wird das schnell zu viel"): only the overview and the network; formulary, cheatsheet and every
   // other collection open from the overview (inArchive in modules.js keeps them out of the rail)
-  const RAIL_GROUPS = [['work', ['projects', 'shelf']], ['know', ['archive', 'net']], ['tools', ['scraper', 'kobra', 'kladde']]];
+  const RAIL_GROUPS = [['work', ['projects', 'shelf']], ['know', ['archive', 'net']], ['tools', ['scraper', 'kobra', 'kladde', 'workshop']]];
   function railButton({ id, iconName, label, active, onclick, accentId }) {
     const tile = iconEl(iconName, 'tile');
     paintAccent(tile, accentId);

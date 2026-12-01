@@ -132,6 +132,14 @@ export function pathSection(node, { go }) {
       body.append(exBox);
       if (ex.code) body.append(h('details', { class: 'path-example-code' }, h('summary', { text: t('path.example.code') }), h('pre', {}, h('code', { text: ex.code }))));
     }
+    // 0.40: a build path opens the workshop at its step, with its template and the project begun from the path
+    const tplId = String(d.meta?.workshop || '');
+    if (tplId && /^[a-z]{2,20}$/.test(tplId) && String(d.meta?.workshop_step || '') === s.id) {
+      const proj = projectOfPath(d.slug);
+      const href = `#/m/workshop/new?template=${tplId}${proj ? `&project=${encodeURIComponent(proj.path)}` : ''}`;
+      body.append(h('div', { class: 'path-example path-workshop' }, iconEl('hammer'),
+        h('span', {}, h('span', { class: 'muted small', text: t('path.workshop') }), ' ', h('a', { href, class: 'btn small primary path-workshop-go', text: t('path.workshop.go') }))));
+    }
     const status = h('p', { class: 'path-status small', role: 'status' });
     const consoleHost = h('div', { class: 'path-console' });
     const done = st.status === 'done';

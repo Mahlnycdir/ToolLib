@@ -106,6 +106,7 @@ const P = {
   route: '<circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h7.5a3.5 3.5 0 0 0 0-7h-7a3.5 3.5 0 0 1 0-7H16"/>',
   hammer: '<path d="m14.5 6.5-9.8 9.8a1.8 1.8 0 0 0 2.5 2.5l9.8-9.8"/><path d="m13 5 3-2.5 5.5 5.5-2.5 3-2-2-1 1-3-3 1-1z"/>',
   bolt: '<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>',
+  wrench: '<path d="M14.7 6.3a4 4 0 0 0 5 5L21 10a5.5 5.5 0 0 1-7.3 1.6l-7.4 7.5a1.8 1.8 0 0 1-2.5-2.5l7.5-7.4A5.5 5.5 0 0 1 13 1.9l-1.3 1.3a4 4 0 0 0 3 3.1z"/>',   // 0.40
   wave: '<path d="M2.5 12c2-5 3.8-5 5.7 0s3.7 5 5.6 0 3.8-5 5.7 0"/><path d="M2.5 19.5h19" opacity=".45"/>',
   circuit: '<rect x="8" y="8" width="8" height="8" rx="1.2"/><path d="M10.5 8V4.5M13.5 8V4.5M10.5 19.5V16M13.5 19.5V16M8 10.5H4.5M8 13.5H4.5M19.5 10.5H16M19.5 13.5H16"/>',
   atom: '<circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><ellipse cx="12" cy="12" rx="9.5" ry="3.8"/><ellipse cx="12" cy="12" rx="9.5" ry="3.8" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9.5" ry="3.8" transform="rotate(120 12 12)"/>',

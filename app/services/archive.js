@@ -47,7 +47,7 @@ export const TOOLS = {
   paths: { icon: 'route' },
   widget: { icon: 'blocks', route: '#/home' },
   net: { icon: 'net', route: '#/m/net' },
-  workshop: { icon: 'hammer' },
+  workshop: { icon: 'hammer', route: '#/m/workshop' },   // 0.40
   pins: { icon: 'board' },
 };
 
@@ -76,6 +76,8 @@ export const BUILTIN_COLLECTIONS = [
   { id: 'cheatsheet', builtin: true, title: 'Cheatsheet', title_de: 'Spickzettel', color: 'sky', icon: 'book', match: ['snippet', 'recipe'], skills: ['code', 'text', 'steps', 'sources'], view: '#/m/cheatsheet' },
   { id: 'terms', builtin: true, title: 'Terms', title_de: 'Begriffe', color: 'violet', icon: 'translate', match: ['term'], skills: ['text', 'sources', 'connect'], view: '#/m/formulary' },
   { id: 'parts', builtin: true, title: 'Parts', title_de: 'Bauteile', color: 'yellow', icon: 'chip', match: ['part', 'pin_map', 'rule'], skills: ['photo', 'pins', 'datasheet', 'place', 'shopping'] },
+  // 0.40: every build of the workshop (nodes/builds), with its own view
+  { id: 'builds', builtin: true, title: 'Builds', title_de: 'Bauten', color: 'sky', icon: 'hammer', match: ['build'], skills: ['measures', 'shopping', 'steps', 'photo'], view: '#/m/workshop' },
   { id: 'data', builtin: true, title: 'Collected data', title_de: 'Gesammelte Daten', color: 'blue', icon: 'list', match: [], skills: ['table', 'sources'] },
 ];
 

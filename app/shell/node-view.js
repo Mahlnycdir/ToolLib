@@ -31,7 +31,7 @@ const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(
 const TYPE_ICON = {
   snippet: 'code', recipe: 'list', path: 'route', topic: 'outline', formula: 'vars', convention: 'outline', definition: 'book', term: 'book', theorem: 'book',
   rule: 'warn', part: 'chip', device: 'chip', pin_map: 'board', tool: 'wand', note: 'edit', project: 'target',
-  card: 'chalkboard', clip: 'globe', research: 'search', library: 'book', page: 'file',
+  card: 'chalkboard', clip: 'globe', research: 'search', library: 'book', page: 'file', build: 'hammer',
 };
 export const typeIcon = (type) => TYPE_ICON[type] || 'file';
 export const typeAccent = (type) => moduleOfType(type);

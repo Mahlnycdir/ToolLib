@@ -264,7 +264,7 @@ export function summary(node) {
     site: m.type === 'clip' && m.site ? String(m.site) : '',
     clips: m.type === 'research' ? asList(m.clips) : [],
     // going through a website (0.14.3): a clip is a page or a document of a run; a folder names its run
-    kind: m.type === 'clip' && m.kind ? String(m.kind) : '',
+    kind: (m.type === 'clip' || m.type === 'build') && m.kind ? String(m.kind) : '',   // build (0.40): wood, metal, electronics …
     crawl: m.type === 'research' && m.crawl && typeof m.crawl === 'object' ? {
       start: String(m.crawl.start || ''), scope: String(m.crawl.scope || ''), state: String(m.crawl_state || ''), pages: Number(m.crawl_pages) || 0, date: String(m.crawl_date || ''),
       // a run on the Mac (0.14.4): where it runs, what it was told, what waits, why it ended, when that was

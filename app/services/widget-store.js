@@ -17,7 +17,7 @@
 import { setField, removeField } from './nodes.js';
 import { keepInPart, partText, removePart, setPart } from './md-parts.js';
 
-export const BLOCKS = ['link', 'search', 'note', 'check', 'net', 'countdown', 'data'];   // data: a query of "Daten sammeln" (0.35.0)
+export const BLOCKS = ['link', 'search', 'note', 'check', 'net', 'countdown', 'data', 'build'];   // data: a query of "Daten sammeln" (0.35.0); build: a build of the workshop (0.40)
 export const isBlockId = (id) => /^b[a-z0-9]{4,12}$/.test(String(id));
 export const newBlockId = () => `b${Date.now().toString(36).slice(-5)}${Math.random().toString(36).slice(2, 5)}`;
 const cfgKey = (id) => `w_${id}`;
@@ -41,6 +41,8 @@ export function cleanConfig(c) {
     out.depth = Number(c.depth) === 2 ? 2 : 1;
   } else if (c.kind === 'data') {
     out.query = /^[a-z0-9-]{1,60}$/.test(String(c.query || '')) ? String(c.query) : '';
+  } else if (c.kind === 'build') {
+    out.build = /^nodes\/builds\/[a-z0-9][a-z0-9-]{0,80}\.md$/.test(String(c.build || '')) ? String(c.build) : '';
   } else if (c.kind === 'countdown') {
     out.date = /^\d{4}-\d\d-\d\d$/.test(String(c.date || '')) ? String(c.date) : '';
     out.what = str(c.what, 80);

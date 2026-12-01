@@ -36,7 +36,9 @@ export const MODULES = [
   { id: 'kobra', icon: 'code', accent: 'yellow', types: [] },   // Kobra, since 0.22.0 a view inside Toollib (before: its own page kobra/)
   { id: 'parts', icon: 'chip', accent: 'green', planned: true, types: ['part', 'device'] },
   { id: 'pins', icon: 'board', accent: 'sky', planned: true, types: ['rule', 'pin_map'] },
-  { id: 'kladde', icon: 'edit', accent: 'orange', types: [] },   // handwritten notes (0.21.0); they are notes, so projects show them too
+  { id: 'kladde', icon: 'edit', accent: 'orange', types: [] },
+  // 0.40: the workshop, a build calculator for every project in which something is built (workshop-view.js)
+  { id: 'workshop', icon: 'hammer', accent: 'sky', types: ['build'], keys: 'werkstatt workshop bau bauen bau-rechner zuschnitt zuschnittliste stückliste einkaufszettel holz möbel regal gehäuse 3d-druck cut list' },   // handwritten notes (0.21.0); they are notes, so projects show them too
   { id: 'workmode', icon: 'chalkboard', accent: 'violet', planned: true, types: ['card'] },
 ];
 export const READY = MODULES.filter((m) => !m.planned);
