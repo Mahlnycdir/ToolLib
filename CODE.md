@@ -318,3 +318,7 @@ ENTE (14:17): „Die extra Shortcuts an der Seite für die Snippets und Formeln 
 ## 0.39.2 Neue Version kommt wirklich an (01.12.)
 
 ENTE (14:33): „Beim Reload wurde die Version geupdated, sieht aber noch genauso aus (am Handy). Im neuen Fenster passt es.“ Ursache: sw.js füllte den Cache der neuen Version mit `cache.addAll(FILES)`, und der Browser lieferte dabei Dateien aus seinem eigenen HTTP-Cache (GitHub Pages erlaubt zehn Minuten). Die Versionsnummer kam aus dem neuen sw.js, die Dateien waren die alten. Jetzt holt die Installation jede Datei mit `cache: 'reload'` am HTTP-Cache vorbei. sw.js 0.39.2.
+
+## 0.39.3 Gleichungsnummer neben breiten Formeln (01.12.)
+
+ENTE (14:40, Bild vom Leser): „Die Nummer wird immer in die Gleichung geschrieben, wenn die Gleichung groß wird. Das Scrollen funktioniert.“ Ursache: KaTeX setzt `.katex-tag` absolut an den rechten Rand von `.katex-html`, und das ist so breit wie der Kasten, nicht wie die Formel. Jetzt (CSS „0.39.3“, nur wenn eine Nummer da ist): `.katex-html` ist eine Flex-Zeile, die Nummer steht in der Zeile mit `margin-left: auto` – rechts, solange Platz ist, sonst hinter der Formel und scrollt mit; die Formel bleibt mittig. Die Selektoren tragen ein `.katex` mehr, weil katex.min.css nach styles.css lädt und bei gleicher Spezifität gewinnen würde. Gilt überall, wo KaTeX Formeln mit Nummer setzt (Leser, Karten, Bücher). sw.js 0.39.3.

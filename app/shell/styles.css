@@ -4152,3 +4152,10 @@ a.ar-use-tool { color: var(--fg); }
 .net-view-add { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
 .net-view-add .icon svg { width: 14px; height: 14px; }
 .net-bar .net-views { flex: 1 1 100%; min-width: 0; padding: 2px 2px 0; }
+
+/* 0.39.3 Gleichungsnummer bei breiten Formeln: KaTeX setzt die Nummer absolut an den rechten Rand des Kastens.
+   Ist die Formel breiter als der Kasten, landet sie mitten in der Formel. Jetzt steht die Nummer in der Zeile:
+   rechts, solange Platz ist, sonst hinter der Formel (und wird mitgescrollt). */
+.katex-display .katex .katex-html:has(> .katex-tag) { display: flex; align-items: baseline; }
+.katex-display .katex .katex-html:has(> .katex-tag) > .katex-base:first-child { margin-left: auto; }
+.katex-display .katex .katex-html:has(> .katex-tag) > .katex-tag { position: relative; right: auto; flex: 0 0 auto; margin-left: auto; padding-left: 1em; }
