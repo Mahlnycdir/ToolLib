@@ -57,6 +57,8 @@ export function cleanQuery(q = {}) {
     rows: ROWS.includes(q.rows) ? q.rows : 'page',
     every: EVERY.includes(q.every) ? q.every : 'off',
     widget: q.widget === true,
+    // 0.37.5: what you hid (a page, or one hit of a page) stays away, also in later fetches
+    hidden: [...new Set((Array.isArray(q.hidden) ? q.hidden : []).map((k) => str(k, 700)).filter(Boolean))].slice(0, 300),
     result: cleanResult(q.result),
   };
 }
@@ -329,6 +331,7 @@ export async function runQuery(q0, { onProgress } = {}) {
       const key = url.replace(/#.*$/, '');
       if (seen.has(key)) continue;
       seen.add(key);
+      if (q.hidden.includes(url) || q.hidden.includes(key)) continue;   // hidden by you: not fetched again
       onProgress?.({ done: pages, total: running.total, url });
       if (!(await allowed(url, signal))) { errors.push({ url, code: 'robots' }); continue; }
       let page;
@@ -365,7 +368,8 @@ export async function runQuery(q0, { onProgress } = {}) {
   const before = new Map((q.result?.rows || []).filter((r) => r.ok).map((r) => [`${r.page}#${r.n}`, JSON.stringify(r.values)]));
   for (const r of rows) if (before.get(`${r.page}#${r.n}`) === JSON.stringify(r.values)) r.ok = true;
   // a history: the rows of earlier fetches stay as they were, the new ones come after them
-  const kept = q.rows === 'history' ? (q.result?.rows || []).filter((r) => r.at) : [];
+  // rows you hid stay in the result as they were (not fetched again), so "show" can bring them back
+  const kept = q.rows === 'history' ? (q.result?.rows || []).filter((r) => r.at) : (q.result?.rows || []).filter((r) => isHidden(q, r) && !rows.some((x) => rowKey(q, x) === rowKey(q, r)));
   const missing = {};
   const byPage = new Map();
   for (const r of rows) byPage.set(r.page, [...(byPage.get(r.page) || []), r]);
@@ -373,6 +377,41 @@ export async function runQuery(q0, { onProgress } = {}) {
   q = await saveQuery({ ...q, result: { fetched: now, rows: [...kept, ...rows].slice(-HISTORY_MAX), pages, missing, errors } });
   tell();
   return q;
+}
+
+// ------------------------------------------------------------------ hiding and deleting (0.37.5)
+// ENTE: "Bei den Cards hätte ich gerne die Möglichkeit, gewisse Produkte auszublenden oder zu löschen, zum Beispiel
+// wenn das gar nichts damit zu tun hatte." Hiding remembers the row's key in the query: a page (one row per page,
+// history) or a page and the hit's name (one row per hit); a hidden page is not fetched again. Deleting takes one
+// row out of the result now (a wrong measurement); the next fetch may bring the page back.
+export function rowKey(q, row) {
+  if (q.rows !== 'match') return row.page;
+  const label = q.vars.find((v) => v.kind === 'text')?.name;
+  const name = label && row.values?.[label];
+  return `${row.page}#${name ? String(name).trim().toLowerCase().slice(0, 120) : row.n}`;
+}
+export const isHidden = (q, row) => (q.hidden || []).includes(rowKey(q, row)) || (q.hidden || []).includes(row.page);
+export const visibleRows = (q) => (q.result?.rows || []).filter((r) => !isHidden(q, r));
+export async function hideRow(id, row, hide = true) {
+  const q = await loadQuery(id);
+  if (!q) return null;
+  const key = rowKey(q, row);
+  const hidden = hide ? [...new Set([...q.hidden, key])] : q.hidden.filter((k) => k !== key && k !== row.page);
+  return saveQuery({ ...q, hidden });
+}
+export async function deleteRow(id, index) {
+  const q = await loadQuery(id);
+  if (!q?.result?.rows[index]) return null;
+  const rows = q.result.rows.slice();
+  const [gone] = rows.splice(index, 1);
+  return { q: await saveQuery({ ...q, result: { ...q.result, rows } }), gone, index };
+}
+export async function restoreRow(id, index, row) {
+  const q = await loadQuery(id);
+  if (!q?.result) return null;
+  const rows = q.result.rows.slice();
+  rows.splice(Math.min(index, rows.length), 0, row);
+  return saveQuery({ ...q, result: { ...q.result, rows } });
 }
 
 // confirm one row (or all with index -1), or take one out
@@ -407,7 +446,7 @@ export function tableMarkdown(q) {
   const cols = [...q.vars.map((v) => v.name), ...q.fixed.map((f) => f.name)];
   const cell = (v) => (v == null ? '' : String(typeof v === 'number' ? String(v).replace('.', ',') : v).replace(/\|/g, '\\|'));
   const lines = [`| ${[...cols, 'Seite'].join(' | ')} |`, `| ${[...cols, ''].map(() => '---').join(' | ')} |`];
-  for (const r of q.result?.rows || []) lines.push(`| ${cols.map((c) => cell(r.values[c])).join(' | ')} | [${hostOf(r.page)}](${r.page}) |`);
+  for (const r of visibleRows(q)) lines.push(`| ${cols.map((c) => cell(r.values[c])).join(' | ')} | [${hostOf(r.page)}](${r.page}) |`);
   return lines.join('\n');
 }
 

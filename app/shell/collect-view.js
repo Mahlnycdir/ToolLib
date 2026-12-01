@@ -10,7 +10,7 @@ import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import {
   EVERY, KINDS, ROWS, cleanQuery, collectRunning, emptyQuery, exprOf, fixedFor, hostOf, listQueries, onQueries, recompute,
-  removeQuery, runQuery, saveQuery, stopQuery, tableMarkdown, confirmRows,
+  removeQuery, runQuery, saveQuery, stopQuery, tableMarkdown, confirmRows, isHidden, visibleRows, hideRow, deleteRow, restoreRow,
 } from '../services/collect.js';
 import { canWebSearch, hasFetcher } from '../services/research.js';
 import { capture } from '../services/notes.js';
@@ -21,7 +21,9 @@ import { cardDialog } from './card-dialog.js';
 import { createCard } from '../services/reader-cards.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
-const fmt = (v) => (v == null ? '–' : typeof v === 'number' ? v.toLocaleString(getLang() === 'de' ? 'de-DE' : 'en-GB', { maximumFractionDigits: 4 }) : String(v));
+const fmt = (v, kind = '') => (v == null ? '–' : typeof v === 'number' ? v.toLocaleString(getLang() === 'de' ? 'de-DE' : 'en-GB', kind === 'price' ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 4 }) : String(v));
+// 0.37.5: a price with its cents ("9,90", not "9,9")
+const kindOf = (q, name) => q.vars.find((v) => v.name === name)?.kind || '';
 export function ago(iso) {
   const ms = Date.now() - (Date.parse(iso || '') || 0);
   if (!iso || ms < 0) return '';
@@ -44,6 +46,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
   let view = 'table';
   let progress = null;
   let chartX = ''; let chartY = '';
+  let showHidden = false;   // 0.37.5: the hidden rows dimmed, to take one back
   // the working copy keeps rows you are still filling in; the file gets the clean query (and only once there is
   // something to keep: a page, a search or a named variable)
   const worth = () => q.where.pages.length || q.where.search.trim() || q.vars.some((v) => v.name.trim());
@@ -193,21 +196,49 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     keep.addEventListener('click', keepAsNote);
     const widget = h('button', { type: 'button', class: `btn small cl-widget${q.widget ? ' on' : ''}`, disabled: q.id ? null : true }, iconEl('blocks'), h('span', { text: q.widget ? t('collect.widget.on') : t('collect.widget') }));
     widget.addEventListener('click', toWidget);
-    const bar = h('div', { class: 'cl-bar' }, sw, h('span', { class: 'grow' }), keep, widget);
+    const nHidden = r ? r.rows.length - visibleRows(q).length : 0;
+    if (!nHidden) showHidden = false;   // nothing hidden any more: the next hiding hides again
+    const hiddenBtn = nHidden ? h('button', { type: 'button', class: `link-btn small cl-hidden-toggle${showHidden ? ' on' : ''}`, text: showHidden ? t('collect.hidden.hide') : t('collect.hidden.show', { n: nHidden }) }) : null;
+    hiddenBtn?.addEventListener('click', () => { showHidden = !showHidden; drawResult(); });
+    const bar = h('div', { class: 'cl-bar' }, sw, hiddenBtn, h('span', { class: 'grow' }), keep, widget);
     if (!r) { mid.replaceChildren(bar, h('div', { class: 'cl-empty' }, iconEl('vars', 'tile'), h('p', { text: t('collect.empty') }), h('p', { class: 'muted small', text: t('collect.example') }))); return; }
     if (!r.rows.length) { mid.replaceChildren(bar, h('div', { class: 'cl-empty' }, h('p', { text: t('collect.none', { pages: r.pages }) }), errorsLine(r))); return; }
+    if (!visibleRows(q).length && !showHidden) { mid.replaceChildren(bar, h('div', { class: 'cl-empty' }, h('p', { text: t('collect.hidden.all') }))); return; }
     const body = view === 'chart' ? chart() : view === 'cards' ? cards() : table();
     mid.replaceChildren(bar, body, errorsLine(r));
   }
   const errorsLine = (r) => (r.errors.length ? h('details', { class: 'cl-errors small' }, h('summary', { text: t('collect.errors', { n: r.errors.length }) }), h('ul', {}, ...r.errors.slice(0, 20).map((e) => h('li', { class: 'muted', text: `${hostOf(e.url)} · ${t(`collect.err.${e.code}`) === `collect.err.${e.code}` ? e.code : t(`collect.err.${e.code}`)}` })))) : h('span'));
 
+  // the rows to show with their index in the result (hidden ones only while you look at them)
+  const shown = () => q.result.rows.map((row, i) => [row, i]).filter(([row]) => showHidden || !isHidden(q, row));
+  // hide (stays away, also later) and delete (this row now, with Undo)
+  function rowActions(row, i) {
+    const hidden = isHidden(q, row);
+    const hide = h('button', { type: 'button', class: 'icon-btn small cl-hide', title: t(hidden ? 'collect.unhide' : 'collect.hide'), 'aria-label': t(hidden ? 'collect.unhide' : 'collect.hide'), html: icon(hidden ? 'undo' : 'eye-off') });
+    hide.addEventListener('click', async () => {
+      const next = await hideRow(q.id, row, !hidden);
+      if (!next) return;
+      q.hidden = next.hidden; drawResult(); drawLoom();
+      if (!hidden) toast(t('collect.hidden.done', { name: label(row) }), 'ok', 5000, { label: t('delete.undo'), run: async () => { const back = await hideRow(q.id, row, false); if (back) { q.hidden = back.hidden; drawResult(); drawLoom(); } } });
+    });
+    const del = h('button', { type: 'button', class: 'icon-btn small cl-del-row', title: t('collect.deleteRow'), 'aria-label': t('collect.deleteRow'), html: icon('trash') });
+    del.addEventListener('click', async () => {
+      const out = await deleteRow(q.id, i);
+      if (!out) return;
+      q.result = out.q.result; drawResult(); drawLoom();
+      toast(t('collect.deleted', { name: label(row) }), 'ok', 6000, { label: t('delete.undo'), run: async () => { const back = await restoreRow(q.id, out.index, out.gone); if (back) { q.result = back.result; drawResult(); drawLoom(); } } });
+    });
+    return h('span', { class: 'cl-row-acts' }, hide, del);
+  }
+  const label = (row) => { const l = q.vars.find((v) => v.kind === 'text')?.name; return String((l && row.values[l]) || row.title || hostOf(row.page)).slice(0, 60); };
+
   function table() {
     const c = cols(q);
     const hist = q.rows === 'history';
     // a history: the newest first, with its time
-    const order = q.result.rows.map((row, i) => [row, i]);
+    const order = shown();
     if (hist) order.reverse();
-    const allOk = q.result.rows.every((r) => r.ok);
+    const allOk = visibleRows(q).every((r) => r.ok);
     const all = h('button', { type: 'button', class: 'link-btn small cl-ok-all', text: allOk ? t('collect.ok.allDone') : t('collect.ok.all'), disabled: allOk ? true : null });
     all.addEventListener('click', async () => { const next = await confirmRows(q.id, -1, true); if (next) { q.result = next.result; drawResult(); drawLoom(); } });
     const tbl = h('table', { class: 'cl-table' },
@@ -215,8 +246,8 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
       h('tbody', {}, ...order.map(([row, i]) => {
         const ok = h('button', { type: 'button', class: `icon-btn small cl-ok${row.ok ? ' on' : ''}`, 'aria-pressed': String(row.ok), title: t(row.ok ? 'collect.ok.done' : 'collect.ok.one'), 'aria-label': t(row.ok ? 'collect.ok.done' : 'collect.ok.one'), html: icon('check') });
         ok.addEventListener('click', async () => { const next = await confirmRows(q.id, i, !row.ok); if (next) { q.result = next.result; drawResult(); drawLoom(); } });
-        return h('tr', { class: row.ok ? 'ok' : 'unchecked' }, hist ? h('td', { class: 'cl-when', text: when(row.at) }) : null, ...c.map((x) => h('td', { class: `${x.fixed ? 'fx' : ''}${row.values[x.name] == null ? ' none' : ''}`, text: fmt(row.values[x.name]) })),
-          h('td', { class: 'cl-page' }, h('a', { href: row.page, target: '_blank', rel: 'noopener noreferrer', text: hostOf(row.page), title: row.title })), h('td', {}, ok));
+        return h('tr', { class: `${row.ok ? 'ok' : 'unchecked'}${isHidden(q, row) ? ' is-hidden' : ''}` }, hist ? h('td', { class: 'cl-when', text: when(row.at) }) : null, ...c.map((x) => h('td', { class: `${x.fixed ? 'fx' : ''}${row.values[x.name] == null ? ' none' : ''}`, text: fmt(row.values[x.name], x.kind) })),
+          h('td', { class: 'cl-page' }, h('a', { href: row.page, target: '_blank', rel: 'noopener noreferrer', text: hostOf(row.page), title: row.title })), h('td', { class: 'cl-acts' }, ok, rowActions(row, i)));
       })));
     return h('div', { class: 'cl-table-wrap' }, tbl, h('p', { class: 'muted small cl-unchecked', text: t('collect.unchecked') }));
   }
@@ -230,7 +261,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     if (!nc.some((c) => c.name === chartY)) chartY = (nc[1] || nc[0]).name;
     const pick = (val, set) => { const s = h('select', { class: 'field small' }, ...nc.map((c) => h('option', { value: c.name, selected: c.name === val ? true : null, text: c.name }))); s.addEventListener('change', () => { set(s.value); drawResult(); }); return s; };
     const label = q.vars.find((v) => v.kind === 'text')?.name;
-    const pts = q.result.rows.map((r) => ({ x: r.values[chartX], y: r.values[chartY], name: label ? r.values[label] : hostOf(r.page), ok: r.ok })).filter((p) => typeof p.x === 'number' && typeof p.y === 'number');
+    const pts = visibleRows(q).map((r) => ({ x: r.values[chartX], y: r.values[chartY], name: label ? r.values[label] : hostOf(r.page), ok: r.ok })).filter((p) => typeof p.x === 'number' && typeof p.y === 'number');
     const W = 560; const H = 300; const P = 44;
     const ns = 'http://www.w3.org/2000/svg';
     const el = (n, a = {}, text = '') => { const e = document.createElementNS(ns, n); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (text) e.textContent = text; return e; };
@@ -257,7 +288,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     if (!nc.some((c) => c.name === chartY)) chartY = nc[0].name;
     const s = h('select', { class: 'field small' }, ...nc.map((c) => h('option', { value: c.name, selected: c.name === chartY ? true : null, text: c.name })));
     s.addEventListener('change', () => { chartY = s.value; drawResult(); });
-    const pts = q.result.rows.map((r) => ({ x: Date.parse(r.at || ''), y: r.values[chartY], page: r.page })).filter((p) => Number.isFinite(p.x) && typeof p.y === 'number');
+    const pts = visibleRows(q).map((r) => ({ x: Date.parse(r.at || ''), y: r.values[chartY], page: r.page })).filter((p) => Number.isFinite(p.x) && typeof p.y === 'number');
     const W = 560; const H = 300; const P = 48;
     const ns = 'http://www.w3.org/2000/svg';
     const el = (n, a = {}, text = '') => { const e = document.createElementNS(ns, n); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (text) e.textContent = text; return e; };
@@ -284,7 +315,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
         let ly = sy(last.y) - 8;
         while (used.some((u) => Math.abs(u - ly) < 13)) ly -= 14;
         used.push(ly);
-        g.append(el('text', { x: Math.max(P + 60, Math.min(W - 4, sx(last.x))).toFixed(1), y: ly.toFixed(1), class: 'name' }, `${hostOf(page)} ${fmt(last.y)}`));
+        g.append(el('text', { x: Math.max(P + 60, Math.min(W - 4, sx(last.x))).toFixed(1), y: ly.toFixed(1), class: 'name' }, `${hostOf(page)} ${fmt(last.y, kindOf(q, chartY))}`));
         svg.append(g);
         k++;
       }
@@ -297,18 +328,18 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
   function cards() {
     const c = cols(q);
     const label = q.vars.find((v) => v.kind === 'text')?.name;
-    return h('div', { class: 'cl-cards' }, ...q.result.rows.map((row) => {
+    return h('div', { class: 'cl-cards' }, ...shown().map(([row, i]) => {
       const make = h('button', { type: 'button', class: 'btn small cl-card-make' }, iconEl('vars'), h('span', { text: t('research.cardFrom') }));
       make.addEventListener('click', () => cardFromRow(row));
-      return h('article', { class: `cl-rowcard${row.ok ? ' ok' : ''}` },
+      return h('article', { class: `cl-rowcard${row.ok ? ' ok' : ''}${isHidden(q, row) ? ' is-hidden' : ''}` },
         h('h4', { text: String((label && row.values[label]) || row.title || hostOf(row.page)) }),
-        h('dl', {}, ...c.filter((x) => x.name !== label).flatMap((x) => [h('dt', { class: 'muted small', text: x.name }), h('dd', { text: fmt(row.values[x.name]) })])),
-        h('div', { class: 'cl-row' }, h('a', { class: 'small muted', href: row.page, target: '_blank', rel: 'noopener noreferrer', text: hostOf(row.page) }), h('span', { class: 'grow' }), make));
+        h('dl', {}, ...c.filter((x) => x.name !== label).flatMap((x) => [h('dt', { class: 'muted small', text: x.name }), h('dd', { text: fmt(row.values[x.name], x.kind) })])),
+        h('div', { class: 'cl-row' }, h('a', { class: 'small muted', href: row.page, target: '_blank', rel: 'noopener noreferrer', text: hostOf(row.page) }), h('span', { class: 'grow' }), rowActions(row, i), make));
     }));
   }
   async function cardFromRow(row) {
     const label = q.vars.find((v) => v.kind === 'text')?.name;
-    const lines = cols(q).map((x) => `- **${x.name}:** ${fmt(row.values[x.name])}`).join('\n');
+    const lines = cols(q).map((x) => `- **${x.name}:** ${fmt(row.values[x.name], x.kind)}`).join('\n');
     const name = String((label && row.values[label]) || row.title || hostOf(row.page));
     const values = await cardDialog({ kind: 'term', title: name, text: `${name}\n\n${lines}`, workTitle: q.title });
     if (!values) return;
@@ -340,7 +371,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
   const noteBox = h('section', { class: 'cl-card cl-note small', text: t('collect.note') });
   right.append(loomBox, listBox, noteBox);
   function drawLoom() {
-    const r = q.result;
+    const r = q.result ? { ...q.result, rows: visibleRows(q) } : null;
     const says = [];
     const chips = [];
     if (r?.rows.length) {
@@ -358,16 +389,16 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
           const now = latest.reduce((a, b) => (b.values[col] < a.values[col] ? b : a));
           const first = pts.filter((x) => x.at === pts[0].at).reduce((a, b) => (b.values[col] < a.values[col] ? b : a));
           const low = pts.reduce((a, b) => (b.values[col] < a.values[col] ? b : a));
-          says.push(t('collect.loom.now', { col, value: fmt(now.values[col]), name: name(now) }));
+          says.push(t('collect.loom.now', { col, value: fmt(now.values[col], kindOf(q, col)), name: name(now) }));
           if (pts[0].at !== lastAt) {
             const d = now.values[col] - first.values[col];
-            says.push(d === 0 ? t('collect.loom.same', { date: when(first.at) }) : t(d < 0 ? 'collect.loom.down' : 'collect.loom.up', { diff: fmt(Math.abs(Math.round(d * 100) / 100)), date: when(first.at) }));
-            says.push(t('collect.loom.lowest', { value: fmt(low.values[col]), date: when(low.at), name: name(low) }));
+            says.push(d === 0 ? t('collect.loom.same', { date: when(first.at) }) : t(d < 0 ? 'collect.loom.down' : 'collect.loom.up', { diff: fmt(Math.abs(Math.round(d * 100) / 100), kindOf(q, col)), date: when(first.at) }));
+            says.push(t('collect.loom.lowest', { value: fmt(low.values[col], kindOf(q, col)), date: when(low.at), name: name(low) }));
           } else says.push(t('collect.loom.grows'));
         }
       } else if (price) {
         const withP = r.rows.filter((x) => typeof x.values[price.name] === 'number');
-        if (withP.length > 1) { const best = withP.reduce((a, b) => (b.values[price.name] < a.values[price.name] ? b : a)); says.push(t('collect.loom.low', { name: name(best), col: price.name, value: fmt(best.values[price.name]) })); }
+        if (withP.length > 1) { const best = withP.reduce((a, b) => (b.values[price.name] < a.values[price.name] ? b : a)); says.push(t('collect.loom.low', { name: name(best), col: price.name, value: fmt(best.values[price.name], price.kind) })); }
       }
       const miss = Object.entries(r.missing || {}).filter(([, n]) => n > 0);
       if (miss.length) {
@@ -430,12 +461,13 @@ export function dataBlockBody(cfg, api = {}) {
     const q = (await listQueries()).find((x) => x.id === cfg.query);
     if (!q) { box.replaceChildren(h('p', { class: 'muted small', text: t('collect.block.gone') })); return; }
     const c = cols(q).slice(0, 3);
-    const rows = q.rows === 'history' ? (q.result?.rows || []).slice(-5).reverse() : (q.result?.rows || []).slice(0, 5);
+    const vis = visibleRows(q);
+    const rows = q.rows === 'history' ? vis.slice(-5).reverse() : vis.slice(0, 5);
     const openIt = () => { try { localStorage.setItem('toollib.research.task', JSON.stringify('collect')); localStorage.setItem('toollib.collect.open', JSON.stringify(q.id)); } catch { /* the window opens empty */ } (api.go || ((x) => { location.hash = x; }))('#/m/scraper'); };
     const again = h('button', { type: 'button', class: 'icon-btn small cl-block-again', title: t('collect.go'), 'aria-label': t('collect.go'), html: icon('refresh') });
     again.addEventListener('click', async () => { again.disabled = true; again.classList.add('spin'); try { await runQuery(q); } catch { toast(t('collect.failed'), 'error'); } draw(); });
     box.replaceChildren(
-      rows.length ? h('table', { class: 'cl-block-table small' }, h('tr', {}, q.rows === 'history' ? h('th', { text: t('collect.when') }) : null, ...c.map((x) => h('th', { text: x.name }))), ...rows.map((r) => h('tr', { class: r.ok ? '' : 'unchecked' }, q.rows === 'history' ? h('td', { text: when(r.at) }) : null, ...c.map((x) => h('td', { text: fmt(r.values[x.name]) })))))
+      rows.length ? h('table', { class: 'cl-block-table small' }, h('tr', {}, q.rows === 'history' ? h('th', { text: t('collect.when') }) : null, ...c.map((x) => h('th', { text: x.name }))), ...rows.map((r) => h('tr', { class: r.ok ? '' : 'unchecked' }, q.rows === 'history' ? h('td', { text: when(r.at) }) : null, ...c.map((x) => h('td', { text: fmt(r.values[x.name], x.kind) })))))
         : h('p', { class: 'muted small', text: t('collect.block.empty') }),
       h('div', { class: 'cl-block-foot small' }, h('button', { type: 'button', class: 'link-btn', text: t('collect.block.open'), onclick: openIt }), h('span', { class: 'muted', text: q.result ? ago(q.result.fetched) : '' }), again));
   };

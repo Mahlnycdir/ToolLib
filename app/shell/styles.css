@@ -3976,3 +3976,10 @@ select.field, .modal select, .modal input, .modal textarea { max-width: 100%; mi
 .cl-time circle { fill: var(--c); }
 .cl-time .name { fill: var(--c); font-size: 11px; text-anchor: end; }
 .cl-when { white-space: nowrap; color: var(--muted); }
+/* 0.37.5 hide or delete a row (table and cards) */
+.cl-acts { display: flex; align-items: center; gap: 2px; }
+.cl-row-acts { display: inline-flex; gap: 2px; }
+.cl-row-acts .icon-btn { color: var(--muted); }
+.cl-row-acts .icon-btn:hover { color: var(--fg); }
+.cl-table tr.is-hidden td, .cl-rowcard.is-hidden { opacity: 0.45; }
+.cl-hidden-toggle { margin-left: 10px; }

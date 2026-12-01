@@ -268,3 +268,12 @@ ENTE: „In Research in collect data die Examples sind nicht ausgefüllt!!!! Wol
 - JSON und Text (Schnittstellen) werden gelesen, wie sie sind.
 - Suche: Treffer ohne Host fallen weg (research.js `webSearch`, helper.py 0.37.4); bei einer Preis-Variable fragt die Suche nach „… Preis“. Eine Ebene tiefer gehen keine Seiten wie Datenschutz, Impressum, AGB, Login, Warenkorb, Kontakt mit (`NOT_DATA`).
 - CSS (styles.css „0.37.4“).
+
+## 0.37.5 Daten sammeln: ausblenden und löschen (01.12.)
+
+ENTE: „Bei den Cards hätte ich gerne die Möglichkeit, gewisse Produkte auszublenden oder zu löschen, zum Beispiel wenn das gar nichts damit zu tun hatte.“
+
+- An jeder Karte und jeder Tabellenzeile: **Ausblenden** (durchgestrichenes Auge) und **Löschen** (Papierkorb), beide mit Rückgängig.
+- Ausblenden (collect.js `hideRow`, `rowKey`, `isHidden`, `visibleRows`; Feld `hidden` in data/<id>.json): bleibt weg, auch beim nächsten Holen; eine ausgeblendete Seite wird gar nicht mehr geholt, ihre alte Zeile bleibt im Ergebnis (nur unsichtbar). Schlüssel: die Seite (je Seite eine, Verlauf) oder Seite und Name des Treffers (je Treffer eine). Tabelle, Karten, Diagramm, Loom, Widget, „Als Sammlung“ lassen Ausgeblendetes weg. „n ausgeblendet · zeigen“ in der Leiste zeigt sie gedimmt mit „Wieder einblenden“.
+- Löschen (`deleteRow`, `restoreRow`): nur diese Zeile jetzt (z. B. eine falsche Messung im Verlauf); beim nächsten Holen kann die Seite wiederkommen.
+- Preise mit Cent („9,90“). Neues Symbol `eye-off` (icons.js).
