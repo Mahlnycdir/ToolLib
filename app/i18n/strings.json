@@ -3588,5 +3588,12 @@
   "ws.block.gone": { "en": "The build is no longer there.", "de": "Den Bau gibt es nicht mehr." },
   "ws.block.loading": { "en": "Working it out …", "de": "Wird gerechnet …" },
   "ws.block.allBought": { "en": "Everything bought.", "de": "Alles gekauft." },
-  "ws.block.more": { "en": "and {n} more", "de": "und {n} weitere" }
+  "ws.block.more": { "en": "and {n} more", "de": "und {n} weitere" },
+  "ws.matAdded": { "en": "Material “{name}” added as {form}; put in its stock size and price.", "de": "Material „{name}“ als {form} angelegt; trag Lagermaß und Preis ein." },
+  "ws.col.need": { "en": "Needed", "de": "Bedarf" },
+  "ws.need.none": { "en": "not used", "de": "nicht benutzt" },
+  "ws.need.pieces": { "en": "{n} pcs", "de": "{n} Stk" },
+  "ws.need.sheet": { "en": "{n} boards", "de": "{n} Platten" },
+  "ws.need.bar": { "en": "{n} battens", "de": "{n} Latten" },
+  "ws.matRenamed": { "en": "{n} parts are made of “{name}” now.", "de": "{n} Teile sind jetzt aus „{name}“." }
 }

@@ -201,29 +201,38 @@ export async function renderBuild(main, path, ctx) {
   const node = await getNode(path);
   if (!ctx.isCurrent() || !node || node.error) return;
   let b = readBuild(node);
-  let text = await readNodeText(path);
   const lang = getLang();
   const proj = projectOf(b);
   const tpl = templateById(b.template);
 
-  // ---- saving: the text changes part by part; the page keeps what you type
-  let pending = null;
+  // ---- saving (0.40.1): the page keeps the build itself (b) and writes only the parts that changed, read fresh
+  // from the file each time. Before, the page read its state back from the text after every save; typing while a
+  // save was under way then went on from the old state and wrote it back, so earlier entries were lost.
+  const dirty = new Set();
+  const META = { kerf: (v) => String(v ?? 0), rotate: (v) => (v ? 'true' : 'false'), tools: (v) => yamlValue(v), bought: (v) => yamlValue(v), params: (v) => JSON.stringify(v || {}), project: (v) => JSON.stringify(v || '') };
+  const SECTION = { parts: withParts, materials: withMaterials, shopping: withShopping, links: withLinks };
   const flush = debounce(async () => {
-    const fn = pending; pending = null;
-    if (!fn) return;
-    try { text = fn(await readNodeText(path)); await writeNode(path, text); await saved(path); } catch (e) { toast(String(e.message || e), 'error', 5000); }
+    if (!dirty.size) return;
+    const keys = [...dirty];
+    dirty.clear();
+    try {
+      let x = await readNodeText(path);
+      for (const k of keys) x = SECTION[k] ? SECTION[k](x, b[k]) : setField(x, k, META[k](b[k]));
+      await writeNode(path, x);
+      await saved(path);
+    } catch (e) { for (const k of keys) dirty.add(k); toast(String(e.message || e), 'error', 5000); }
   }, 700);
-  const change = (fn, now = false) => {
-    const prev = pending;
-    pending = prev ? (x) => fn(prev(x)) : fn;
-    b = readBuild({ ...node, meta: { ...node.meta, ...metaPatch }, body: fn(prev ? prev(text) : text).split(/^---$/m).slice(2).join('---') || '' });
+  const change = (patch, now = false) => {
+    b = { ...b, ...patch };
+    for (const k of Object.keys(patch)) if (SECTION[k] || META[k]) dirty.add(k);
     redrawResults();
     flush();
-    if (now) flush.flush?.();
+    if (now) flush.flush();
   };
-  // fields of the head kept in memory too (bought, tools, kerf, rotate, params) so reading the body again keeps them
-  const metaPatch = {};
-  const setMeta = (key, value, yaml) => { metaPatch[key] = value; change((x) => setField(x, key, yaml)); };
+  // leaving the page saves what is still waiting
+  const leave = () => flush.flush();
+  window.addEventListener('pagehide', leave);
+  window.addEventListener('hashchange', leave, { once: true });
 
   // ---- head
   const copyBtn = h('button', { type: 'button', class: 'btn' }, iconEl('copy'), h('span', { text: t('ws.copyList') }));
@@ -245,8 +254,7 @@ export async function renderBuild(main, path, ctx) {
     const p = await pickProject(t('ws.attach'));
     if (!p) return;
     await addToProject(p.path, [b.slug]);
-    metaPatch.project = p.path;
-    change((x) => setField(x, 'project', JSON.stringify(p.path)), true);
+    change({ project: p.path }, true);
     toast(t('ws.attached', { project: p.title }), 'ok');
     setTimeout(() => window.dispatchEvent(new HashChangeEvent('hashchange')), 900);
   });
@@ -272,8 +280,7 @@ export async function renderBuild(main, path, ctx) {
       const r = fromTemplate(tpl, vals, lang);
       // prices and sources you set stay with materials of the same name
       const mats = r.materials.map((m) => { const old = b.materials.find((x) => x.material.toLowerCase() === m.material.toLowerCase()); return old ? { ...m, price: old.price, source: old.source, stock: old.stock || m.stock } : m; });
-      metaPatch.params = r.params;
-      change((x) => withMaterials(withParts(setField(x, 'params', JSON.stringify(r.params)), r.parts), mats), true);
+      change({ params: r.params, parts: r.parts, materials: mats }, true);
       drawParts(); drawMats();
     });
     main.append(h('section', { class: 'card ws-tplbox' }, h('h2', { class: 'ws-h', text: t('ws.values', { name: nameOf(tpl) }) }), grid, h('div', { class: 'btn-row' }, again)));
@@ -289,24 +296,37 @@ export async function renderBuild(main, path, ctx) {
     const add = h('button', { type: 'button', class: 'btn small', id: 'ws-add-part' }, iconEl('plus'), h('span', { text: t('ws.addPart') }));
     add.addEventListener('click', () => {
       const parts = [...b.parts, { part: '', qty: 1, length: null, width: null, thickness: null, material: b.materials[0]?.material || '', note: '' }];
-      change((x) => withParts(x, parts));
+      change({ parts });
       drawParts();
       partsBox.querySelector('tbody tr:last-child input')?.focus();
     });
     partsBox.replaceChildren(h('h2', { class: 'ws-h', text: t('ws.parts') }), h('p', { class: 'muted small', text: t('ws.parts.hint') }),
       h('div', { class: 'ws-table-wrap' }, h('table', { class: 'ws-table' }, h('thead', {}, head), h('tbody', {}, ...rows))), matList, h('div', { class: 'btn-row' }, add));
   };
+  const ensureMaterial = (i) => {
+    const p = b.parts[i];
+    const name = String(p?.material || '').trim();
+    if (!name || b.materials.some((m) => m.material.trim().toLowerCase() === name.toLowerCase())) return;
+    const form = p.length > 0 && p.width > 0 && p.thickness > 0 && b.kind === 'print' ? 'print' : p.length > 0 && p.width > 0 ? 'sheet' : p.length > 0 ? 'bar' : 'piece';
+    const stock = { sheet: '2500x1250', bar: '2400', print: '1000', piece: '' }[form];
+    change({ materials: [...b.materials, { material: name, form, stock, price: null, source: '' }] });
+    drawMats();
+    toast(t('ws.matAdded', { name, form: t(`ws.form.${form}`) }), 'ok', 4000);
+  };
   const partRow = (p, i) => {
     const cellIn = (key, type = 'text') => {
       const inp = h('input', { class: 'ws-cell', type, step: type === 'number' ? 'any' : null, inputmode: type === 'number' ? 'decimal' : null, value: p[key] == null ? '' : String(p[key]), 'aria-label': t(`ws.col.${key}`), list: key === 'material' ? 'ws-mats' : null });
       inp.addEventListener('input', () => {
         const parts = b.parts.map((x, j) => (j === i ? { ...x, [key]: type === 'number' ? num(inp.value) : inp.value } : x));
-        change((x) => withParts(x, parts));
+        change({ parts });
       });
+      // 0.40.1: a material named here that the table does not know yet gets its row by itself, its form guessed from
+      // the measures (length and width: board; only length: batten; neither: piece)
+      if (key === 'material') inp.addEventListener('change', () => ensureMaterial(i));
       return h('td', { class: `ws-c-${key}` }, inp);
     };
     const rm = h('button', { type: 'button', class: 'icon-btn small', title: t('action.remove'), 'aria-label': t('action.remove'), html: icon('close') });
-    rm.addEventListener('click', () => { const parts = b.parts.filter((_, j) => j !== i); change((x) => withParts(x, parts)); drawParts(); });
+    rm.addEventListener('click', () => { const parts = b.parts.filter((_, j) => j !== i); change({ parts }); drawParts(); });
     return h('tr', {}, cellIn('part'), cellIn('qty', 'number'), cellIn('length', 'number'), cellIn('width', 'number'), cellIn('thickness', 'number'), cellIn('material'), cellIn('note'), h('td', {}, rm));
   };
   main.append(partsBox);
@@ -314,11 +334,24 @@ export async function renderBuild(main, path, ctx) {
   // ---- materials
   const matsBox = h('section', { class: 'card ws-mats' });
   const drawMats = () => {
-    const head = h('tr', {}, ...['material', 'form', 'stock', 'price', 'source'].map((c) => h('th', { scope: 'col', text: t(`ws.col.${c}`) })), h('th', { 'aria-label': t('action.remove') }));
+    const head = h('tr', {}, ...['material', 'form', 'stock', 'price', 'source', 'need'].map((c) => h('th', { scope: 'col', text: t(`ws.col.${c}`) })), h('th', { 'aria-label': t('action.remove') }));
     const rows = b.materials.map((m, i) => {
-      const upd = (key, v) => { const mats = b.materials.map((x, j) => (j === i ? { ...x, [key]: v } : x)); change((x) => withMaterials(x, mats)); };
+      const upd = (key, v) => { const mats = b.materials.map((x, j) => (j === i ? { ...x, [key]: v } : x)); change({ materials: mats }); };
       const name = h('input', { class: 'ws-cell', value: m.material, 'aria-label': t('ws.col.material') });
       name.addEventListener('input', () => upd('material', name.value));
+      // renamed: the parts made of it go along
+      let was = m.material;
+      name.addEventListener('focus', () => { was = b.materials[i]?.material || ''; });
+      name.addEventListener('change', () => {
+        const now = name.value.trim();
+        if (!was || !now || was === now) return;
+        const hit = b.parts.filter((p) => p.material.trim().toLowerCase() === was.trim().toLowerCase()).length;
+        if (!hit) return;
+        change({ parts: b.parts.map((p) => (p.material.trim().toLowerCase() === was.trim().toLowerCase() ? { ...p, material: now } : p)) });
+        drawParts();
+        toast(t('ws.matRenamed', { n: hit, name: now }), 'ok', 3000);
+        was = now;
+      });
       const form = h('select', { class: 'ws-cell', 'aria-label': t('ws.col.form') }, ...FORMS.map((f) => h('option', { value: f, selected: f === m.form ? true : null, text: t(`ws.form.${f}`) })));
       form.addEventListener('change', () => upd('form', form.value));
       const stock = h('input', { class: 'ws-cell', value: m.stock, placeholder: t(`ws.stock.${m.form}`), 'aria-label': t('ws.col.stock') });
@@ -340,15 +373,15 @@ export async function renderBuild(main, path, ctx) {
         get.disabled = false;
       });
       const rm = h('button', { type: 'button', class: 'icon-btn small', title: t('action.remove'), 'aria-label': t('action.remove'), html: icon('close') });
-      rm.addEventListener('click', () => { const mats = b.materials.filter((_, j) => j !== i); change((x) => withMaterials(x, mats)); drawMats(); drawParts(); });
-      return h('tr', {}, h('td', {}, name), h('td', {}, form), h('td', {}, stock), h('td', {}, price), h('td', { class: 'ws-c-source' }, src, get), h('td', {}, rm));
+      rm.addEventListener('click', () => { const mats = b.materials.filter((_, j) => j !== i); change({ materials: mats }); drawMats(); drawParts(); });
+      return h('tr', {}, h('td', {}, name), h('td', {}, form), h('td', {}, stock), h('td', {}, price), h('td', { class: 'ws-c-source' }, src, get), h('td', { class: 'ws-need small', 'data-i': String(i) }), h('td', {}, rm));
     });
     const add = h('button', { type: 'button', class: 'btn small', id: 'ws-add-mat' }, iconEl('plus'), h('span', { text: t('ws.addMat') }));
-    add.addEventListener('click', () => { const mats = [...b.materials, { material: t('ws.newMat'), form: 'sheet', stock: '2500x1250', price: null, source: '' }]; change((x) => withMaterials(x, mats)); drawMats(); drawParts(); });
+    add.addEventListener('click', () => { const mats = [...b.materials, { material: t('ws.newMat'), form: 'sheet', stock: '2500x1250', price: null, source: '' }]; change({ materials: mats }); drawMats(); drawParts(); });
     const kerf = h('input', { class: 'field ws-small', id: 'ws-kerf', type: 'number', step: '0.5', min: '0', value: String(b.kerf) });
-    kerf.addEventListener('input', () => setMeta('kerf', num(kerf.value) ?? 0, String(num(kerf.value) ?? 0)));
+    kerf.addEventListener('input', () => change({ kerf: num(kerf.value) ?? 0 }));
     const rot = h('input', { type: 'checkbox', id: 'ws-rotate', checked: b.rotate ? true : null });
-    rot.addEventListener('change', () => setMeta('rotate', rot.checked, rot.checked ? 'true' : 'false'));
+    rot.addEventListener('change', () => change({ rotate: rot.checked }));
     matsBox.replaceChildren(h('h2', { class: 'ws-h', text: t('ws.materials') }), h('p', { class: 'muted small', text: t('ws.materials.hint') }),
       h('div', { class: 'ws-table-wrap' }, h('table', { class: 'ws-table' }, h('thead', {}, head), h('tbody', {}, ...rows))),
       h('div', { class: 'ws-opts' }, h('label', { class: 'ws-opt', for: 'ws-kerf' }, h('span', { text: t('ws.kerf') }), kerf), h('label', { class: 'set-check ws-opt', for: 'ws-rotate' }, rot, h('span', { text: t('ws.rotate') }))),
@@ -363,7 +396,7 @@ export async function renderBuild(main, path, ctx) {
     const offer = WORKSHOP_TOOLS.filter((x) => !b.tools.includes(x.id)).sort((x, y) => Number(y.kinds.includes(b.kind)) - Number(x.kinds.includes(b.kind)));
     const sel = h('select', { class: 'field', id: 'ws-add-tool', 'aria-label': t('ws.addTool') }, h('option', { value: '', text: t('ws.addTool') }),
       ...offer.map((x) => h('option', { value: x.id, text: `${x.name} – ${toolWhat(x)}` })));
-    sel.addEventListener('change', () => { if (!sel.value) return; const list = [...b.tools, sel.value]; setMeta('tools', list, yamlValue(list)); drawTools(); });
+    sel.addEventListener('change', () => { if (!sel.value) return; const list = [...b.tools, sel.value]; change({ tools: list }); drawTools(); });
     const linkTitle = h('input', { class: 'field', id: 'ws-link-title', placeholder: t('ws.link.title') });
     const linkUrl = h('input', { class: 'field', id: 'ws-link-url', type: 'url', placeholder: 'https://…' });
     const addLinkBtn = h('button', { type: 'button', class: 'btn small' }, iconEl('plus'), h('span', { text: t('ws.link.add') }));
@@ -371,14 +404,14 @@ export async function renderBuild(main, path, ctx) {
       const url = linkUrl.value.trim();
       if (!/^https:\/\/[^\s]+$/.test(url)) { toast(t('ws.httpsOnly'), 'error'); return; }
       const links = [...b.links, { title: linkTitle.value.trim() || url.replace(/^https:\/\/(www\.)?/, '').split('/')[0], url }];
-      change((x) => withLinks(x, links), true); drawTools();
+      change({ links }, true); drawTools();
     });
     toolBox.replaceChildren(...[h('h2', { class: 'ws-h', text: t('ws.tools.here') }), h('p', { class: 'muted small', text: t('ws.tools.login') }),
-      h('div', { class: 'ws-tools' }, ...mine.map((x) => toolCard(x, { onRemove: () => { const list = b.tools.filter((id) => id !== x.id); setMeta('tools', list, yamlValue(list)); drawTools(); } }))),
+      h('div', { class: 'ws-tools' }, ...mine.map((x) => toolCard(x, { onRemove: () => { const list = b.tools.filter((id) => id !== x.id); change({ tools: list }); drawTools(); } }))),
       sel,
       b.links.length ? h('ul', { class: 'ws-links' }, ...b.links.map((l, i) => {
         const rm = h('button', { type: 'button', class: 'icon-btn small', title: t('action.remove'), 'aria-label': t('action.remove'), html: icon('close') });
-        rm.addEventListener('click', () => { const links = b.links.filter((_, j) => j !== i); change((x) => withLinks(x, links), true); drawTools(); });
+        rm.addEventListener('click', () => { const links = b.links.filter((_, j) => j !== i); change({ links }, true); drawTools(); });
         return h('li', {}, extLink(l.url, [iconEl('external'), h('span', { text: l.title })]), rm);
       })) : null,
       h('div', { class: 'ws-linkadd' }, linkTitle, linkUrl, addLinkBtn)].filter(Boolean));
@@ -389,6 +422,13 @@ export async function renderBuild(main, path, ctx) {
   function redrawResults() {
     const plan = planBuild(b);
     drawSummary(plan); drawCut(plan); drawDrawing(plan); drawShop(plan);
+    // what each material is needed for, in its row
+    matsBox.querySelectorAll('.ws-need').forEach((td) => {
+      const m = b.materials[Number(td.dataset.i)];
+      const g = m && plan.groups.find((x) => x.material === m.material);
+      td.textContent = !g ? t('ws.need.none') : g.form === 'print' ? `${g.grams} g` : g.form === 'piece' ? t('ws.need.pieces', { n: g.buy }) : t(`ws.need.${g.form}`, { n: g.buy || 0 });
+      td.classList.toggle('muted', !g);
+    });
   }
   function drawSummary(plan) {
     const problems = plan.groups.flatMap((g) => g.problems.map((p) => t(`ws.problem.${p.code}`, { material: g.material, parts: (p.parts || []).join(', ') })));
@@ -440,15 +480,15 @@ export async function renderBuild(main, path, ctx) {
       box.addEventListener('change', () => {
         if (x.extra != null) {
           const items = b.shopping.map((y, j) => (j === x.extra ? { ...y, done: box.checked } : y));
-          change((t0) => withShopping(t0, items));
+          change({ shopping: items });
         } else {
           const set = new Set(b.bought);
           if (box.checked) set.add(x.key); else set.delete(x.key);
-          setMeta('bought', [...set], yamlValue([...set]));
+          change({ bought: [...set] });
         }
       });
       const rm = x.extra != null ? h('button', { type: 'button', class: 'icon-btn small', title: t('action.remove'), 'aria-label': t('action.remove'), html: icon('close') }) : null;
-      rm?.addEventListener('click', () => { const items = b.shopping.filter((_, j) => j !== x.extra); change((t0) => withShopping(t0, items), true); });
+      rm?.addEventListener('click', () => { const items = b.shopping.filter((_, j) => j !== x.extra); change({ shopping: items }, true); });
       return h('li', { class: x.done ? 'done' : '' }, h('label', { class: 'set-check', for: `ws-buy-${i}` }, box,
         h('span', { class: 'ws-shop-text' }, h('b', { text: `${qtyText(x)} ${x.text}` }), x.stock && x.form !== 'piece' ? h('span', { class: 'muted small', text: ` ${x.stock}` }) : null)),
         h('span', { class: 'ws-shop-cost', text: money(x.cost) }), x.url ? extLink(x.url, [iconEl('external')], 'icon-btn small') : null, rm);
@@ -460,7 +500,7 @@ export async function renderBuild(main, path, ctx) {
     add.addEventListener('click', () => {
       if (!what.value.trim()) { what.focus(); return; }
       const items = [...b.shopping, { done: false, text: what.value.trim(), qty: num(qty.value) ?? 1, price: num(price.value), url: '' }];
-      change((t0) => withShopping(t0, items), true);
+      change({ shopping: items }, true);
     });
     shopBox.replaceChildren(h('h2', { class: 'ws-h', text: t('ws.shopping') }), list,
       h('p', { class: 'ws-total' }, h('span', { text: t('ws.total') }), h('b', { text: money(plan.total) })),
