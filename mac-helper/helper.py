@@ -46,7 +46,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
-VERSION = '0.33.7'
+VERSION = '0.37.4'
 HOME = Path(os.environ.get('TOOLLIB_HELPER_HOME') or '~/.toollib-helper').expanduser()
 CONFIG = HOME / 'config.json'
 STATE = HOME / 'files.json'
@@ -1463,7 +1463,8 @@ def make_app(cfg):
         results, seen = [], set()
         for r in data.get('results') or []:
             url = str(r.get('url') or '')
-            if not url.startswith(('http://', 'https://')) or url in seen:
+            # 0.37.4: an engine answered with its own links ("http:///go/v1/…", no host): left out
+            if not url.startswith(('http://', 'https://')) or '.' not in (urlsplit(url).hostname or '') or url in seen:
                 continue
             seen.add(url)
             results.append({'title': str(r.get('title') or '')[:300], 'url': url, 'content': str(r.get('content') or '')[:600],

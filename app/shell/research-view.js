@@ -36,7 +36,7 @@ import { crawlDialog, crawlPanel, pageTree } from './crawl-view.js';
 import { projectAccent } from './projects-view.js';
 import { ownHelp } from './problem-ui.js';
 import { collectView, ago } from './collect-view.js';
-import { collectRunning, listQueries, onQueries } from '../services/collect.js';
+import { EXAMPLES, collectRunning, listQueries, onQueries } from '../services/collect.js';
 import { knowledgeFor, madeFrom } from '../services/reader-cards.js';
 import { trail } from '../services/trail.js';
 import { typeTile } from './node-view.js';
@@ -317,7 +317,12 @@ export function renderResearch(main) {
     if (task === 'search') { input.value = x; run(x); return; }
     if (task === 'read') { const f = readStart.querySelector('.rs-read-input'); if (f) { f.value = x; f.focus(); } return; }
     if (task === 'crawl') { const f = root.querySelector('.rs-crawl-input'); if (f) { f.value = x; f.focus(); } return; }
-    if (task === 'collect') { queueTask('collect', { title: x }); drawTaskBody(); }
+    if (task === 'collect') {
+      // 0.37.4: the whole example query, not only its title
+      const preset = EXAMPLES[exampleList('collect').indexOf(x)];
+      if (preset) { collectEl = collectView({ preset, onOpen: (qid) => savePref('collect.last', qid) }); collectHost.replaceChildren(collectEl); return; }
+      queueTask('collect', { title: x }); drawTaskBody();
+    }
   }
   // what only one task shows: the start of "Lesen", the surface of "Daten sammeln"
   let collectEl = null;

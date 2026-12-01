@@ -257,3 +257,14 @@ ENTE: „Stelle dir vor du bist ähnlich wie ich und willst das Tool für dich n
 - Adressfelder: `promptDialog({ type: 'url' })` macht ein Textfeld mit URL-Tastatur (die Regel aus 0.35.0, „+“ › Website verletzte sie), ebenso Durchgehen, Quelle in der Library, Links im Projekt.
 - Kleinigkeiten: Kladde „Notizen ›“ (las sich als „Notizen Notiz · …“); Installieren-Hinweis mit „Loom installieren:“ davor; Tabs oben breiter auf großem Schirm; Platzhalter „Gedanken festhalten …“; „noch kein nächster Schritt“ ruhig.
 - CSS (styles.css „0.37.3 Feinschliff“).
+
+## 0.37.4 Daten sammeln: Beispiele, Preise, Verlauf (01.12.)
+
+ENTE: „In Research in collect data die Examples sind nicht ausgefüllt!!!! Wollte einen Preisverlauf vom Bambulab P2S haben, konnte nichts finden.“ Seine Abfrage (data/bambulab-ps2.json): 20 Seiten, kein Preis; 12 Treffer der Suche waren `http:///go/v1/…` (blocked), dazu Datenschutz und Impressum.
+
+- Beispiele (collect.js `EXAMPLES`, research-view.js `useExample`): ein Tipp legt die ganze Abfrage an (Seiten oder Suche, Variablen, Formeln, Zeilen, Zeitplan) und holt sie einmal; dasselbe Beispiel öffnet wieder dieselbe Abfrage. Preisverlauf Bambu Lab P2S (Geizhals, billiger.de, Bambu-Shop; Verlauf, täglich), Preise von ESP32-Boards (Suche, Menge, Gesamt), Temperatur in Jena (Open-Meteo, JSON, stündlich).
+- Preise (`VALUE.price`, `findValues`): „€ 523,36“ (Zeichen vorn, wie Preisvergleiche), „1.199,00 €“, „€749.00 EUR“; keine langen Nummern (EAN). Eine Preis-Variable ohne Ausdruck sucht erst ihren Namen („Preis: 519 €“), sonst jeden Preis (vorher brauchte sie das Wort „Price“ vor der Zahl). Zuerst kommt der Preis aus den Daten der Seite (`offeredPrices`: JSON-LD offers price/lowPrice, itemprop, product:price:amount): der Preis des Produkts, nicht Versand oder Zubehör.
+- Verlauf (`rows: 'history'`): jedes Holen hängt je Seite eine Zeile mit `at` an, die alten bleiben (höchstens 1500). Tabelle mit „Wann“, neueste oben; Diagramm über der Zeit, eine Linie je Seite (Farben aus den Loom-Tokens), Namen gleicher Werte übereinander; Loom sagt jetzt, die Änderung seit der ersten Messung und den Tiefstwert mit Datum; das Widget auf Heute zeigt die letzten fünf mit Zeit.
+- JSON und Text (Schnittstellen) werden gelesen, wie sie sind.
+- Suche: Treffer ohne Host fallen weg (research.js `webSearch`, helper.py 0.37.4); bei einer Preis-Variable fragt die Suche nach „… Preis“. Eine Ebene tiefer gehen keine Seiten wie Datenschutz, Impressum, AGB, Login, Warenkorb, Kontakt mit (`NOT_DATA`).
+- CSS (styles.css „0.37.4“).

@@ -358,7 +358,8 @@ export async function webSearch(q, { signal, page = 1, settings = researchSettin
   const res = await helperFetch(`/search?q=${encodeURIComponent(String(q || '').slice(0, 400))}&page=${page}`, { signal, settings });
   const data = await res.json();
   return {
-    results: (data.results || []).filter((r) => /^https?:\/\//.test(r.url || '')),
+    // 0.37.4: an engine of SearXNG gave links of its own ("http:///go/v1/…", no host); they were all "blocked"
+    results: (data.results || []).filter((r) => { try { return /^https?:$/.test(new URL(r.url).protocol) && new URL(r.url).hostname.includes('.'); } catch { return false; } }),
     suggestions: data.suggestions || [], unresponsive: data.unresponsive || [],
   };
 }

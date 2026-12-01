@@ -9,7 +9,9 @@
 //             kind after it ("Genauigkeit ±0,3 °C" → 0.3 for a number called Genauigkeit)
 //   fixed     values you set (Menge = 3, Versand = 4,95) and formulas over the variables (Gesamt = Menge · Preis +
 //             Versand), worked out for every row
-//   rows      one row per page (the first hit of each variable), or one row per hit (the n-th hit of every variable)
+//   rows      one row per page (the first hit of each variable), one row per hit (the n-th hit of every variable),
+//             or a history (0.37.4): every fetch adds one row per page with its date, the rows before stay (a price
+//             or a temperature over time; with "every" it grows by itself)
 //   result    each row keeps its page; everything is unchecked until you confirm it (ok); "every" fetches again by
 //             itself (hourly, daily, weekly) while Loom is open
 //
@@ -32,7 +34,9 @@ const EVERY_MS = { hourly: 3600e3, daily: 864e5, weekly: 7 * 864e5 };
 const MAX_PAGES = 60;
 const str = (v, max = 300) => (typeof v === 'string' ? v.replace(/[\r\n\t]+/g, ' ').trim().slice(0, max) : '');
 const num = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
-const isUrl = (u) => /^https?:\/\/[^\s]+$/i.test(String(u || ''));
+const isUrl = (u) => { if (!/^https?:\/\/[^\s]+$/i.test(String(u || ''))) return false; try { return new URL(u).hostname.includes('.'); } catch { return false; } };
+export const ROWS = ['page', 'match', 'history'];
+const HISTORY_MAX = 1500;
 
 // ------------------------------------------------------------------ the shape of a query
 export function cleanQuery(q = {}) {
@@ -50,7 +54,7 @@ export function cleanQuery(q = {}) {
     },
     vars,
     fixed,
-    rows: q.rows === 'match' ? 'match' : 'page',
+    rows: ROWS.includes(q.rows) ? q.rows : 'page',
     every: EVERY.includes(q.every) ? q.every : 'off',
     widget: q.widget === true,
     result: cleanResult(q.result),
@@ -60,8 +64,9 @@ function cleanResult(r) {
   if (!r || typeof r !== 'object') return null;
   return {
     fetched: str(r.fetched, 40),
-    rows: (Array.isArray(r.rows) ? r.rows : []).slice(0, 500).map((x) => ({
+    rows: (Array.isArray(r.rows) ? r.rows : []).slice(-HISTORY_MAX).map((x) => ({
       page: str(x?.page, 600), title: str(x?.title, 200), n: num(x?.n, 0, 999, 0), ok: x?.ok === true,
+      ...(x?.at ? { at: str(x.at, 40) } : {}),
       values: Object.fromEntries(Object.entries(x?.values || {}).slice(0, 40).map(([k, v]) => [str(k, 40), v == null ? null : typeof v === 'number' ? v : str(String(v), 300)])),
     })),
     pages: num(r.pages, 0, 999, 0),
@@ -129,7 +134,8 @@ export function forgetQueries() { cache = null; tell(); }
 export const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 const VALUE = {
   number: '([-+±]?\\d+(?:[.,]\\d+)?)',
-  price: '(\\d{1,6}(?:[.,]\\d{2})?)\\s?(?:€|EUR|\\$|USD)',
+  // 0.37.4: "549,00 €", "1.199,00 €", "€ 523,36" (price comparisons write the sign first), "€749.00 EUR", "$ 99"
+  price: '(?:(?:€|EUR|\\$|USD)\\s?(\\d{1,3}(?:[.\\s\\u202f]\\d{3})+(?:[.,]\\d{1,2})?|\\d{1,6}(?:[.,]\\d{1,2})?)(?![\\d])|\\b(\\d{1,3}(?:[.\\s\\u202f]\\d{3})+(?:[.,]\\d{1,2})?|\\d{1,6}(?:[.,]\\d{1,2})?)\\s?(?:€|EUR|\\$|USD))',
   link: '(https?:\\/\\/[^\\s)\\]]+)',
   text: '([^\\n|]{1,80})',
 };
@@ -141,13 +147,14 @@ export function exprOf(v) {
     if (v.kind === 'price' && !v.name) src = VALUE.price;
     else if (v.kind === 'link') src = VALUE.link;
     else src = `${escapeRe(v.name)}\\s*(?:[:=]|ist|is)?[^\\S\\n]*${v.kind === 'text' ? VALUE.text : `[^\\d\\n±+-]{0,30}?${VALUE[v.kind]}`}`;
+
   }
   try { return new RegExp(src, 'gi'); } catch (e) { return e; }
 }
 // "12,34" → 12.34, "1.234,5" → 1234.5, "±0,3" → 0.3
 export function toNumber(s) {
   if (typeof s === 'number') return s;
-  let t = String(s ?? '').replace(/[±\s€$]|EUR|USD/gi, '');
+  let t = String(s ?? '').replace(/[±\s\u202f€$]|EUR|USD/gi, '');
   if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');
   else if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, '');
   else t = t.replace(',', '.');
@@ -155,17 +162,41 @@ export function toNumber(s) {
   return Number.isFinite(n) ? n : null;
 }
 // The text the expressions look at: the page as Markdown without the link syntax (the link text stays)
-const plainOf = (md) => String(md || '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\((https?:[^)]*)\)/g, '$1 $2').replace(/[*_`#>]/g, '');
+export const plainOf = (md) => String(md || '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\((https?:[^)]*)\)/g, '$1 $2').replace(/[*_`#>]/g, '');
+
+// The price a page states in its data for machines: JSON-LD (schema.org Product → offers: price, lowPrice), microdata
+// (itemprop="price") and Open Graph (product:price:amount). Returns numbers, the lowest offer first.
+export function offeredPrices(html) {
+  const out = [];
+  const dom = new DOMParser().parseFromString(String(html || ''), 'text/html');
+  const walk = (x, depth = 0) => {
+    if (!x || typeof x !== 'object' || depth > 8 || out.length > 20) return;
+    if (Array.isArray(x)) { for (const y of x) walk(y, depth + 1); return; }
+    const type = [].concat(x['@type'] || []).join(' ');
+    if (/Offer/.test(type)) for (const k of ['lowPrice', 'price']) { const n = toNumber(x[k]); if (n != null && n > 0) { out.push(n); break; } }
+    for (const k of ['offers', '@graph', 'mainEntity', 'itemListElement', 'item']) if (x[k]) walk(x[k], depth + 1);
+  };
+  for (const sc of dom.querySelectorAll('script[type="application/ld+json"]')) { try { walk(JSON.parse(sc.textContent)); } catch { /* a broken block stays out */ } }
+  for (const m of dom.querySelectorAll('[itemprop="price"], [itemprop="lowPrice"], meta[property="product:price:amount"], meta[property="og:price:amount"]')) {
+    const n = toNumber(m.getAttribute('content') ?? m.textContent);
+    if (n != null && n > 0) out.push(n);
+  }
+  return [...new Set(out)].sort((a, b) => a - b);
+}
 
 // The values of one page: { name → [values …] } (each value as found, as text)
 export function findValues(text, vars) {
   const out = {};
   for (const v of vars) {
-    const re = exprOf(v);
+    let re = exprOf(v);
     out[v.name] = [];
     if (re instanceof Error) continue;
+    // 0.37.4: a price without its own expression: its name if it stands there ("Preis: 519 €"), else any price (shops
+    // do not write "Price" in front of the number; the P2S query found nothing on 20 pages)
+    if (v.kind === 'price' && !v.expr && v.name) { re.lastIndex = 0; if (!re.test(text)) re = new RegExp(VALUE.price, 'gi'); re.lastIndex = 0; }
     for (const m of text.matchAll(re)) {
-      const raw = (m[1] ?? m[0] ?? '').trim();
+      // the first group that matched (the price has several ways to be written)
+      const raw = (m.slice(1).find((x) => x != null) ?? m[0] ?? '').trim();
       if (raw) out[v.name].push(raw);
       if (out[v.name].length >= 200) break;
     }
@@ -205,8 +236,11 @@ export function fixedFor(q) {
 }
 
 // The rows of one page
-export function rowsOf(q, page, title, text) {
+export function rowsOf(q, page, title, text, { offered = [] } = {}) {
   const found = findValues(text, q.vars);
+  // 0.37.4: the price the shop states for its product (schema.org offers, meta tags) comes first for a price without
+  // its own expression: it is the price of the product, not of a delivery, an accessory or an advertisement
+  for (const v of q.vars) if (v.kind === 'price' && !v.expr && offered.length) found[v.name] = [...offered.map(String), ...found[v.name]];
   const fixed = fixedFor(q);
   const make = (pick, n) => {
     const values = {};
@@ -255,12 +289,17 @@ async function startPages(q, { signal }) {
   const list = [...q.where.pages];
   if (q.where.search && canWebSearch()) {
     try {
-      const r = await webSearch(q.where.search, { signal });
+      // looking for a price: the search asks for prices too ("Bambu Lab P2S" → "Bambu Lab P2S Preis")
+      const wantsPrice = q.vars.some((v) => v.kind === 'price') && !/preis|price|kosten|€/i.test(q.where.search);
+      const r = await webSearch(wantsPrice ? `${q.where.search} Preis` : q.where.search, { signal });
       for (const x of r.results || []) if (isUrl(x.url) && !list.includes(x.url)) list.push(x.url);
     } catch (e) { if (signal?.aborted) throw e; }
   }
   return list.slice(0, q.where.max);
 }
+
+// pages that never hold the data you look for (0.37.4: the P2S query went to the privacy policy and the imprint)
+const NOT_DATA = /\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:policies|policy|privacy|datenschutz|impressum|imprint|legal|agb|terms|tos|cookies?|login|signin|sign-in|register|account|konto|cart|warenkorb|checkout|kasse|contact|kontakt|jobs|karriere|careers|newsletter|help|hilfe|faq|support)(?:[/?#.-]|$)/i;
 
 let running = null;   // { id, done, total, abort }
 export const collectRunning = () => (running ? { id: running.id, done: running.done, total: running.total } : null);
@@ -279,6 +318,9 @@ export async function runQuery(q0, { onProgress } = {}) {
   const errors = [];
   const seen = new Set();
   let pages = 0;
+  const now = new Date().toISOString();
+  // a history keeps one row per page and fetch, with its time
+  const stamp = (list) => (q.rows === 'history' ? list.slice(0, 1).map((r) => ({ ...r, at: now })) : list);
   try {
     const queue = (await startPages(q, { signal })).map((url) => ({ url, depth: 0 }));
     running.total = queue.length;
@@ -297,16 +339,18 @@ export async function runQuery(q0, { onProgress } = {}) {
       if (/pdf/.test(ct)) { errors.push({ url, code: 'pdf' }); continue; }
       const { decodeHtml, htmlToDoc } = await import('./reader-html.js');
       const html = decodeHtml(page.bytes, ct);
+      // 0.37.4: plain text and JSON (an API, wttr.in) are read as they are
+      if (/json|text\/plain|csv/.test(ct)) { rows.push(...stamp(rowsOf(q, url, hostOf(url), html))); continue; }
       let doc = null;
       try { doc = await htmlToDoc(html, page.finalUrl || url); } catch { errors.push({ url, code: 'parse' }); continue; }
-      rows.push(...rowsOf(q, url, doc.title || hostOf(url), plainOf(doc.markdown)));
+      rows.push(...stamp(rowsOf(q, url, doc.title || hostOf(url), plainOf(doc.markdown), { offered: offeredPrices(html) })));
       // depth 1: the links of this page on its own site (the whole site: a list at /liste links products at /p/…)
       if (depth < q.where.depth) {
         const scope = scopeFor(new URL(page.finalUrl || url));
         const dom = new DOMParser().parseFromString(html, 'text/html');
         for (const a of dom.querySelectorAll('a[href]')) {
           const next = normalizeLink(a.getAttribute('href'), page.finalUrl || url);
-          if (!next || !sameSite(next, scope) || isPdfUrl(next) || skipByName(next) || seen.has(next)) continue;
+          if (!next || !sameSite(next, scope) || isPdfUrl(next) || skipByName(next) || NOT_DATA.test(next) || seen.has(next)) continue;
           if (queue.length + pages >= q.where.max * 2) break;
           queue.push({ url: next, depth: depth + 1 });
         }
@@ -320,11 +364,13 @@ export async function runQuery(q0, { onProgress } = {}) {
   // confirmed rows stay confirmed when nothing changed
   const before = new Map((q.result?.rows || []).filter((r) => r.ok).map((r) => [`${r.page}#${r.n}`, JSON.stringify(r.values)]));
   for (const r of rows) if (before.get(`${r.page}#${r.n}`) === JSON.stringify(r.values)) r.ok = true;
+  // a history: the rows of earlier fetches stay as they were, the new ones come after them
+  const kept = q.rows === 'history' ? (q.result?.rows || []).filter((r) => r.at) : [];
   const missing = {};
   const byPage = new Map();
   for (const r of rows) byPage.set(r.page, [...(byPage.get(r.page) || []), r]);
   for (const v of q.vars) missing[v.name] = [...byPage.values()].filter((list) => list.every((r) => r.values[v.name] == null)).length + Math.max(0, pages - byPage.size);
-  q = await saveQuery({ ...q, result: { fetched: new Date().toISOString(), rows, pages, missing, errors } });
+  q = await saveQuery({ ...q, result: { fetched: now, rows: [...kept, ...rows].slice(-HISTORY_MAX), pages, missing, errors } });
   tell();
   return q;
 }
@@ -364,3 +410,24 @@ export function tableMarkdown(q) {
   for (const r of q.result?.rows || []) lines.push(`| ${cols.map((c) => cell(r.values[c])).join(' | ')} | [${hostOf(r.page)}](${r.page}) |`);
   return lines.join('\n');
 }
+
+// ------------------------------------------------------------------ examples (0.37.4)
+// ENTE: "In Research in collect data die Beispiele sind nicht ausgefüllt" – a tap on an example now brings the whole
+// query (where, what, how the rows go, how often), not just its title. The labels are research.ex.collect in
+// strings.json, in this order.
+export const EXAMPLES = [
+  // a price over time: the lowest price at two price comparisons and the shop itself, once a day
+  { title: 'Preisverlauf Bambu Lab P2S',
+    where: { pages: ['https://geizhals.de/bambu-lab-p2s-a3628286.html', 'https://www.billiger.de/products/5430193875-bambu-lab-p2s', 'https://eu.store.bambulab.com/de/products/p2s'], search: '', depth: 0, max: 3 },
+    vars: [{ name: 'Preis', kind: 'price', expr: '' }], fixed: [], rows: 'history', every: 'daily' },
+  // prices from a search, with a formula
+  { title: 'Preise von ESP32-Boards',
+    where: { pages: [], search: 'ESP32 DevKitC V4 Board kaufen', depth: 0, max: 12 },
+    vars: [{ name: 'Preis', kind: 'price', expr: '' }], fixed: [{ name: 'Menge', value: '3' }, { name: 'Gesamt', value: 'Menge · Preis' }], rows: 'page', every: 'off' },
+  // a measurement over time from an open interface (Open-Meteo, no key): the temperature in Jena every hour,
+  // to compare with your measuring node later
+  { title: 'Temperatur in Jena',
+    where: { pages: ['https://api.open-meteo.com/v1/forecast?latitude=50.93&longitude=11.59&current=temperature_2m,relative_humidity_2m'], search: '', depth: 0, max: 1 },
+    vars: [{ name: 'Temperatur', kind: 'number', expr: '"temperature_2m":\\s*(-?\\d+(?:\\.\\d+)?)' }, { name: 'Luftfeuchte', kind: 'number', expr: '"relative_humidity_2m":\\s*(\\d+(?:\\.\\d+)?)' }],
+    fixed: [], rows: 'history', every: 'hourly' },
+];

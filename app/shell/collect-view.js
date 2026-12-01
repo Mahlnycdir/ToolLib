@@ -9,7 +9,7 @@ import { h, toast, debounce, confirmDialog } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import {
-  EVERY, KINDS, cleanQuery, collectRunning, emptyQuery, exprOf, fixedFor, hostOf, listQueries, onQueries, recompute,
+  EVERY, KINDS, ROWS, cleanQuery, collectRunning, emptyQuery, exprOf, fixedFor, hostOf, listQueries, onQueries, recompute,
   removeQuery, runQuery, saveQuery, stopQuery, tableMarkdown, confirmRows,
 } from '../services/collect.js';
 import { canWebSearch, hasFetcher } from '../services/research.js';
@@ -31,13 +31,16 @@ export function ago(iso) {
   if (min < 1440) return t('collect.ago.h', { n: Math.round(min / 60) });
   return t('collect.ago.d', { n: Math.round(min / 1440) });
 }
+// the time of a row in a history: "1. Dez., 10:27"
+export const when = (iso) => { const d = new Date(iso || ''); return Number.isFinite(d.getTime()) ? d.toLocaleString(getLang() === 'de' ? 'de-DE' : 'en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''; };
 const cols = (q) => [...q.vars.map((v) => ({ name: v.name, kind: v.kind, fixed: false })), ...q.fixed.map((f) => ({ name: f.name, kind: 'number', fixed: true }))];
 const numericCols = (q) => cols(q).filter((c) => c.kind === 'number' || c.kind === 'price' || c.fixed);
 
 // opts: { id (a query to open, '' for a new one), title, onOpen(id) }
-export function collectView({ id = '', title = '', onOpen = () => {} } = {}) {
+export function collectView({ id = '', title = '', preset = null, onOpen = () => {} } = {}) {
   const root = h('section', { class: 'cl', 'aria-label': t('research.task.collect') });
-  let q = emptyQuery(title);
+  // 0.37.4: an example brings a whole query (where, what, rows, how often)
+  let q = preset ? { ...cleanQuery(preset), id: '' } : emptyQuery(title);
   let view = 'table';
   let progress = null;
   let chartX = ''; let chartY = '';
@@ -106,12 +109,12 @@ export function collectView({ id = '', title = '', onOpen = () => {} } = {}) {
     const vars = h('div', { class: 'cl-vars' }, ...q.vars.map((v, i) => varRow(v, i)));
     const addVar = h('button', { type: 'button', class: 'link-btn small cl-add-var' }, iconEl('plus'), h('span', { text: t('collect.var.add') }));
     addVar.addEventListener('click', () => { q.vars.push({ name: '', kind: 'text', expr: '' }); drawLeft(); left.querySelector('.cl-var:last-child .cl-var-name')?.focus(); });
-    const rowsSel = h('div', { class: 'segmented small cl-rows', role: 'group', 'aria-label': t('collect.rows') }, ...['page', 'match'].map((m) => {
+    const rowsSel = h('div', { class: 'segmented small cl-rows', role: 'group', 'aria-label': t('collect.rows') }, ...ROWS.map((m) => {
       const b = h('button', { type: 'button', class: q.rows === m ? 'on' : '', 'aria-pressed': String(q.rows === m), text: t(`collect.rows.${m}`) });
       b.addEventListener('click', () => { q.rows = m; drawLeft(); changed(); });
       return b;
     }));
-    const what = card('collect.what', vars, h('div', { class: 'cl-row' }, addVar, rowsSel));
+    const what = card('collect.what', vars, h('div', { class: 'cl-row' }, addVar, rowsSel), q.rows === 'history' ? h('p', { class: 'muted small cl-hint cl-history-hint', text: t('collect.history.hint') }) : null);
     what.querySelector('.cl-card-t').after(h('p', { class: 'muted small cl-hint', text: t('collect.what.hint') }));
 
     // fixed values and formulas
@@ -200,15 +203,19 @@ export function collectView({ id = '', title = '', onOpen = () => {} } = {}) {
 
   function table() {
     const c = cols(q);
+    const hist = q.rows === 'history';
+    // a history: the newest first, with its time
+    const order = q.result.rows.map((row, i) => [row, i]);
+    if (hist) order.reverse();
     const allOk = q.result.rows.every((r) => r.ok);
     const all = h('button', { type: 'button', class: 'link-btn small cl-ok-all', text: allOk ? t('collect.ok.allDone') : t('collect.ok.all'), disabled: allOk ? true : null });
     all.addEventListener('click', async () => { const next = await confirmRows(q.id, -1, true); if (next) { q.result = next.result; drawResult(); drawLoom(); } });
     const tbl = h('table', { class: 'cl-table' },
-      h('thead', {}, h('tr', {}, ...c.map((x) => h('th', { class: x.fixed ? 'fx' : '', text: x.name })), h('th', { text: t('collect.page') }), h('th', {}, all))),
-      h('tbody', {}, ...q.result.rows.map((row, i) => {
+      h('thead', {}, h('tr', {}, hist ? h('th', { text: t('collect.when') }) : null, ...c.map((x) => h('th', { class: x.fixed ? 'fx' : '', text: x.name })), h('th', { text: t('collect.page') }), h('th', {}, all))),
+      h('tbody', {}, ...order.map(([row, i]) => {
         const ok = h('button', { type: 'button', class: `icon-btn small cl-ok${row.ok ? ' on' : ''}`, 'aria-pressed': String(row.ok), title: t(row.ok ? 'collect.ok.done' : 'collect.ok.one'), 'aria-label': t(row.ok ? 'collect.ok.done' : 'collect.ok.one'), html: icon('check') });
         ok.addEventListener('click', async () => { const next = await confirmRows(q.id, i, !row.ok); if (next) { q.result = next.result; drawResult(); drawLoom(); } });
-        return h('tr', { class: row.ok ? 'ok' : 'unchecked' }, ...c.map((x) => h('td', { class: `${x.fixed ? 'fx' : ''}${row.values[x.name] == null ? ' none' : ''}`, text: fmt(row.values[x.name]) })),
+        return h('tr', { class: row.ok ? 'ok' : 'unchecked' }, hist ? h('td', { class: 'cl-when', text: when(row.at) }) : null, ...c.map((x) => h('td', { class: `${x.fixed ? 'fx' : ''}${row.values[x.name] == null ? ' none' : ''}`, text: fmt(row.values[x.name]) })),
           h('td', { class: 'cl-page' }, h('a', { href: row.page, target: '_blank', rel: 'noopener noreferrer', text: hostOf(row.page), title: row.title })), h('td', {}, ok));
       })));
     return h('div', { class: 'cl-table-wrap' }, tbl, h('p', { class: 'muted small cl-unchecked', text: t('collect.unchecked') }));
@@ -218,6 +225,7 @@ export function collectView({ id = '', title = '', onOpen = () => {} } = {}) {
   function chart() {
     const nc = numericCols(q);
     if (nc.length < 1) return h('p', { class: 'muted cl-empty', text: t('collect.chart.none') });
+    if (q.rows === 'history') return timeChart(nc);
     if (!nc.some((c) => c.name === chartX)) chartX = nc[0].name;
     if (!nc.some((c) => c.name === chartY)) chartY = (nc[1] || nc[0]).name;
     const pick = (val, set) => { const s = h('select', { class: 'field small' }, ...nc.map((c) => h('option', { value: c.name, selected: c.name === val ? true : null, text: c.name }))); s.addEventListener('change', () => { set(s.value); drawResult(); }); return s; };
@@ -242,6 +250,47 @@ export function collectView({ id = '', title = '', onOpen = () => {} } = {}) {
       }
     } else svg.append(el('text', { x: W / 2, y: H / 2, class: 'lab' }, t('collect.chart.empty')));
     return h('div', { class: 'cl-chart-box' }, h('div', { class: 'cl-row small' }, h('span', { class: 'muted', text: 'x' }), pick(chartX, (v) => { chartX = v; }), h('span', { class: 'muted', text: 'y' }), pick(chartY, (v) => { chartY = v; })), svg);
+  }
+
+  // a history over time (0.37.4): x the time, y one value, a line for every page (a shop, a station)
+  function timeChart(nc) {
+    if (!nc.some((c) => c.name === chartY)) chartY = nc[0].name;
+    const s = h('select', { class: 'field small' }, ...nc.map((c) => h('option', { value: c.name, selected: c.name === chartY ? true : null, text: c.name })));
+    s.addEventListener('change', () => { chartY = s.value; drawResult(); });
+    const pts = q.result.rows.map((r) => ({ x: Date.parse(r.at || ''), y: r.values[chartY], page: r.page })).filter((p) => Number.isFinite(p.x) && typeof p.y === 'number');
+    const W = 560; const H = 300; const P = 48;
+    const ns = 'http://www.w3.org/2000/svg';
+    const el = (n, a = {}, text = '') => { const e = document.createElementNS(ns, n); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (text) e.textContent = text; return e; };
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, class: 'cl-chart cl-time', role: 'img', 'aria-label': `${chartY} / ${t('collect.when')}` });
+    const lines = new Map();
+    for (const p of pts) lines.set(p.page, [...(lines.get(p.page) || []), p]);
+    if (pts.length) {
+      const xs = pts.map((p) => p.x); const ys = pts.map((p) => p.y);
+      const [x0, x1] = [Math.min(...xs), Math.max(...xs)]; let [y0, y1] = [Math.min(...ys), Math.max(...ys)];
+      if (y0 === y1) { y0 -= 1; y1 += 1; }
+      const sx = (v) => P + ((v - x0) / (x1 - x0 || 1)) * (W - 2 * P); const sy = (v) => H - P - ((v - y0) / (y1 - y0)) * (H - 2 * P);
+      svg.append(el('line', { x1: P, y1: H - P, x2: W - P, y2: H - P, class: 'axis' }), el('line', { x1: P, y1: P, x2: P, y2: H - P, class: 'axis' }),
+        el('text', { x: P, y: H - P + 18, class: 'tick' }, when(new Date(x0).toISOString())), el('text', { x: W - P, y: H - P + 18, class: 'tick end' }, when(new Date(x1).toISOString())),
+        el('text', { x: P - 6, y: H - P, class: 'tick end' }, fmt(y0)), el('text', { x: P - 6, y: P + 4, class: 'tick end' }, fmt(y1)),
+        el('text', { x: 10, y: P - 14, class: 'lab start' }, chartY));
+      let k = 0;
+      const used = [];   // the heights of the names so far: equal prices do not write over each other
+      for (const [page, list] of lines) {
+        const g = el('g', { class: `series s${k % 6}` });
+        list.sort((a, b) => a.x - b.x);
+        if (list.length > 1) g.append(el('polyline', { points: list.map((p) => `${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(' '), class: 'line' }));
+        for (const p of list) g.append(el('circle', { cx: sx(p.x).toFixed(1), cy: sy(p.y).toFixed(1), r: list.length > 40 ? 2 : 3.5 }));
+        const last = list[list.length - 1];
+        let ly = sy(last.y) - 8;
+        while (used.some((u) => Math.abs(u - ly) < 13)) ly -= 14;
+        used.push(ly);
+        g.append(el('text', { x: Math.max(P + 60, Math.min(W - 4, sx(last.x))).toFixed(1), y: ly.toFixed(1), class: 'name' }, `${hostOf(page)} ${fmt(last.y)}`));
+        svg.append(g);
+        k++;
+      }
+    } else svg.append(el('text', { x: W / 2, y: H / 2, class: 'lab' }, t('collect.chart.empty')));
+    const first = pts.length ? when(new Date(Math.min(...pts.map((p) => p.x))).toISOString()) : '';
+    return h('div', { class: 'cl-chart-box' }, h('div', { class: 'cl-row small' }, h('span', { class: 'muted', text: 'y' }), s, h('span', { class: 'grow' }), pts.length ? h('span', { class: 'muted', text: t('collect.history.since', { n: new Set(pts.map((p) => p.x)).size, date: first }) }) : null), svg);
   }
 
   // every row as a card; "Karte daraus" makes a card of your knowledge from it
@@ -298,7 +347,25 @@ export function collectView({ id = '', title = '', onOpen = () => {} } = {}) {
       const label = q.vars.find((v) => v.kind === 'text')?.name;
       const name = (row) => String((label && row.values[label]) || hostOf(row.page));
       const price = q.vars.find((v) => v.kind === 'price') || q.fixed[q.fixed.length - 1];
-      if (price) {
+      const hist = q.rows === 'history';
+      if (hist) {
+        // 0.37.4: a history: the latest value, how it moved since the first, and its low with the date
+        const col = (price || q.vars.find((v) => v.kind === 'number'))?.name;
+        const pts = col ? r.rows.filter((x) => typeof x.values[col] === 'number' && x.at) : [];
+        if (pts.length) {
+          const lastAt = pts[pts.length - 1].at;
+          const latest = pts.filter((x) => x.at === lastAt);
+          const now = latest.reduce((a, b) => (b.values[col] < a.values[col] ? b : a));
+          const first = pts.filter((x) => x.at === pts[0].at).reduce((a, b) => (b.values[col] < a.values[col] ? b : a));
+          const low = pts.reduce((a, b) => (b.values[col] < a.values[col] ? b : a));
+          says.push(t('collect.loom.now', { col, value: fmt(now.values[col]), name: name(now) }));
+          if (pts[0].at !== lastAt) {
+            const d = now.values[col] - first.values[col];
+            says.push(d === 0 ? t('collect.loom.same', { date: when(first.at) }) : t(d < 0 ? 'collect.loom.down' : 'collect.loom.up', { diff: fmt(Math.abs(Math.round(d * 100) / 100)), date: when(first.at) }));
+            says.push(t('collect.loom.lowest', { value: fmt(low.values[col]), date: when(low.at), name: name(low) }));
+          } else says.push(t('collect.loom.grows'));
+        }
+      } else if (price) {
         const withP = r.rows.filter((x) => typeof x.values[price.name] === 'number');
         if (withP.length > 1) { const best = withP.reduce((a, b) => (b.values[price.name] < a.values[price.name] ? b : a)); says.push(t('collect.loom.low', { name: name(best), col: price.name, value: fmt(best.values[price.name]) })); }
       }
@@ -309,7 +376,7 @@ export function collectView({ id = '', title = '', onOpen = () => {} } = {}) {
         chips.push({ label: t('collect.loom.fix', { col }), run: () => { const i = q.vars.findIndex((v) => v.name === col); const input = left.querySelector(`.cl-var[data-i="${i}"] .cl-var-expr`); input?.focus(); input?.scrollIntoView({ block: 'center' }); } });
       }
       const open = r.rows.filter((x) => !x.ok).length;
-      if (open) says.push(t('collect.loom.open', { n: open }));
+      if (open && !hist) says.push(t('collect.loom.open', { n: open }));
     } else says.push(t('collect.loom.idle'));
     loomBox.replaceChildren(h('div', { class: 'cl-loom-head small' }, h('span', { text: 'Loom' }), h('span', { class: 'cl-loom-state', text: t('collect.loom.state') })),
       h('p', { class: 'cl-loom-say', text: says.join(' ') }),
@@ -345,6 +412,14 @@ export function collectView({ id = '', title = '', onOpen = () => {} } = {}) {
   const stop = onQueries(() => { if (!root.isConnected) { stop(); return; } if (!progress) drawQueries(); });
   drawAll();
   if (id) open(id);
+  else if (preset) {
+    // an example: the same query again opens it, else it is kept and fetched once
+    listQueries().then((list) => {
+      const there = list.find((x) => x.title === q.title);
+      if (there) { open(there.id); return; }
+      saveNow().then(() => { if (q.id) fetchNow(); });
+    });
+  }
   return root;
 }
 
@@ -355,12 +430,12 @@ export function dataBlockBody(cfg, api = {}) {
     const q = (await listQueries()).find((x) => x.id === cfg.query);
     if (!q) { box.replaceChildren(h('p', { class: 'muted small', text: t('collect.block.gone') })); return; }
     const c = cols(q).slice(0, 3);
-    const rows = (q.result?.rows || []).slice(0, 5);
+    const rows = q.rows === 'history' ? (q.result?.rows || []).slice(-5).reverse() : (q.result?.rows || []).slice(0, 5);
     const openIt = () => { try { localStorage.setItem('toollib.research.task', JSON.stringify('collect')); localStorage.setItem('toollib.collect.open', JSON.stringify(q.id)); } catch { /* the window opens empty */ } (api.go || ((x) => { location.hash = x; }))('#/m/scraper'); };
     const again = h('button', { type: 'button', class: 'icon-btn small cl-block-again', title: t('collect.go'), 'aria-label': t('collect.go'), html: icon('refresh') });
     again.addEventListener('click', async () => { again.disabled = true; again.classList.add('spin'); try { await runQuery(q); } catch { toast(t('collect.failed'), 'error'); } draw(); });
     box.replaceChildren(
-      rows.length ? h('table', { class: 'cl-block-table small' }, h('tr', {}, ...c.map((x) => h('th', { text: x.name }))), ...rows.map((r) => h('tr', { class: r.ok ? '' : 'unchecked' }, ...c.map((x) => h('td', { text: fmt(r.values[x.name]) })))))
+      rows.length ? h('table', { class: 'cl-block-table small' }, h('tr', {}, q.rows === 'history' ? h('th', { text: t('collect.when') }) : null, ...c.map((x) => h('th', { text: x.name }))), ...rows.map((r) => h('tr', { class: r.ok ? '' : 'unchecked' }, q.rows === 'history' ? h('td', { text: when(r.at) }) : null, ...c.map((x) => h('td', { text: fmt(r.values[x.name]) })))))
         : h('p', { class: 'muted small', text: t('collect.block.empty') }),
       h('div', { class: 'cl-block-foot small' }, h('button', { type: 'button', class: 'link-btn', text: t('collect.block.open'), onclick: openIt }), h('span', { class: 'muted', text: q.result ? ago(q.result.fetched) : '' }), again));
   };

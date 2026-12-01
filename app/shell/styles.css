@@ -3965,3 +3965,14 @@ select.field, .modal select, .modal input, .modal textarea { max-width: 100%; mi
 .lb-ch-num.own { display: none; }
 /* the network's legend on the phone keeps clear of Loom's round button at the right */
 @media (max-width: 759px) { .net-legend { padding-right: 56px; } }
+/* ------------------------------------------------------------------ 0.37.4 Daten sammeln: Verlauf */
+.cl-time .series { --c: var(--light); }
+.cl-time .series.s1 { --c: var(--accent); }
+.cl-time .series.s2 { --c: var(--blue); }
+.cl-time .series.s3 { --c: var(--ok); }
+.cl-time .series.s4 { --c: var(--warn); }
+.cl-time .series.s5 { --c: var(--danger); }
+.cl-time .line { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; }
+.cl-time circle { fill: var(--c); }
+.cl-time .name { fill: var(--c); font-size: 11px; text-anchor: end; }
+.cl-when { white-space: nowrap; color: var(--muted); }
