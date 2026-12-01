@@ -4240,3 +4240,49 @@ a.ar-use-tool { color: var(--fg); }
 .ws-block-list { list-style: none; padding: 0; margin: 0; font-size: 13px; }
 .ws-block-list li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
 .path-workshop .btn { margin-left: 4px; }
+
+/* 0.40.2 Skizze mit Lineal */
+.ws-sketch { padding: 16px; margin: 12px 0; }
+.sk { display: grid; grid-template-columns: 1fr 260px; grid-template-areas: "views views" "bar bar" "stage side"; gap: 8px; }
+.sk-views { grid-area: views; display: flex; gap: 6px; flex-wrap: wrap; }
+.sk-views .chip.on { background: var(--accent); color: var(--accent-ink); }
+.sk-bar { grid-area: bar; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.sk-group { display: flex; gap: 4px; align-items: center; }
+.sk-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.sk-grid { width: auto; height: 34px; font-size: 14px; }
+.sk-snap { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; }
+.sk-stage { grid-area: stage; min-width: 0; }
+.sk-svg { width: 100%; height: min(62vh, 640px); display: block; border: 1px solid var(--border); border-radius: 12px; touch-action: none; user-select: none; -webkit-user-select: none; background: transparent; cursor: crosshair; }
+.sk-svg[data-tool="select"] { cursor: default; }
+.sk-svg[data-tool="hand"] { cursor: grab; }
+.sk-svg:focus-visible { outline: 2px solid var(--accent); }
+.sk-side { grid-area: side; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.sk-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.sk-fields .btn, .sk-fields p { grid-column: 1 / -1; }
+.sk-f { display: flex; flex-direction: column; gap: 2px; }
+.sk-num { height: 36px; font-size: 15px; }
+.sk-partlist { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
+.sk-partlist li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+@media (max-width: 760px) {
+  .sk { grid-template-columns: 1fr; grid-template-areas: "views" "bar" "stage" "side"; }
+  .sk-svg { height: 58vh; }
+}
+.sk-bg { fill: color-mix(in srgb, var(--fg) 3%, transparent); }
+.sk-grid-minor { stroke: color-mix(in srgb, var(--fg) 9%, transparent); fill: none; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.sk-grid-major { stroke: color-mix(in srgb, var(--fg) 18%, transparent); fill: none; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.sk-axis { stroke: color-mix(in srgb, var(--accent) 45%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.sk-stroke { stroke: var(--fg); fill: none; stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.sk-fill { fill: color-mix(in srgb, var(--fg) 4%, transparent); }
+.sk-hit { stroke: transparent; fill: none; vector-effect: non-scaling-stroke; pointer-events: stroke; }
+.sk-rect .sk-stroke, .sk-circle .sk-stroke, .sk-partrect { pointer-events: all; }
+.sk-ext { stroke: var(--muted); stroke-width: .8; vector-effect: non-scaling-stroke; }
+.sk-dimline { stroke: var(--accent); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.sk-label, .sk-text, .sk-hint { fill: var(--fg); font-family: inherit; }
+.sk-dimlabel { fill: var(--accent); }
+.sk-hint { fill: var(--accent); font-weight: 600; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; vector-effect: non-scaling-stroke; }
+.sk-partrect { fill: color-mix(in srgb, var(--accent) 22%, transparent); stroke: var(--accent); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.sk-partrect.gone { stroke: var(--danger); stroke-dasharray: 6 4; }
+.sk-shape.on .sk-stroke, .sk-shape.on .sk-partrect { stroke: var(--light, var(--accent)); stroke-width: 2.6; }
+.sk-shape.draft .sk-stroke { stroke-dasharray: 5 4; }
+.sk-handle { fill: var(--bg); stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; cursor: move; }
+.sk-snapmark { fill: none; stroke: var(--light, var(--accent)); stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }

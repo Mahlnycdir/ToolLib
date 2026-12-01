@@ -105,6 +105,14 @@ const P = {
   // 0.30.0: a path step by step, and the themes of your interests
   route: '<circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h7.5a3.5 3.5 0 0 0 0-7h-7a3.5 3.5 0 0 1 0-7H16"/>',
   hammer: '<path d="m14.5 6.5-9.8 9.8a1.8 1.8 0 0 0 2.5 2.5l9.8-9.8"/><path d="m13 5 3-2.5 5.5 5.5-2.5 3-2-2-1 1-3-3 1-1z"/>',
+  pointer: '<path d="M5 3l14 7-6 1.8L10.5 18z"/>',   // 0.40.2 sketch tools
+  line: '<path d="M5 19 19 5"/><circle cx="5" cy="19" r="1.6"/><circle cx="19" cy="5" r="1.6"/>',
+  square: '<rect x="4.5" y="6" width="15" height="12" rx="1"/>',
+  circle: '<circle cx="12" cy="12" r="7.5"/>',
+  ruler: '<path d="M3 15.5 15.5 3 21 8.5 8.5 21z"/><path d="m7 12 2 2M10 9l2 2M13 6l2 2M9.5 14.5l1 1M12.5 11.5l1 1"/>',
+  type: '<path d="M5 6V4.5h14V6M12 4.5v15M9 19.5h6"/>',
+  hand: '<path d="M8 12.5V6.5a1.5 1.5 0 0 1 3 0V11m0-5.5a1.5 1.5 0 0 1 3 0V11m0-3.5a1.5 1.5 0 0 1 3 0v6.5a6 6 0 0 1-6 6h-.6a6 6 0 0 1-4.6-2.2L4.5 14a1.5 1.5 0 0 1 2.2-2L8 13.3"/>',
+  rotate: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
   bolt: '<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>',
   wrench: '<path d="M14.7 6.3a4 4 0 0 0 5 5L21 10a5.5 5.5 0 0 1-7.3 1.6l-7.4 7.5a1.8 1.8 0 0 1-2.5-2.5l7.5-7.4A5.5 5.5 0 0 1 13 1.9l-1.3 1.3a4 4 0 0 0 3 3.1z"/>',   // 0.40
   wave: '<path d="M2.5 12c2-5 3.8-5 5.7 0s3.7 5 5.6 0 3.8-5 5.7 0"/><path d="M2.5 19.5h19" opacity=".45"/>',

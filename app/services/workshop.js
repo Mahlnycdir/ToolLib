@@ -22,6 +22,7 @@
 //   | Material | Form | Stock | Price | Source |
 //   ## Shopping                     things to buy beyond the parts: - [ ] Wood glue · 1 · 6.99 · https://…
 //   ## Links                        your own links: - [Title](https://…)
+//   ## Sketch                       the drawing with ruler (0.40.2): a ```json block, one shape per line, mm
 //
 // Forms of a material, and what its stock and price mean:
 //   sheet  boards and plates  stock "2500x1250" (mm)  price per sheet   parts: Length × Width, cut with the kerf
@@ -96,6 +97,50 @@ export function parseLinks(md) {
   return String(md || '').split('\n').map((l) => l.match(/^\s*[-*]\s+\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/)).filter(Boolean).map((m) => ({ title: m[1], url: m[2] }));
 }
 
+// ------------------------------------------------------------------ sketch (0.40.2)
+// { grid: mm, views: { front: [shape], top: [shape], side: [shape] } }; a shape is one of
+//   { t: 'line' | 'dim', x1, y1, x2, y2, off? }   { t: 'rect', x, y, w, h }   { t: 'circle', x, y, r }
+//   { t: 'text', x, y, text, size }   { t: 'part', part: name, face: 0..2, rot: 0|90, x, y }
+// Every shape has an id; numbers are mm, y grows downwards. A broken block gives an empty sketch.
+export const VIEWS = ['front', 'top', 'side'];
+export const SHAPES = ['line', 'dim', 'rect', 'circle', 'text', 'part'];
+const n0 = (v, min = -1e6, max = 1e6) => { const x = Number(v); return Number.isFinite(x) ? Math.min(max, Math.max(min, Math.round(x * 10) / 10)) : 0; };
+export function cleanShape(x) {
+  if (!x || typeof x !== 'object' || !SHAPES.includes(x.t)) return null;
+  const id = /^[a-z0-9]{1,16}$/.test(String(x.id || '')) ? String(x.id) : Math.random().toString(36).slice(2, 9);
+  if (x.t === 'line' || x.t === 'dim') return { id, t: x.t, x1: n0(x.x1), y1: n0(x.y1), x2: n0(x.x2), y2: n0(x.y2), ...(x.t === 'dim' ? { off: n0(x.off, -1e5, 1e5) } : {}) };
+  if (x.t === 'rect') return { id, t: 'rect', x: n0(x.x), y: n0(x.y), w: n0(x.w, 0), h: n0(x.h, 0) };
+  if (x.t === 'circle') return { id, t: 'circle', x: n0(x.x), y: n0(x.y), r: n0(x.r, 0) };
+  if (x.t === 'text') return { id, t: 'text', x: n0(x.x), y: n0(x.y), text: String(x.text || '').replace(/[\r\n]+/g, ' ').slice(0, 200), size: n0(x.size || 0, 0, 1e4) };
+  return { id, t: 'part', part: String(x.part || '').replace(/[\r\n|]+/g, ' ').slice(0, 120), face: [0, 1, 2].includes(Number(x.face)) ? Number(x.face) : 0, rot: Number(x.rot) === 90 ? 90 : 0, x: n0(x.x), y: n0(x.y) };
+}
+export function parseSketch(md) {
+  const empty = { grid: 10, views: { front: [], top: [], side: [] } };
+  const m = String(md || '').match(/```json\s*\n([\s\S]*?)\n```/);
+  if (!m) return empty;
+  try {
+    const j = JSON.parse(m[1]);
+    const views = {};
+    for (const v of VIEWS) views[v] = (Array.isArray(j?.views?.[v]) ? j.views[v] : []).slice(0, 2000).map(cleanShape).filter(Boolean);
+    return { grid: [1, 2, 5, 10, 20, 50, 100].includes(Number(j.grid)) ? Number(j.grid) : 10, views };
+  } catch { return empty; }
+}
+// one shape per line, so two devices that draw different shapes merge in Git
+export function sketchText(sk) {
+  const views = VIEWS.map((v) => `    ${JSON.stringify(v)}: [${(sk.views[v] || []).length ? `\n${sk.views[v].map((x) => `      ${JSON.stringify(x)}`).join(',\n')}\n    ` : ''}]`).join(',\n');
+  return `\`\`\`json\n{\n  "grid": ${sk.grid || 10},\n  "views": {\n${views}\n  }\n}\n\`\`\``;
+}
+export const withSketch = (text, sk) => setPart(text, 'Sketch', sketchText(sk));
+export const sketchEmpty = (sk) => VIEWS.every((v) => !(sk.views[v] || []).length);
+// The size a part shows in a sketch: face 0 = length × width, 1 = length × thickness, 2 = width × thickness; turned 90°
+export function partFace(p, face = 0, rot = 0) {
+  const L = p?.length || 0; const W = p?.width || 0; const T = p?.thickness || 0;
+  let [a, b] = face === 1 ? [L, T] : face === 2 ? [W, T] : [L, W];
+  if (!b) b = Math.max(T, W, 1) || 1;
+  if (!a) a = 1;
+  return rot === 90 ? { w: b, h: a } : { w: a, h: b };
+}
+
 // node → the build: { path, slug, title, kind, project, template, params, kerf, rotate, tools, bought, parts, materials, shopping, links }
 export function readBuild(node) {
   const m = node.meta || {};
@@ -114,6 +159,7 @@ export function readBuild(node) {
     kerf: num(m.kerf) ?? 3, rotate: m.rotate !== false && m.rotate !== 'false',
     tools: list(m.tools).filter((id) => WORKSHOP_TOOLS.some((x) => x.id === id)), bought: list(m.bought),
     parts, materials, shopping: parseShopping(partText(body, 'Shopping') || partText(body, 'Einkauf')), links: parseLinks(partText(body, 'Links')),
+    sketch: parseSketch(partText(body, 'Sketch')),
   };
 }
 const FORM_WORDS = { sheet: ['sheet', 'platte', 'board'], bar: ['bar', 'stab', 'latte', 'profil', 'rohr', 'leiste'], piece: ['piece', 'stück', 'teil'], print: ['print', 'druck', '3d', 'filament'] };

@@ -8,7 +8,7 @@
 //   buildBlockBody(cfg, api)     the widget "Build" on a project or on Start: cost, what is bought, what is still open
 //
 // Everything typed by you is drawn with textContent or as SVG text nodes, never as HTML.
-import { h, toast, confirmDialog, debounce, copyText, modal } from '../services/ui.js';
+import { h, toast, confirmDialog, debounce, copyText, modal, promptDialog } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { allNodes, nodeByPath, refreshNode, onNodesChange } from '../services/search.js';
@@ -21,10 +21,11 @@ import { newBlockId } from '../services/widget-store.js';
 import { pathsOf } from '../services/paths.js';
 import {
   DIR, KINDS, KIND_ICON, FORMS, TEMPLATES, WORKSHOP_TOOLS, templateById, toolsFor, readBuild, planBuild, shoppingLines,
-  fromTemplate, buildText, withParts, withMaterials, withShopping, withLinks, num,
+  fromTemplate, buildText, withParts, withMaterials, withShopping, withLinks, withSketch, num,
 } from '../services/workshop.js';
 import { pageHead } from './views.js';
 import { nodeHref } from './node-view.js';
+import { sketchEditor } from './sketch.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 const SVG = 'http://www.w3.org/2000/svg';
@@ -210,7 +211,7 @@ export async function renderBuild(main, path, ctx) {
   // save was under way then went on from the old state and wrote it back, so earlier entries were lost.
   const dirty = new Set();
   const META = { kerf: (v) => String(v ?? 0), rotate: (v) => (v ? 'true' : 'false'), tools: (v) => yamlValue(v), bought: (v) => yamlValue(v), params: (v) => JSON.stringify(v || {}), project: (v) => JSON.stringify(v || '') };
-  const SECTION = { parts: withParts, materials: withMaterials, shopping: withShopping, links: withLinks };
+  const SECTION = { parts: withParts, materials: withMaterials, shopping: withShopping, links: withLinks, sketch: withSketch };
   const flush = debounce(async () => {
     if (!dirty.size) return;
     const keys = [...dirty];
@@ -225,6 +226,7 @@ export async function renderBuild(main, path, ctx) {
   const change = (patch, now = false) => {
     b = { ...b, ...patch };
     for (const k of Object.keys(patch)) if (SECTION[k] || META[k]) dirty.add(k);
+    if (patch.parts && sketch) sketch.setParts(b.parts);
     redrawResults();
     flush();
     if (now) flush.flush();
@@ -387,7 +389,26 @@ export async function renderBuild(main, path, ctx) {
       h('div', { class: 'ws-opts' }, h('label', { class: 'ws-opt', for: 'ws-kerf' }, h('span', { text: t('ws.kerf') }), kerf), h('label', { class: 'set-check ws-opt', for: 'ws-rotate' }, rot, h('span', { text: t('ws.rotate') }))),
       h('div', { class: 'btn-row' }, add));
   };
-  main.append(matsBox, cutBox, drawBox, shopBox);
+  // ---- the sketch with ruler (0.40.2): parts at true size, a drawn board becomes a part
+  let sketch = null;
+  const sketchBox = h('section', { class: 'card ws-sketch' });
+  sketch = sketchEditor({
+    sketch: b.sketch, parts: b.parts,
+    onChange: (sk) => change({ sketch: sk }),
+    onNewPart: async ({ w, h: hh }) => {
+      const name = await promptDialog(t('sk.asPart'), { label: t('sk.partName'), value: t('sk.partDefault') });
+      if (!name || !name.trim()) return null;
+      const sheet = b.materials.find((m) => m.form === 'sheet');
+      const thick = Number(String(sheet?.material || '').match(/(\d+(?:[.,]\d+)?)\s*mm/)?.[1]?.replace(',', '.')) || null;
+      const part = { part: name.trim(), qty: 1, length: Math.max(w, hh), width: Math.min(w, hh), thickness: thick, material: sheet?.material || '', note: '' };
+      change({ parts: [...b.parts, part] });
+      drawParts();
+      toast(t('sk.partAdded', { name: part.part }), 'ok', 4000);
+      return part.part;
+    },
+  });
+  sketchBox.append(h('h2', { class: 'ws-h', text: t('sk.title') }), h('p', { class: 'muted small', text: t('sk.lead') }), sketch.el);
+  main.append(matsBox, sketchBox, cutBox, drawBox, shopBox);
 
   // ---- tools and links
   const toolBox = h('section', { class: 'card ws-toolbox' });
