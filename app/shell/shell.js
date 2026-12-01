@@ -356,8 +356,10 @@ export function startShell(root) {
   }
 
   // ---------------------------------------------------------------- module bar
-  // 0.39.0: the group "Wissen" became the archive: its overview first, then the collections with their own views
-  const RAIL_GROUPS = [['work', ['projects', 'shelf']], ['know', ['archive', 'formulary', 'cheatsheet', 'net']], ['tools', ['scraper', 'kobra', 'kladde']]];
+  // 0.39.0: the group "Wissen" became the archive. 0.39.1 (ENTE: "Die extra Shortcuts an der Seite für die Snippets und
+  // Formeln können weg … wird das schnell zu viel"): only the overview and the network; formulary, cheatsheet and every
+  // other collection open from the overview (inArchive in modules.js keeps them out of the rail)
+  const RAIL_GROUPS = [['work', ['projects', 'shelf']], ['know', ['archive', 'net']], ['tools', ['scraper', 'kobra', 'kladde']]];
   function railButton({ id, iconName, label, active, onclick, accentId }) {
     const tile = iconEl(iconName, 'tile');
     paintAccent(tile, accentId);
@@ -381,14 +383,17 @@ export function startShell(root) {
     const placed = new Set();
     RAIL_GROUPS.forEach(([gid, ids], gi) => {
       const items = ids.map((id) => READY.find((m) => m.id === id)).filter(Boolean);
-      if (gi === RAIL_GROUPS.length - 1) items.push(...READY.filter((m) => !placed.has(m.id) && !ids.includes(m.id) && !RAIL_GROUPS.some(([, xs]) => xs.includes(m.id))));
+      if (gi === RAIL_GROUPS.length - 1) items.push(...READY.filter((m) => !m.inArchive && !placed.has(m.id) && !ids.includes(m.id) && !RAIL_GROUPS.some(([, xs]) => xs.includes(m.id))));
       if (gi) list.append(h('span', { class: 'rail-sep', 'aria-hidden': 'true' }));
       list.append(h('span', { class: 'rail-group', text: t(`rail.group.${gid}`) }));
       if (gid === 'work') list.append(home);
       for (const m of items) {
         placed.add(m.id);
-        const active = (route.kind === 'module' && route.mod.id === m.id) || nodeModule === m.id || (route.kind === 'form' && m.id === 'cheatsheet') || (route.kind === 'write' && m.id === 'projects');
-        list.append(railButton({ id: m.id, iconName: m.icon, label: t(`module.${m.id}.name`), active, accentId: m.id, onclick: () => (m.href ? location.assign(m.href) : go(`#/m/${m.id}`)) }));
+        // a collection with its own view (formulary, cheatsheet) and its nodes light up the archive
+        const inArc = (id) => !!READY.find((x) => x.id === id)?.inArchive;
+        const active = (route.kind === 'module' && (route.mod.id === m.id || (m.id === 'archive' && inArc(route.mod.id)))) || nodeModule === m.id || (m.id === 'archive' && inArc(nodeModule)) || (route.kind === 'form' && m.id === 'archive') || (route.kind === 'write' && m.id === 'projects');
+        // 0.39.1: under the heading "Archiv" the button is called "Übersicht" (beside "Netz")
+        list.append(railButton({ id: m.id, iconName: m.icon, label: m.id === 'archive' ? t('rail.archive') : t(`module.${m.id}.name`), active, accentId: m.id, onclick: () => (m.href ? location.assign(m.href) : go(`#/m/${m.id}`)) }));
       }
     });
     rail.append(list);

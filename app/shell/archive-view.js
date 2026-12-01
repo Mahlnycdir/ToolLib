@@ -23,6 +23,7 @@ import {
 import { pageHead } from './views.js';
 import { nodeHref, nodeTitle } from './node-view.js';
 import { photoButton } from './photo.js';
+import { showArchiveInNet } from './net-view.js';
 import { typeset } from './math.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
@@ -59,7 +60,10 @@ function renderOverview(main, arc, go) {
   const proposed = arc.collections.filter((c) => c.state === 'proposed');
   const total = new Set(active.flatMap((c) => entriesOf(c, nodes).map((d) => d.path))).size;
   const newBtn = h('a', { class: 'btn primary ar-new', href: '#/m/archive/new' }, iconEl('plus'), h('span', { text: t('archive.new') }));
-  main.append(pageHead({ kicker: t('archive.count', { n: total, c: active.length }), title: t('module.archive.name'), lead: t('archive.lead'), actions: [newBtn] }));
+  // 0.39.1: everything of every collection in one network
+  const netBtn = h('button', { type: 'button', class: 'btn ar-net' }, iconEl('net'), h('span', { text: t('archive.inNet') }));
+  netBtn.addEventListener('click', () => { showArchiveInNet(); go('#/m/net'); });
+  main.append(pageHead({ kicker: t('archive.count', { n: total, c: active.length }), title: t('module.archive.name'), lead: t('archive.lead'), actions: [newBtn, netBtn] }));
 
   if (proposed.length) {
     main.append(h('section', { class: 'ar-proposed' }, h('h2', { class: 'ar-h', text: t('archive.proposed') }),
@@ -133,7 +137,9 @@ async function renderCollection(main, arc, col, go) {
   newEntry.addEventListener('click', () => entryForm(arc, col, go));
   const openView = col.view ? h('a', { class: 'btn ar-open-view', href: col.view }, h('span', { text: t('archive.openIn', { tool: t(`module.${col.view.split('/').pop()}.name`) }) })) : null;
   main.append(h('p', { class: 'lb-crumb small ar-crumb' }, h('a', { href: '#/m/archive', text: t('module.archive.name') })));
-  main.append(pageHead({ kicker: t('archive.entries', { n: items.length }), title: nameOf(col, lang), lead: col.description || col.skills.map((s) => nameOf(skillById(arc, s) || { id: s }, lang)).join(' · '), actions: [col.match?.length || col.id === 'data' ? null : newEntry, openView] }));
+  const netBtn = h('button', { type: 'button', class: 'btn ar-net' }, iconEl('net'), h('span', { text: t('archive.inNet') }));
+  netBtn.addEventListener('click', () => { showArchiveInNet(col.id, arc.collections.map((c) => c.id)); go('#/m/net'); });
+  main.append(pageHead({ kicker: t('archive.entries', { n: items.length }), title: nameOf(col, lang), lead: col.description || col.skills.map((s) => nameOf(skillById(arc, s) || { id: s }, lang)).join(' · '), actions: [col.match?.length || col.id === 'data' ? null : newEntry, openView, items.length ? netBtn : null] }));
   main.querySelector('.page-head')?.style.setProperty('--col', colVar(col.color));
   main.querySelector('.page-head')?.classList.add('ar-head');
 

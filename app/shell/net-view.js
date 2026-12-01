@@ -12,7 +12,7 @@
 //
 // For Python readers: state is a dict; scene() is a pure function from the knowledge and the state to the dots
 // and lines; render() builds the page once and paint() fills it again whenever something changed.
-import { h, toast, openSheet, actionSheet } from '../services/ui.js';
+import { h, toast, openSheet, actionSheet, promptDialog } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { loadPref, savePref } from '../services/prefs.js';
@@ -22,18 +22,27 @@ import { nodeHref, nodeTitle, typeLabel, typeTile } from './node-view.js';
 import { areaColour, colourVar, typeColour } from './colors.js';
 import { createNetCanvas } from './net-canvas.js';
 import { linkFrom, pickNode, relationsPanel } from './link-ui.js';
+import { loadArchive, collectionsOfNode, nameOf as colName } from '../services/archive.js';
+import { loadViews, saveView, deleteView } from '../services/net-views.js';
+
+// 0.39.1: the collections of the archive, for colours, planes and the filter (read once, then the picture is drawn again)
+let arcNow = null;
+const colOf = (d) => (arcNow && d ? collectionsOfNode(arcNow, d)[0] || null : null);
+const colKey = (d) => colOf(d)?.id || '-';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 
 // ------------------------------------------------------------------ settings of the picture
 export const LIMITS = { depth: [1, 8], nodes: [50, 1500] };
-const DEFAULT = { mode: 'all', focus: '', depth: 2, kinds: KINDS, hideTypes: ['research'], hideAreas: [], project: '', colourBy: 'type', lonely: false, planes: 'auto' };
+const DEFAULT = { mode: 'all', focus: '', depth: 2, kinds: KINDS, hideTypes: ['research'], hideAreas: [], hideCols: [], project: '', colourBy: 'type', lonely: false, planes: 'auto' };
 // planes in depth (ENTE, 13.11.): auto = by steps around a node, by area for everything; or by type, or none
-export const PLANES = ['auto', 'steps', 'area', 'type', 'none'];
+export const PLANES = ['auto', 'steps', 'area', 'type', 'collection', 'none'];   // collection: 0.39.1, a plane per collection of the archive
 function loadState() {
   const s = { ...DEFAULT, ...loadPref('net.view', {}) };
   s.kinds = Array.isArray(s.kinds) ? s.kinds.filter((k) => KINDS.includes(k)) : KINDS;
   if (!PLANES.includes(s.planes)) s.planes = 'auto';
+  if (!Array.isArray(s.hideCols)) s.hideCols = [];
+  if (!['type', 'area', 'collection'].includes(s.colourBy)) s.colourBy = 'type';
   return s;
 }
 export const maxDepth = () => clampInt(loadPref('net.maxDepth', 4), ...LIMITS.depth);
@@ -55,6 +64,7 @@ export function scene(state) {
   const kinds = new Set(state.kinds);
   const hideTypes = new Set(state.hideTypes);
   const hideAreas = new Set(state.hideAreas);
+  const hideCols = new Set(state.hideCols || []);
   let ids;
   let dist = new Map();
   const focus = state.mode === 'focus' && g.nodes.has(state.focus) ? state.focus : '';
@@ -74,7 +84,7 @@ export function scene(state) {
   ids = ids.filter((id) => {
     if (id === focus) return true;
     const d = g.nodes.get(id);
-    return !hideTypes.has(d.type) && !hideAreas.has(areaOf(d) || '-');
+    return !hideTypes.has(d.type) && !hideAreas.has(areaOf(d) || '-') && !(hideCols.size && hideCols.has(colKey(d)));
   });
   const keep = new Set(ids);
   const links = [];
@@ -111,7 +121,7 @@ export function scene(state) {
   const lang = getLang();
   // which plane each dot lives on
   const how = planesFor(state, focus);
-  const keyOf = (id) => (how === 'steps' ? dist.get(id) ?? 0 : how === 'area' ? areaOf(g.nodes.get(id)) || '-' : how === 'type' ? typeGroup(g.nodes.get(id).type) : null);
+  const keyOf = (id) => (how === 'steps' ? dist.get(id) ?? 0 : how === 'area' ? areaOf(g.nodes.get(id)) || '-' : how === 'type' ? typeGroup(g.nodes.get(id).type) : how === 'collection' ? colKey(g.nodes.get(id)) : null);
   const planes = [];
   const layerOfKey = new Map();
   if (how !== 'none') {
@@ -128,7 +138,8 @@ export function scene(state) {
     const deg = degree.get(id) || 0;
     return {
       id, type: d.type, area: areaOf(d), title: nodeTitle(d, lang), ring: dist.get(id) ?? null, cloud: cloudOf(d), layer: how === 'none' ? null : layerOfKey.get(keyOf(id)),
-      colour: state.colourBy === 'area' ? (areaOf(d) ? areaColour(areaOf(d)) : 'slate') : typeColour(d.type),
+      colour: state.colourBy === 'area' ? (areaOf(d) ? areaColour(areaOf(d)) : 'slate') : state.colourBy === 'collection' ? (colOf(d)?.color || 'slate') : typeColour(d.type),
+      col: colKey(d),
       r: Math.min(14, 3.5 + Math.sqrt(deg) * 1.6 + (d.type === 'project' || d.type === 'topic' ? 3 : 0)),
       important: d.type === 'project' || d.type === 'topic' || d.type === 'library' || deg >= 8,
     };
@@ -150,11 +161,13 @@ const STEP_COLOURS = ['teal', 'sky', 'blue', 'indigo', 'violet', 'rose', 'orange
 function planeColour(how, key) {
   if (how === 'steps') return STEP_COLOURS[Math.min(key, STEP_COLOURS.length - 1)];
   if (how === 'area') return key === '-' ? 'slate' : areaColour(key);
+  if (how === 'collection') return arcNow?.collections.find((c) => c.id === key)?.color || 'slate';
   return { own: 'violet', cards: 'rose', code: 'sky', sources: 'slate', other: 'lime' }[key] || 'slate';
 }
 function planeLabel(how, key, n) {
   if (how === 'steps') return key === 0 ? t('net.plane.middle') : t(key === 1 ? 'net.plane.step1' : 'net.plane.steps', { n: key });
   if (how === 'area') return `${areaLabel(key)} · ${n}`;
+  if (how === 'collection') return `${colLabel(key)} · ${n}`;
   return `${t(`net.group.${key}`)} · ${n}`;
 }
 
@@ -183,7 +196,9 @@ export function tension(da, db, kind, nbA, nbB) {
 }
 // The cloud a node belongs to: its first topic, or its snippet group; nodes of one cloud pull together a little even
 // where no line joins them (hidden springs toward the best connected member of the cloud).
-const cloudOf = (d) => (d.topics?.[0] ? `t:${d.topics[0]}` : d.group ? `g:${d.group}` : '');
+// 0.39.1: an entry of a collection without a topic gathers with its collection
+const cloudOf = (d) => (d.topics?.[0] ? `t:${d.topics[0]}` : d.group ? `g:${d.group}` : d.type === 'item' && d.collection?.[0] ? `c:${d.collection[0]}` : '');
+const colLabel = (key) => { const c = arcNow?.collections.find((x) => x.id === key); return c ? colName(c, getLang()) : t('net.noCollection'); };
 
 // Types and areas present in the knowledge, for the filter (with how many of each).
 function present() {
@@ -231,6 +246,44 @@ export function renderNet(main, { slug = '' } = {}) {
   });
   net.layout.restore(positions);
   stage.append(net.el, legend, info, hint, empty);
+  // 0.39.1: your views, one per purpose (filters, colours, planes, a node in the middle), saved in the knowledge
+  const viewsRow = h('div', { class: 'net-views', role: 'group', 'aria-label': t('net.views') });
+  let views = [];
+  const VIEW_KEYS = ['mode', 'focus', 'depth', 'kinds', 'hideTypes', 'hideAreas', 'hideCols', 'project', 'colourBy', 'lonely', 'planes'];
+  const sameAs = (v) => VIEW_KEYS.every((k) => v[k] === undefined || JSON.stringify(v[k]) === JSON.stringify(state[k]));
+  const FIXED = [
+    { id: '_all', name: t('net.view.all'), state: { ...DEFAULT, kinds: KINDS } },
+    { id: '_cols', name: t('net.view.collections'), state: { ...DEFAULT, kinds: KINDS, colourBy: 'collection', planes: 'collection' } },
+  ];
+  function drawViews() {
+    const chip = (v, own) => {
+      const b = h('button', { type: 'button', class: `chip net-view-chip${sameAs(v.state) ? ' on' : ''}`, 'aria-pressed': String(sameAs(v.state)), dataset: { id: v.id }, text: v.name });
+      b.addEventListener('click', () => { Object.assign(state, JSON.parse(JSON.stringify(v.state))); if (!state.focus) state.mode = 'all'; update({ fit: true }); });
+      if (!own) return b;
+      const x = h('button', { type: 'button', class: 'chip-x net-view-del', 'aria-label': t('net.view.delete', { name: v.name }), html: icon('close') });
+      x.addEventListener('click', async () => {
+        await deleteView(v.id).catch(() => {});
+        views = views.filter((w) => w.id !== v.id);
+        drawViews();
+        toast(t('net.view.deleted', { name: v.name }), 'ok', 5000, { label: t('delete.undo'), run: async () => { await saveView(v.name, v.state); views = await loadViews(); drawViews(); } });
+      });
+      return h('span', { class: 'net-view-own' }, b, x);
+    };
+    const add = h('button', { type: 'button', class: 'chip net-view-add' }, iconEl('plus'), h('span', { text: t('net.view.save') }));
+    add.addEventListener('click', async () => {
+      const name = await promptDialog(t('net.view.save'), { label: t('net.view.name'), placeholder: t('net.view.namePh') });
+      if (!name || !String(name).trim()) return;
+      try {
+        await saveView(name, state);
+        views = await loadViews();
+        drawViews();
+        toast(t('net.view.saved', { name: String(name).trim() }), 'ok');
+      } catch (e) { console.warn(e); toast(t(String(e?.message) === 'no-knowledge' ? 'create.noKnowledge' : 'archive.failed'), 'error'); }
+    });
+    viewsRow.replaceChildren(h('span', { class: 'net-views-label muted small', text: t('net.views') }), ...FIXED.map((v) => chip(v, false)), ...views.map((v) => chip(v, true)), add);
+  }
+  loadViews().then((v) => { views = v; drawViews(); });
+  drawViews();
   box.append(bar, h('div', { class: 'net-body' }, stage, side));
   main.append(box);
 
@@ -246,7 +299,7 @@ export function renderNet(main, { slug = '' } = {}) {
   const filterBtn = h('button', { type: 'button', class: 'btn net-filter' }, iconEl('filter'), h('span', { text: t('net.filter') }), h('span', { class: 'count', hidden: true }));
   filterBtn.addEventListener('click', openFilter);
   const colourBtn = h('button', { type: 'button', class: 'btn net-colour' });
-  colourBtn.addEventListener('click', () => { state.colourBy = state.colourBy === 'type' ? 'area' : 'type'; update(); });
+  colourBtn.addEventListener('click', () => { state.colourBy = { type: 'area', area: 'collection', collection: 'type' }[state.colourBy] || 'type'; update(); });
   const planesBtn = h('button', { type: 'button', class: 'btn net-planes', title: t('net.planes.hint') });
   planesBtn.addEventListener('click', async () => {
     const pick = await actionSheet(t('net.planes'), PLANES.map((p) => ({ label: t(`net.planes.${p}`), value: p, icon: state.planes === p ? 'check' : 'dot' })));
@@ -268,7 +321,7 @@ export function renderNet(main, { slug = '' } = {}) {
     spinBtn);
   const moreBtn = h('button', { type: 'button', class: 'icon-btn net-more', 'aria-label': t('net.more'), title: t('net.more'), html: icon('more') });
   moreBtn.addEventListener('click', openMore);
-  bar.append(h('h1', { class: 'net-title', text: t('net.title') }), centreBtn, allBtn, depth, planesBtn, filterBtn, colourBtn, linkBtn, h('span', { class: 'net-gap' }), moreBtn);
+  bar.append(h('h1', { class: 'net-title', text: t('net.title') }), centreBtn, allBtn, depth, planesBtn, filterBtn, colourBtn, linkBtn, h('span', { class: 'net-gap' }), moreBtn, viewsRow);   // 0.39.1: the views as a row of their own under the buttons
   stage.append(zoom);   // zoom, show all, from the front: floating at the edge of the picture
 
   function paintBar() {
@@ -283,12 +336,13 @@ export function renderNet(main, { slug = '' } = {}) {
     depthIn.max = String(maxDepth());
     depthIn.value = String(Math.min(state.depth, maxDepth()));
     depthVal.textContent = `${depthIn.value} / ${maxDepth()}`;
-    const active = (KINDS.length - state.kinds.length) + state.hideTypes.filter((x) => x !== 'research').length + state.hideAreas.length + (state.project ? 1 : 0) + (state.lonely ? 1 : 0);
+    const active = (KINDS.length - state.kinds.length) + state.hideTypes.filter((x) => x !== 'research').length + state.hideAreas.length + (state.hideCols || []).length + (state.project ? 1 : 0) + (state.lonely ? 1 : 0);
     const c = filterBtn.querySelector('.count');
     c.hidden = !active; c.textContent = String(active);
     planesBtn.replaceChildren(iconEl('blocks'), h('span', { text: t(`net.planes.short.${state.planes}`) }));
-    colourBtn.replaceChildren(iconEl('palette'), h('span', { text: t(state.colourBy === 'type' ? 'net.byType.short' : 'net.byArea.short') }));
-    colourBtn.title = `${t(state.colourBy === 'type' ? 'net.byType' : 'net.byArea')} · ${t('net.colour.hint')}`;
+    const by = { type: 'net.byType', area: 'net.byArea', collection: 'net.byCollection' }[state.colourBy] || 'net.byType';
+    colourBtn.replaceChildren(iconEl('palette'), h('span', { text: t(`${by}.short`) }));
+    colourBtn.title = `${t(by)} · ${t('net.colour.hint')}`;
     planesBtn.title = `${t(`net.planes.${state.planes}`)} · ${t('net.planes.hint')}`;
     linkBtn.setAttribute('aria-pressed', String(net.linkMode));
     linkBtn.classList.toggle('on', net.linkMode);
@@ -309,6 +363,7 @@ export function renderNet(main, { slug = '' } = {}) {
     empty.hidden = s.list.length > 0;
     empty.textContent = t(state.mode === 'focus' ? 'net.empty.focus' : 'net.empty');
     paintLegend(s);
+    drawViews();
     // show everything once the dots stand still (and a first time soon, so the picture does not start empty)
     if (fit) { fitWhenSettled = true; setTimeout(fitNow, 260); }
   }
@@ -319,14 +374,14 @@ export function renderNet(main, { slug = '' } = {}) {
     // 0.37.3: the most frequent kinds first (before: the first nine met, so the 160 snippets had no entry)
     const seen = new Map();
     for (const nd of s.list) {
-      const key = state.colourBy === 'type' ? nd.type : nd.area || '-';
+      const key = state.colourBy === 'type' ? nd.type : state.colourBy === 'collection' ? nd.col : nd.area || '-';
       const was = seen.get(key);
       seen.set(key, { colour: was?.colour || nd.colour, n: (was?.n || 0) + 1 });
     }
     const items = [...seen].sort((a, b) => b[1].n - a[1].n).slice(0, 9).map(([key, { colour }]) => {
       const dot = h('span', { class: 'net-dot' });
       dot.style.setProperty('--c', colourVar(colour));
-      return h('span', { class: 'net-legend-item' }, dot, h('span', { text: state.colourBy === 'type' ? typeLabel(key) : areaLabel(key) }));
+      return h('span', { class: 'net-legend-item' }, dot, h('span', { text: state.colourBy === 'type' ? typeLabel(key) : state.colourBy === 'collection' ? colLabel(key) : areaLabel(key) }));
     });
     legend.replaceChildren(...items);
   }
@@ -395,15 +450,19 @@ export function renderNet(main, { slug = '' } = {}) {
     const kinds = KINDS.map((k) => check(t(`net.kind.${k}`), state.kinds.includes(k), (on) => { state.kinds = on ? [...new Set([...state.kinds, k])] : state.kinds.filter((x) => x !== k); }));
     const types = p.types.map(([ty, n]) => check(`${typeLabel(ty)} (${n})`, !state.hideTypes.includes(ty), (on) => { state.hideTypes = toggleIn(state.hideTypes, ty, on); }, typeColour(ty)));
     const areas = p.areas.map(([a, n]) => check(`${areaLabel(a)} (${n})`, !state.hideAreas.includes(a), (on) => { state.hideAreas = toggleIn(state.hideAreas, a, on); }, a === '-' ? 'slate' : areaColour(a)));
+    // 0.39.1: the collections of the archive (with how many of each); "in no collection" too
+    const colCount = new Map();
+    for (const d of graph().nodes.values()) colCount.set(colKey(d), (colCount.get(colKey(d)) || 0) + 1);
+    const cols = [...colCount].sort((a, b) => (a[0] === '-') - (b[0] === '-') || b[1] - a[1]).map(([k, n]) => check(`${colLabel(k)} (${n})`, !(state.hideCols || []).includes(k), (on) => { state.hideCols = toggleIn(state.hideCols || [], k, on); }, k === '-' ? 'slate' : arcNow?.collections.find((c) => c.id === k)?.color || 'slate'));
     const proj = h('select', { class: 'field net-project' }, h('option', { value: '', text: t('net.project.any') }),
       ...p.projects.map((d) => h('option', { value: d.slug, text: nodeTitle(d), selected: d.slug === state.project })));
     proj.addEventListener('change', () => { state.project = proj.value; update({ fit: true }); });
     const lonely = check(t('net.lonely'), state.lonely, (on) => { state.lonely = on; });
     const reset = h('button', { type: 'button', class: 'btn small', text: t('net.filter.reset') });
-    reset.addEventListener('click', () => { Object.assign(state, { kinds: KINDS, hideTypes: DEFAULT.hideTypes, hideAreas: [], project: '', lonely: false }); update({ fit: true }); closeSheet(); openFilter(); });
+    reset.addEventListener('click', () => { Object.assign(state, { kinds: KINDS, hideTypes: DEFAULT.hideTypes, hideAreas: [], hideCols: [], project: '', lonely: false }); update({ fit: true }); closeSheet(); openFilter(); });
     const body = h('div', { class: 'net-filter-body' },
       h('label', { class: 'set-field' }, h('span', { class: 'field-label', text: t('net.project') }), proj),
-      group(t('net.kinds'), kinds), group(t('net.types'), types), group(t('net.areas'), areas), lonely, h('div', { class: 'btn-row' }, reset));
+      arcNow ? group(t('net.collections'), cols) : null, group(t('net.kinds'), kinds), group(t('net.types'), types), group(t('net.areas'), areas), lonely, h('div', { class: 'btn-row' }, reset));
     const { close: closeSheet } = openSheet(t('net.filter'), body);
   }
 
@@ -448,7 +507,19 @@ export function renderNet(main, { slug = '' } = {}) {
   main.cleanup = () => { stopRel(); net.destroy(); for (const k of Object.keys(hooks)) delete window[k]; };
 
   update({ fit: true });
+  // 0.39.1: the collections come a moment later; a picture by collection is drawn again then
+  loadArchive().then((a) => {
+    arcNow = a;
+    if (box.isConnected && (state.colourBy === 'collection' || state.planes === 'collection' || state.hideCols.length)) update({ fit: true });
+  }).catch(() => {});
   requestAnimationFrame(() => net.el.focus({ preventScroll: true }));
+}
+
+// 0.39.1: open the network showing the archive: coloured and in planes by collection; with only: just that collection
+export function showArchiveInNet(only = '', allIds = []) {
+  const s = { ...DEFAULT, ...loadPref('net.view', {}) };
+  Object.assign(s, { mode: 'all', focus: '', colourBy: 'collection', planes: only ? 'auto' : 'collection', hideCols: only ? [...allIds.filter((id) => id !== only), '-'] : [], hideTypes: ['research'], project: '', lonely: !!only });
+  savePref('net.view', s);
 }
 
 function areaLabel(a) {

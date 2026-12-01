@@ -4142,3 +4142,13 @@ a.ar-tool:hover { color: var(--light); }
 a.ar-new, a.ar-open-view, a.ar-use-tool { text-decoration: none; }
 a.ar-use-tool { color: var(--fg); }
 .ar-use-tool.is-static { opacity: 0.75; }
+/* ------------------------------------------------------------------ 0.39.1 Netz: Ansichten */
+.net-views { display: flex; align-items: center; gap: 6px; padding: 4px 0 8px; overflow-x: auto; scrollbar-width: none; flex: 0 0 auto; }
+.net-views::-webkit-scrollbar { display: none; }
+.net-views-label { flex: 0 0 auto; margin-right: 2px; }
+.net-view-chip, .net-view-add { flex: 0 0 auto; white-space: nowrap; }
+.net-view-chip.on { background: color-mix(in srgb, var(--light) 18%, var(--panel)); border-color: var(--light); }
+.net-view-own { display: inline-flex; align-items: center; flex: 0 0 auto; }
+.net-view-add { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.net-view-add .icon svg { width: 14px; height: 14px; }
+.net-bar .net-views { flex: 1 1 100%; min-width: 0; padding: 2px 2px 0; }

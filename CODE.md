@@ -304,3 +304,13 @@ Zweite Etappe aus etappen-ab-038.md. Ziel: ein Ort für alle Sammlungen, neue Sa
 - **Leiste:** Gruppe „Wissen“ heißt „Archiv“, mit Übersicht, Formeln, Spickzettel, Netz (modules.js `archive`, shell.js `RAIL_GROUPS`, `VIEWS.archive`).
 - **Spickzettel:** Gruppen-Chips auf die acht häufigsten eingeklappt (plus die gewählte), „+ n weitere“ / „weniger“.
 - nodes.js `summary`: `collection`, `fromTool`. Texte `archive.*`, `create.entry*`, `cheatsheet.groups.*`, `collect.keptAgain`, `kladde.snip.*Archive*`; CSS styles.css „0.39.0“; sw.js 0.39.0 mit archive.js, archive-view.js.
+
+## 0.39.1 Archiv in der Leiste, Netz nach Sammlungen, Ansichten (01.12.)
+
+ENTE (14:17): „Die extra Shortcuts an der Seite für die Snippets und Formeln können weg … Deswegen wollte ich eine Overview und dann ein Network, wo man alles sieht (also von jeder Library)“; (14:19) „Also mit Filter, ich will ja eine manuelle Ansicht für jeden Purpose“; (14:23) den Knopf „Übersicht“ nennen, die Überschrift bleibt „Archiv“.
+
+- **Leiste:** unter „Archiv“ nur „Übersicht“ (Knopf des Archivs, `rail.archive`) und „Netz“. Formelsammlung und Spickzettel haben `inArchive: true` (modules.js): nicht in der Leiste, sie öffnen aus der Übersicht („In … öffnen“), über ⌘K und Links; auf ihren Seiten und Knoten leuchtet „Übersicht“.
+- **Netz nach Sammlungen** (net-view.js): Farben „Sammlung“ (Knopf Farben: Typ → Bereich → Sammlung), Ebenen „Sammlungen“ (eine je Sammlung), Filter-Gruppe „Sammlungen“ zuerst (mit Zahlen und „in keiner Sammlung“, `hideCols`), Einträge ohne Thema sammeln sich als Wolke ihrer Sammlung. Die Sammlungen kommen über `loadArchive` (einmal, dann wird neu gezeichnet).
+- **Ansichten** (services/net-views.js, neu): eine Zeile „Ansichten“ unter den Knöpfen: „Alles“, „Nach Sammlungen“ und deine eigenen; „Ansicht speichern“ merkt Filter, Farben, Ebenen, Mitte, Tiefe, Projekt unter einem Namen in `net/views.json` im Wissen (synct), × löscht mit Rückgängig, die passende Ansicht ist markiert.
+- **Archiv › „Im Netz“** (Übersicht: alles nach Sammlungen; Sammlung: nur diese, `showArchiveInNet`).
+- Texte `net.byCollection*`, `net.planes.*collection`, `net.collections`, `net.noCollection`, `net.view*`, `archive.inNet`; CSS „0.39.1“; sw.js 0.39.1 mit net-views.js.

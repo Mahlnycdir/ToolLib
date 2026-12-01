@@ -3403,5 +3403,21 @@
   "create.entry.hint": { "en": "into one of your collections", "de": "in eine deiner Sammlungen" },
   "create.entry.cmd": { "en": "New archive entry", "de": "Neuer Eintrag ins Archiv" },
   "archive.noOwn": { "en": "No collection of your own yet.", "de": "Noch keine eigene Sammlung." },
-  "archive.pickCollection": { "en": "Into which collection?", "de": "In welche Sammlung?" }
+  "archive.pickCollection": { "en": "Into which collection?", "de": "In welche Sammlung?" },
+  "net.byCollection": { "en": "By collection", "de": "Nach Sammlung" },
+  "net.byCollection.short": { "en": "Collection", "de": "Sammlung" },
+  "net.planes.collection": { "en": "A plane per collection of the archive", "de": "Eine Ebene je Sammlung des Archivs" },
+  "net.planes.short.collection": { "en": "Collections", "de": "Sammlungen" },
+  "net.collections": { "en": "Collections", "de": "Sammlungen" },
+  "net.noCollection": { "en": "in no collection", "de": "in keiner Sammlung" },
+  "archive.inNet": { "en": "In the network", "de": "Im Netz" },
+  "net.views": { "en": "Views", "de": "Ansichten" },
+  "net.view.all": { "en": "Everything", "de": "Alles" },
+  "net.view.collections": { "en": "By collection", "de": "Nach Sammlungen" },
+  "net.view.save": { "en": "Save view", "de": "Ansicht speichern" },
+  "net.view.name": { "en": "Name of the view", "de": "Name der Ansicht" },
+  "net.view.namePh": { "en": "e.g. Thesis: anomalies and loops", "de": "z. B. Masterarbeit: Anomalien und Schleifen" },
+  "net.view.saved": { "en": "View “{name}” saved", "de": "Ansicht „{name}“ gespeichert" },
+  "net.view.delete": { "en": "Delete view {name}", "de": "Ansicht {name} löschen" },
+  "net.view.deleted": { "en": "View “{name}” deleted", "de": "Ansicht „{name}“ gelöscht" }
 }
