@@ -560,11 +560,11 @@ export function renderResearch(main) {
     sources.replaceChildren(...sourceChips(false));
     const s = researchSettings();
     const missing = [!hasFetcher(s) && (sourceOn('arxiv', s) || sourceOn('doab', s)) ? t('research.missing.fetcher') : '', !s.openalexKey && sourceOn('openalex', s) ? t('research.missing.key') : ''].filter(Boolean);
-    filterPanel.replaceChildren(filters, h('p', { class: 'muted small rs-src-hint', text: t('research.sourcesHint') }), sources,
+    filterPanel.replaceChildren(...[filters, h('p', { class: 'muted small rs-src-hint', text: t('research.sourcesHint') }), sources,
       missing.length ? h('p', { class: 'rs-line info' }, iconEl('info'), h('span', { text: t('research.missing', { list: missing.join(', ') }) })) : null,
       h('div', { class: 'rs-panel-foot' },
         h('a', { class: 'small', href: '#/settings/research', text: t('research.settings') }),
-        !solo() && !isIos() && !narrow() ? h('button', { type: 'button', class: 'link-btn small', onclick: openWindow, text: t('research.ownWindow') }) : null));
+        !solo() && !isIos() && !narrow() ? h('button', { type: 'button', class: 'link-btn small', onclick: openWindow, text: t('research.ownWindow') }) : null)].filter(Boolean));
   }
   function drawSrcBar() {
     const papers = !learning();
@@ -588,7 +588,8 @@ export function renderResearch(main) {
       const stat = st.result?.status?.[src.id];
       let state = on ? 'idle' : 'off';
       let text = '';
-      if (on && stat) {
+      // 0.40.4: a source that was off at the last search and is on now shows as on (not the old "off" of that search)
+      if (on && stat && stat.state !== 'off') {
         state = stat.state;
         if (stat.state === 'ok') text = String(stat.n);
         else if (stat.state === 'none') text = '0';

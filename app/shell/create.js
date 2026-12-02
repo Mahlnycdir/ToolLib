@@ -54,17 +54,17 @@ const needsKnowledge = () => {
 };
 
 // Catches a thought. In a project (or with one in focus) it goes there, otherwise into the inbox.
-export async function newNote({ text = '', project = '', ask = true, go } = {}) {
+export async function newNote({ text = '', project = '', ask = true, go, general = false } = {}) {
   if (needsKnowledge()) return null;
-  if (!project) project = hereProject()?.path || '';
-  const into = project ? nodeByPath(project) : focusProject();
+  if (!project && !general) project = hereProject()?.path || '';
+  const into = project ? nodeByPath(project) : general ? null : focusProject();
   let body = text;
   if (ask || !body.trim()) {
     body = await noteDialog({ text, target: into ? t('note.intoFocus', { title: into.title }) : t('note.intoInbox') });
     if (!body) return null;
   }
   try {
-    const path = await capture(body, { project });
+    const path = await capture(body, { project, inbox: general && !project });
     toast(into ? t('note.keptIn', { title: into.title }) : t('note.keptInbox'), 'ok');
     return path;
   } catch (e) { return failed(e); }
@@ -136,9 +136,9 @@ export function newSnippet({ go, code = '', title = '' } = {}) {
 }
 
 // A page (0.16.0): it belongs to a project, the one in focus or the one you pick; its pages open with the new page.
-export async function newPage({ go, title = '', project = '' } = {}) {
+export async function newPage({ go, title = '', project = '', general = false } = {}) {
   if (needsKnowledge()) return null;
-  let target = project || hereProject()?.path || focusProject()?.path || '';
+  let target = project || (general ? '' : hereProject()?.path || focusProject()?.path || '');
   if (!target) {
     const list = projects().filter((p) => p.state !== 'done');
     const v = await actionSheet(t('create.page.where'), [...list.map((p) => ({ label: p.title, value: p.path, icon: 'target' })), '-', { label: t('research.into.new'), value: '__new', icon: 'plus' }]);
@@ -191,7 +191,18 @@ export function createMenu({ go, paint } = {}) {
   const focus = here || focusProject();
   const grid = h('div', { class: 'create-grid' });
   let close = null;
-  const start = (c) => { close?.(true); if (here && c.id !== 'project') routeNextTo(here.path); setTimeout(() => c.run({ go, ...(here ? { project: here.path } : {}) }), 30); };
+  // 0.40.4: where it goes: the project here or in focus is chosen, another one or none ("general") can be picked
+  const open = projects().filter((p) => p.state !== 'done' && !p.conflict);
+  let into = focus?.path || '';
+  const intoSel = h('select', { class: 'field create-into-sel', id: 'create-into', 'aria-label': t('create.into') },
+    h('option', { value: '', text: t('create.general') }), ...open.map((p) => h('option', { value: p.path, text: p.title })));
+  intoSel.value = into;
+  intoSel.addEventListener('change', () => { into = intoSel.value; });
+  const start = (c) => {
+    close?.(true);
+    if (c.id !== 'project') routeNextTo(into || false);
+    setTimeout(() => c.run({ go, project: into, general: !into }), 30);
+  };
   for (const c of CREATORS) {
     const tile = iconEl(c.icon, 'tile');
     paint?.(tile, c.accent);
@@ -199,7 +210,7 @@ export function createMenu({ go, paint } = {}) {
       tile, h('span', { class: 'create-text' }, h('span', { class: 'create-label', text: t(`create.${c.id}`) }), h('span', { class: 'create-hint muted small', text: t(`create.${c.id}.hint`) })),
       h('kbd', { text: c.key.toUpperCase() })));
   }
-  const body = h('div', {}, focus ? h('p', { class: 'create-focus small' }, iconEl('target'), h('span', { text: t(here ? 'create.intoHere' : 'create.intoFocus', { title: focus.title }) })) : h('p', { class: 'muted small', text: t('create.noFocus') }), grid);
+  const body = h('div', {}, h('label', { class: 'create-into small', for: 'create-into' }, iconEl('target'), h('span', { text: t('create.into') }), intoSel), grid);
   const onKey = (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const c = CREATORS.find((x) => x.key === e.key.toLowerCase());

@@ -11,6 +11,7 @@ import { t, getLang } from '../i18n/i18n.js';
 import {
   EVERY, KINDS, ROWS, cleanQuery, collectRunning, emptyQuery, exprOf, fixedFor, hostOf, listQueries, onQueries, recompute,
   removeQuery, runQuery, saveQuery, stopQuery, tableMarkdown, confirmRows, isHidden, visibleRows, hideRow, deleteRow, restoreRow,
+  nameRegex, spellings, findValues, nearName,
 } from '../services/collect.js';
 import { canWebSearch, hasFetcher } from '../services/research.js';
 import { keepCollected } from '../services/archive.js';
@@ -43,6 +44,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
   const root = h('section', { class: 'cl', 'aria-label': t('research.task.collect') });
   // 0.37.4: an example brings a whole query (where, what, rows, how often)
   let q = preset ? { ...cleanQuery(preset), id: '' } : emptyQuery(title);
+  let trySample = '';   // the text you try name and variables on (not saved)
   let view = 'table';
   let progress = null;
   let chartX = ''; let chartY = '';
@@ -68,7 +70,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     const name = h('input', { class: 'cl-title', type: 'text', value: q.title, placeholder: t('collect.title.placeholder'), 'aria-label': t('collect.title.placeholder'), maxlength: '100' });
     name.addEventListener('input', () => { q.title = name.value; changed(); });
     const r = q.result;
-    const meta = r ? t('collect.meta', { ago: ago(r.fetched), pages: r.pages, rows: r.rows.length }) : t('collect.meta.none');
+    const meta = r ? t('collect.meta', { ago: ago(r.fetched), pages: r.pages, rows: r.rows.length }) + (r.without ? ` · ${t('collect.without', { n: r.without })}` : '') : t('collect.meta.none');
     head.replaceChildren(
       h('div', { class: 'cl-kicker small', text: t('research.task.collect') }),
       name,
@@ -108,6 +110,49 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     const where = card('collect.where', pages, add, search, searchHint,
       h('div', { class: 'cl-row' }, depth, h('label', { class: 'cl-max-l small' }, h('span', { class: 'muted', text: t('collect.where.max') }), max)));
 
+    // 0.40.4: the name a page must have (a product), its spellings found by themselves; values near it if you like
+    if (!q.name) q.name = { text: '', near: false };
+    const nm = h('input', { class: 'field small cl-name', type: 'text', value: q.name.text, placeholder: t('collect.name.placeholder'), 'aria-label': t('collect.name'), spellcheck: 'false', autocapitalize: 'off' });
+    const nmInfo = h('p', { class: 'muted small cl-name-info' });
+    const showName = () => {
+      const re = nameRegex(q.name.text);
+      nmInfo.replaceChildren();
+      nm.classList.toggle('bad', re instanceof Error);
+      if (!q.name.text.trim()) { nmInfo.textContent = t('collect.name.hint'); return; }
+      if (re instanceof Error) { nmInfo.textContent = t('collect.name.bad', { error: re.message }); return; }
+      nmInfo.append(h('span', { text: `${t('collect.name.pattern')} ` }), h('code', { class: 'cl-re', text: spellings(q.name.text) }));
+      if (!q.where.search && q.name.text.trim()) nmInfo.append(h('span', { text: ` · ${t('collect.name.searches')}` }));
+    };
+    nm.addEventListener('input', () => { q.name.text = nm.value; showName(); changed(); tryIt(); });
+    const near = h('input', { type: 'checkbox', class: 'cl-near', checked: q.name.near ? true : null });
+    near.addEventListener('change', () => { q.name.near = near.checked; changed(); tryIt(); });
+    showName();
+    const nameCard = card('collect.name', nm, nmInfo, h('label', { class: 'cl-check small' }, near, h('span', { text: t('collect.name.near') })));
+    // a sample to try name and variables on, right here (pasted text of a page)
+    const sample = h('textarea', { class: 'field small cl-sample', rows: '3', placeholder: t('collect.try.placeholder'), 'aria-label': t('collect.try') });
+    sample.value = trySample;
+    const tryOut = h('div', { class: 'cl-try-out small', 'aria-live': 'polite' });
+    function tryIt() {
+      trySample = sample.value;
+      tryOut.replaceChildren();
+      if (!sample.value.trim()) return;
+      let text = sample.value;
+      const re = q.name.text ? nameRegex(q.name.text) : null;
+      if (re && !(re instanceof Error)) {
+        const hits = [...text.matchAll(re)].map((m) => m[0]);
+        tryOut.append(h('p', { class: hits.length ? 'ok' : 'warn', text: hits.length ? t('collect.try.name', { n: hits.length, list: [...new Set(hits)].slice(0, 5).join(', ') }) : t('collect.try.noName') }));
+        if (!hits.length) return;
+        if (q.name.near) text = nearName(text, re);
+      }
+      const vars = cleanQuery(q).vars;
+      const found = findValues(text, vars);
+      for (const v of vars) tryOut.append(h('p', {}, h('b', { text: `${v.name}: ` }), h('span', { class: found[v.name].length ? '' : 'muted', text: found[v.name].length ? found[v.name].slice(0, 5).join(' · ') : t('collect.try.none') })));
+    }
+    sample.addEventListener('input', tryIt);
+    const tryCard = card('collect.try', sample, tryOut);
+    tryCard.querySelector('.cl-card-t').after(h('p', { class: 'muted small cl-hint', text: t('collect.try.hint') }));
+    tryIt();
+
     // what: variables
     const vars = h('div', { class: 'cl-vars' }, ...q.vars.map((v, i) => varRow(v, i)));
     const addVar = h('button', { type: 'button', class: 'link-btn small cl-add-var' }, iconEl('plus'), h('span', { text: t('collect.var.add') }));
@@ -144,7 +189,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     every.addEventListener('change', () => { q.every = every.value; changed(); drawQueries(); });
     const prog = progress ? h('p', { class: 'muted small cl-progress', role: 'status' }, iconEl('refresh', 'spin'), h('span', { text: t('collect.progress', progress) })) : null;
     const noFetch = !hasFetcher() ? h('p', { class: 'muted small cl-hint', text: t('collect.noFetcher') }) : null;
-    left.replaceChildren(...[where, what, fx, h('div', { class: 'cl-go-row' }, go, every), prog, noFetch].filter(Boolean));
+    left.replaceChildren(...[where, nameCard, what, fx, tryCard, h('div', { class: 'cl-go-row' }, go, every), prog, noFetch].filter(Boolean));
   }
   function varRow(v, i) {
     const name = h('input', { class: 'field small cl-var-name', type: 'text', value: v.name, placeholder: t('collect.var.name'), 'aria-label': t('collect.var.name') });

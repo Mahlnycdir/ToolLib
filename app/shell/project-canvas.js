@@ -122,7 +122,13 @@ export function projectCanvas(p, ctx) {
     hint.hidden = !m;
     if (m === 'thread') { state.insertAt = -1; threadHint(); }
     else if (m === 'link') {
-      const ready = h('button', { type: 'button', class: 'btn small primary pc-done', text: t('canvas.done') });
+      // 0.40.4: the thread as a document
+    const asDoc = state.thread.length ? h('button', { type: 'button', class: 'btn small pc-doc', title: t('doc.fromThread.hint') }, iconEl('outline'), h('span', { text: t('doc.fromThread') })) : null;
+    asDoc?.addEventListener('click', async () => {
+      const { newDocument } = await import('./doc-view.js');
+      await newDocument({ project: p.path, title: t('doc.threadTitle', { project: p.title }), items: state.thread.map((slug) => ({ kind: 'card', slug, show: null })), go: ctx.go || ((x) => { location.hash = x.slice(1); }) });
+    });
+    const ready = h('button', { type: 'button', class: 'btn small primary pc-done', text: t('canvas.done') });
       ready.addEventListener('click', () => setMode(''));
       hint.replaceChildren(h('span', { text: t('canvas.link.on') }), ready);
     }
@@ -573,9 +579,15 @@ export function projectCanvas(p, ctx) {
     });
     const suggest = h('button', { type: 'button', class: 'btn small pc-suggest', title: t('canvas.thread.suggest.hint') }, iconEl('wand'), h('span', { text: t('canvas.thread.suggest') }));
     suggest.addEventListener('click', () => suggestNow());
+    // 0.40.4: the thread as a document
+    const asDoc = state.thread.length ? h('button', { type: 'button', class: 'btn small pc-doc', title: t('doc.fromThread.hint') }, iconEl('outline'), h('span', { text: t('doc.fromThread') })) : null;
+    asDoc?.addEventListener('click', async () => {
+      const { newDocument } = await import('./doc-view.js');
+      await newDocument({ project: p.path, title: t('doc.threadTitle', { project: p.title }), items: state.thread.map((slug) => ({ kind: 'card', slug, show: null })), go: ctx.go || ((x) => { location.hash = x.slice(1); }) });
+    });
     const ready = h('button', { type: 'button', class: 'btn small primary pc-done', text: t('canvas.done') });
     ready.addEventListener('click', () => setMode(''));
-    hint.replaceChildren(h('span', { class: 'pc-hint-t', text: t('canvas.thread.on') }), place, over, suggest, clear, ready);
+    hint.replaceChildren(...[h('span', { class: 'pc-hint-t', text: t('canvas.thread.on') }), place, over, asDoc, suggest, clear, ready].filter(Boolean));
   }
   function setInsert(at) {
     state.insertAt = at < 0 || at >= state.thread.length ? -1 : at;

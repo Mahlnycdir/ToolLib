@@ -7,6 +7,11 @@
 //   what      variables: a name, a kind (text, number, price, link) and an expression (a regular expression; its
 //             first group is the value). Without an expression the name itself is looked for, and the value of its
 //             kind after it ("Genauigkeit ±0,3 °C" → 0.3 for a number called Genauigkeit)
+//   name      0.40.4 (ENTE: "nach einem Produkt Ausschau halten mittels Namensfilter … Abwandlungen mittels Regex"):
+//             what a page must name to count (a product, a part). Plain words find their spellings by themselves
+//             (case, spaces, hyphens, ä/ae, ß/ss; "ESP32-S3 | ESP32S3" for alternatives); with regex signs it is a
+//             regular expression of its own. "near": values only from around the name. Without a search of its own
+//             the web search looks for the name.
 //   fixed     values you set (Menge = 3, Versand = 4,95) and formulas over the variables (Gesamt = Menge · Preis +
 //             Versand), worked out for every row
 //   rows      one row per page (the first hit of each variable), one row per hit (the n-th hit of every variable),
@@ -54,6 +59,7 @@ export function cleanQuery(q = {}) {
     },
     vars,
     fixed,
+    name: { text: str(q.name?.text, 200), near: q.name?.near === true },
     rows: ROWS.includes(q.rows) ? q.rows : 'page',
     every: EVERY.includes(q.every) ? q.every : 'off',
     widget: q.widget === true,
@@ -74,6 +80,7 @@ function cleanResult(r) {
     pages: num(r.pages, 0, 999, 0),
     missing: Object.fromEntries(Object.entries(r.missing || {}).slice(0, 40).map(([k, v]) => [str(k, 40), num(v, 0, 999, 0)])),
     errors: (Array.isArray(r.errors) ? r.errors : []).slice(0, 60).map((e) => ({ url: str(e?.url, 600), code: str(e?.code, 40) })),
+    without: num(r.without, 0, 999, 0),
   };
 }
 // a new query to fill in: one empty variable row to start with (the file never keeps rows without a name)
@@ -142,13 +149,44 @@ const VALUE = {
   text: '([^\\n|]{1,80})',
 };
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// 0.40.4: the spellings of a name: "ESP32-S3" also finds "esp32 s3", "ESP32S3"; "Größe" also "Groesse", "GROSSE";
+// "A | B" are alternatives. With regex signs (\ [ ] ( ) ? * + { } ^ $) it is taken as a regular expression as it is.
+const LOOKS_RE = /[\\[\](){}?*+^$]/;
+const UMLAUT = { ä: '(?:ä|ae)', ö: '(?:ö|oe)', ü: '(?:ü|ue)', ß: '(?:ß|ss)', Ä: '(?:Ä|Ae)', Ö: '(?:Ö|Oe)', Ü: '(?:Ü|Ue)' };
+export function spellings(text) {
+  const src = String(text || '').trim();
+  if (!src) return '';
+  if (LOOKS_RE.test(src)) return src;
+  return src.split('|').map((alt) => alt.trim()).filter(Boolean).map((alt) => {
+    // tokens: letter runs and digit runs; between them any of nothing, space, hyphen, underscore, dot, slash
+    const parts = alt.normalize('NFC').match(/[A-Za-zÀ-ÖØ-öø-ÿß]+|\d+(?:[.,]\d+)?|[^\sA-Za-zÀ-ÖØ-öø-ÿß\d_\-./]+/g) || [];
+    return parts.map((p) => [...p].map((c) => UMLAUT[c] || escapeRe(c)).join('')).join('[\\s\\-_./]*');
+  }).join('|');
+}
+export function nameRegex(text, flags = 'gi') {
+  const src = spellings(text);
+  if (!src) return null;
+  try { return new RegExp(src, flags); } catch (e) { return e; }
+}
+// The text around every place the name stands (±radius characters), joined; '' when the name is not there
+export function nearName(text, re, radius = 400) {
+  if (!re || re instanceof Error) return text;
+  const spans = [];
+  re.lastIndex = 0;
+  for (const m of String(text).matchAll(re)) {
+    const a = Math.max(0, m.index - radius); const b = Math.min(text.length, m.index + m[0].length + radius);
+    if (spans.length && a <= spans.at(-1)[1]) spans.at(-1)[1] = b; else spans.push([a, b]);
+    if (spans.length > 50) break;
+  }
+  return spans.map(([a, b]) => text.slice(a, b)).join('\n…\n');
+}
 // The expression of a variable: yours, else its name followed by a value of its kind. Returns a RegExp or an Error.
 export function exprOf(v) {
   let src = v.expr;
   if (!src) {
     if (v.kind === 'price' && !v.name) src = VALUE.price;
     else if (v.kind === 'link') src = VALUE.link;
-    else src = `${escapeRe(v.name)}\\s*(?:[:=]|ist|is)?[^\\S\\n]*${v.kind === 'text' ? VALUE.text : `[^\\d\\n±+-]{0,30}?${VALUE[v.kind]}`}`;
+    else src = `(?:${spellings(v.name)})\\s*(?:[:=]|ist|is)?[^\\S\\n]*${v.kind === 'text' ? VALUE.text : `[^\\d\\n±+-]{0,30}?${VALUE[v.kind]}`}`;
 
   }
   try { return new RegExp(src, 'gi'); } catch (e) { return e; }
@@ -239,6 +277,15 @@ export function fixedFor(q) {
 
 // The rows of one page
 export function rowsOf(q, page, title, text, { offered = [] } = {}) {
+  // 0.40.4: a page must name what you look for (in its text or title); "near": only the text around the name counts
+  const nre = q.name?.text ? nameRegex(q.name.text) : null;
+  if (nre && !(nre instanceof Error)) {
+    nre.lastIndex = 0;
+    const inText = nre.test(text);
+    nre.lastIndex = 0;
+    if (!inText && !nre.test(String(title || ''))) return null;
+    if (q.name.near && inText) text = nearName(text, nre);
+  }
   const found = findValues(text, q.vars);
   // 0.37.4: the price the shop states for its product (schema.org offers, meta tags) comes first for a price without
   // its own expression: it is the price of the product, not of a delivery, an accessory or an advertisement
@@ -289,11 +336,13 @@ const pause = (ms, signal) => new Promise((ok, no) => { const t = setTimeout(ok,
 // The addresses to look at: your pages, the hits of the search, and with depth 1 the links of those pages on their site
 async function startPages(q, { signal }) {
   const list = [...q.where.pages];
-  if (q.where.search && canWebSearch()) {
+  // 0.40.4: no search of its own, but a name: the web is searched for the name (its first spelling, without regex signs)
+  const words = q.where.search || (q.name?.text ? q.name.text.split('|')[0].replace(/[\\[\](){}?*+^$]/g, ' ').replace(/\s+/g, ' ').trim() : '');
+  if (words && canWebSearch()) {
     try {
       // looking for a price: the search asks for prices too ("Bambu Lab P2S" → "Bambu Lab P2S Preis")
-      const wantsPrice = q.vars.some((v) => v.kind === 'price') && !/preis|price|kosten|€/i.test(q.where.search);
-      const r = await webSearch(wantsPrice ? `${q.where.search} Preis` : q.where.search, { signal });
+      const wantsPrice = q.vars.some((v) => v.kind === 'price') && !/preis|price|kosten|€/i.test(words);
+      const r = await webSearch(wantsPrice ? `${words} Preis` : words, { signal });
       for (const x of r.results || []) if (isUrl(x.url) && !list.includes(x.url)) list.push(x.url);
     } catch (e) { if (signal?.aborted) throw e; }
   }
@@ -320,6 +369,7 @@ export async function runQuery(q0, { onProgress } = {}) {
   const errors = [];
   const seen = new Set();
   let pages = 0;
+  let without = 0;
   const now = new Date().toISOString();
   // a history keeps one row per page and fetch, with its time
   const stamp = (list) => (q.rows === 'history' ? list.slice(0, 1).map((r) => ({ ...r, at: now })) : list);
@@ -343,10 +393,11 @@ export async function runQuery(q0, { onProgress } = {}) {
       const { decodeHtml, htmlToDoc } = await import('./reader-html.js');
       const html = decodeHtml(page.bytes, ct);
       // 0.37.4: plain text and JSON (an API, wttr.in) are read as they are
-      if (/json|text\/plain|csv/.test(ct)) { rows.push(...stamp(rowsOf(q, url, hostOf(url), html))); continue; }
+      if (/json|text\/plain|csv/.test(ct)) { const got = rowsOf(q, url, hostOf(url), html); if (got) rows.push(...stamp(got)); else without += 1; continue; }
       let doc = null;
       try { doc = await htmlToDoc(html, page.finalUrl || url); } catch { errors.push({ url, code: 'parse' }); continue; }
-      rows.push(...stamp(rowsOf(q, url, doc.title || hostOf(url), plainOf(doc.markdown), { offered: offeredPrices(html) })));
+      const got = rowsOf(q, url, doc.title || hostOf(url), plainOf(doc.markdown), { offered: offeredPrices(html) });
+      if (got) rows.push(...stamp(got)); else without += 1;   // 0.40.4: the page does not name what you look for
       // depth 1: the links of this page on its own site (the whole site: a list at /liste links products at /p/…)
       if (depth < q.where.depth) {
         const scope = scopeFor(new URL(page.finalUrl || url));
@@ -373,8 +424,8 @@ export async function runQuery(q0, { onProgress } = {}) {
   const missing = {};
   const byPage = new Map();
   for (const r of rows) byPage.set(r.page, [...(byPage.get(r.page) || []), r]);
-  for (const v of q.vars) missing[v.name] = [...byPage.values()].filter((list) => list.every((r) => r.values[v.name] == null)).length + Math.max(0, pages - byPage.size);
-  q = await saveQuery({ ...q, result: { fetched: now, rows: [...kept, ...rows].slice(-HISTORY_MAX), pages, missing, errors } });
+  for (const v of q.vars) missing[v.name] = [...byPage.values()].filter((list) => list.every((r) => r.values[v.name] == null)).length + Math.max(0, pages - without - byPage.size);
+  q = await saveQuery({ ...q, result: { fetched: now, rows: [...kept, ...rows].slice(-HISTORY_MAX), pages, missing, errors, without } });
   tell();
   return q;
 }

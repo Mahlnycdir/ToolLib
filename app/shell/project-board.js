@@ -220,9 +220,15 @@ function board(p, members, ctx, sw = null) {
   // every section in the order of the thread
   const threadBtn = h('button', { type: 'button', class: 'btn small board-thread', title: t('thread.overview.hint') }, iconEl('thread'), h('span', { text: p.thread?.length ? t('board.thread.btn', { n: p.thread.length }) : t('canvas.thread') }));
   threadBtn.addEventListener('click', () => { let changed = false; openThread({ path, title: p.title, onChange: () => { changed = true; }, onClose: () => { if (changed) redraw(); } }); });
+  // 0.40.4: the red thread as a document (A4, PDF) right here, its cards in this order
+  const docBtn = p.thread?.length ? h('button', { type: 'button', class: 'btn small board-doc', title: t('doc.fromThread.hint') }, iconEl('outline'), h('span', { text: t('doc.fromThread') })) : null;
+  docBtn?.addEventListener('click', async () => {
+    const { newDocument } = await import('./doc-view.js');
+    await newDocument({ project: path, title: t('doc.threadTitle', { project: p.title }), items: p.thread.map((slug) => ({ kind: 'card', slug, show: null })), go: ctx.go || ((x) => { location.hash = x.slice(1); }) });
+  });
   const alignBtn = h('button', { type: 'button', class: 'btn small board-align', title: t('board.align.hint') }, iconEl('format'), h('span', { text: t('board.align') }));
   alignBtn.addEventListener('click', () => alignBoard(p, ctx));
-  const section = h('section', { class: 'board-wrap' }, h('div', { class: 'board-top' }, h('h2', { class: 'board-h' }, h('span', { text: t('board.title') }), h('span', { class: 'muted small board-hint', text: t(narrow() ? 'board.hint.touch' : 'board.hint') })), h('div', { class: 'board-top-end' }, sw, threadBtn, alignBtn, newSec)), topScroller(wrap), wrap);
+  const section = h('section', { class: 'board-wrap' }, h('div', { class: 'board-top' }, h('h2', { class: 'board-h' }, h('span', { text: t('board.title') }), h('span', { class: 'muted small board-hint', text: t(narrow() ? 'board.hint.touch' : 'board.hint') })), h('div', { class: 'board-top-end' }, sw, threadBtn, docBtn, alignBtn, newSec)), topScroller(wrap), wrap);
   boardThreads(section, wrap, p);
   return section;
 }

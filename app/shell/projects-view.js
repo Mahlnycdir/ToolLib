@@ -4,7 +4,7 @@
 import { pageHead } from './views.js';
 import { loadInkNote } from '../services/kladde-store.js';
 import { thumbnail } from '../services/ink.js';
-import { h, toast, confirmDialog, promptDialog, actionSheet, debounce, loadPref, savePref } from '../services/ui.js';
+import { copyText, h, toast, confirmDialog, promptDialog, actionSheet, debounce, loadPref, savePref } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { ACCENTS } from './modules.js';
@@ -473,7 +473,10 @@ export async function renderNote(main, path, ctx) {
     if (history.length > 1) history.back(); else go('#/home');
   };
   const btn = (key, iconName, fn, cls = '') => h('button', { type: 'button', class: `btn small ${cls}`, onclick: fn }, iconEl(iconName), h('span', { text: t(key) }));
-  box.append(view, selBtn, host, h('div', { class: 'btn-row note-actions' }, edit, dictate, saved),
+  // 0.40.4: the whole note to the clipboard, as you wrote it (Markdown)
+  const copyAll = h('button', { type: 'button', class: 'btn small note-copy' }, iconEl('copy'), h('span', { text: t('note.copyAll') }));
+  copyAll.addEventListener('click', async () => { const ok = await copyText(text); toast(t(ok ? 'node.copied' : 'node.copyFailed'), ok ? 'ok' : 'error'); });
+  box.append(view, selBtn, host, h('div', { class: 'btn-row note-actions' }, edit, dictate, copyAll, saved),
     h('h2', { text: t('note.then') }),
     h('div', { class: 'btn-row note-next' },
       btn('note.toProject', 'target', file, 'note-file'),

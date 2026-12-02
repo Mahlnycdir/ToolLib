@@ -26,6 +26,8 @@ const q = (v) => JSON.stringify(String(v));
 // the steps under "## Next" and their lights (0.28.0)
 export const STEP_STATUS = ['open', 'next', 'wait', 'done'];
 const STEP_LINE = /^- \[([ xX!>])\] (.*)$/;
+// 0.40.4: sub-steps sit indented under their step ("  - [ ] …"), like nested tasks in Obsidian
+const SUB_LINE = /^[ \t]{2,}- \[([ xX!>])\] (.*)$/;
 const STATUS_OF = { ' ': 'open', '!': 'next', '>': 'wait', x: 'done', X: 'done' };
 const MARK_OF = { open: ' ', next: '!', wait: '>', done: 'x' };
 const today = () => new Date().toISOString().slice(0, 10);
@@ -189,7 +191,9 @@ export async function loadProject(path) {
   if (s.next >= 0) {
     for (let i = s.next + 1; i < s.nextEnd; i++) {
       const m = s.lines[i].match(STEP_LINE);
-      if (m) { const status = STATUS_OF[m[1]]; steps.push({ text: m[2].trim(), done: status === 'done', status }); }
+      if (m) { const status = STATUS_OF[m[1]]; steps.push({ text: m[2].trim(), done: status === 'done', status, subs: [] }); continue; }
+      const sub = s.lines[i].match(SUB_LINE);
+      if (sub && steps.length) { const status = STATUS_OF[sub[1]]; steps.at(-1).subs.push({ text: sub[2].trim(), done: status === 'done', status }); }
     }
   }
   const notes = s.notes >= 0 ? s.lines.slice(s.notes + 1, s.notesEnd).join('\n').trim() : '';
@@ -666,7 +670,7 @@ export const addStep = (path, step) => change(path, (text0) => {
   if (!line) return null;
   const { s } = withNext(text0);
   let at = s.next + 1;
-  for (let i = s.next + 1; i < s.nextEnd; i++) if (STEP_LINE.test(s.lines[i])) at = i + 1;
+  for (let i = s.next + 1; i < s.nextEnd; i++) if (STEP_LINE.test(s.lines[i]) || SUB_LINE.test(s.lines[i])) at = i + 1;
   const lines = [...s.lines];
   const add = [`- [ ] ${line}`];
   if (at === s.next + 1) add.unshift('');          // a blank line under the heading
@@ -681,6 +685,64 @@ function stepLine(s, index) {
   for (let i = s.next + 1; i < s.nextEnd; i++) if (STEP_LINE.test(s.lines[i]) && ++n === index) return i;
   return -1;
 }
+// how many lines step i takes with its sub-steps
+function blockLength(s, i) {
+  let n = 1;
+  while (i + n < s.nextEnd && SUB_LINE.test(s.lines[i + n])) n++;
+  return n;
+}
+// the line of sub-step j of step index
+function subLine(s, index, j) {
+  const i = stepLine(s, index);
+  if (i < 0) return -1;
+  const n = blockLength(s, i);
+  return j >= 0 && j < n - 1 ? i + 1 + j : -1;
+}
+// 0.40.4: sub-steps: add (at the end of the step's list), tick, light, rename, remove
+export const addSubStep = (path, index, step) => change(path, (text) => {
+  const line = String(step).replace(/\s+/g, ' ').trim();
+  const s = sections(text);
+  const i = s.next < 0 || !line ? -1 : stepLine(s, index);
+  if (i < 0) return null;
+  const lines = [...s.lines];
+  lines.splice(i + blockLength(s, i), 0, `  - [ ] ${line}`);
+  return lines.join('\n');
+});
+export const toggleSubStep = (path, index, j) => change(path, (text) => {
+  const s = sections(text);
+  const k = s.next < 0 ? -1 : subLine(s, index, j);
+  if (k < 0) return null;
+  const lines = [...s.lines];
+  lines[k] = lines[k].replace(/^([ \t]+)- \[([ xX!>])\]/, (all, ind, c) => `${ind}- [${STATUS_OF[c] === 'done' ? ' ' : 'x'}]`);
+  return lines.join('\n');
+});
+export const setSubStepStatus = (path, index, j, status) => change(path, (text) => {
+  const mark = MARK_OF[status];
+  const s = sections(text);
+  const k = mark == null || s.next < 0 ? -1 : subLine(s, index, j);
+  if (k < 0) return null;
+  const lines = [...s.lines];
+  lines[k] = lines[k].replace(/^([ \t]+)- \[([ xX!>])\]/, (all, ind) => `${ind}- [${mark}]`);
+  return lines.join('\n');
+});
+export const removeSubStep = (path, index, j) => change(path, (text) => {
+  const s = sections(text);
+  const k = s.next < 0 ? -1 : subLine(s, index, j);
+  if (k < 0) return null;
+  const lines = [...s.lines];
+  lines.splice(k, 1);
+  return lines.join('\n');
+});
+// a sub-step one place up or down within its step
+export const moveSubStep = (path, index, j, by) => change(path, (text) => {
+  const s = sections(text);
+  const a = s.next < 0 ? -1 : subLine(s, index, j);
+  const b = s.next < 0 ? -1 : subLine(s, index, j + by);
+  if (a < 0 || b < 0) return null;
+  const lines = [...s.lines];
+  [lines[a], lines[b]] = [lines[b], lines[a]];
+  return lines.join('\n');
+});
 export const toggleStep = (path, index) => change(path, (text) => {
   const s = sections(text);
   const i = s.next < 0 ? -1 : stepLine(s, index);
@@ -707,9 +769,12 @@ export const moveStep = (path, from, to, place = 'before') => change(path, (text
   let j = stepLine(s, to);
   if (i < 0 || j < 0) return null;
   const lines = [...s.lines];
-  const [line] = lines.splice(i, 1);
-  if (i < j) j -= 1;
-  lines.splice(place === 'after' ? j + 1 : j, 0, line);
+  // the step goes with its sub-steps (0.40.4); behind a step means behind its sub-steps too
+  const n = blockLength(s, i);
+  const jn = blockLength(s, j);
+  const block = lines.splice(i, n);
+  if (i < j) j -= n;
+  lines.splice(place === 'after' ? j + jn : j, 0, ...block);
   return lines.join('\n');
 });
 // What to go on with in a project: the first red step, else the first open one (handed-in ones wait for others).
@@ -719,7 +784,7 @@ export const removeStep = (path, index) => change(path, (text) => {
   const i = s.next < 0 ? -1 : stepLine(s, index);
   if (i < 0) return null;
   const lines = [...s.lines];
-  lines.splice(i, 1);
+  lines.splice(i, blockLength(s, i));   // with its sub-steps
   return lines.join('\n');
 });
 
@@ -750,8 +815,11 @@ function heldBy(d, has) {
 // 0.37.3: "+" on a project page makes the next new thing join that project, not the one in focus (for ten minutes or
 // until it happened once; a note or page goes there directly)
 let routed = null;
-export function routeNextTo(path, ms = 10 * 60e3) { routed = path ? { path, until: Date.now() + ms } : null; }
+// routeNextTo(path): what you make next joins this project; routeNextTo(false) (0.40.4): it joins none, not even the
+// one in focus ("allgemein", chosen in the + menu or in the talk); routeNextTo(null): back to the focus.
+export function routeNextTo(path, ms = 10 * 60e3) { routed = path ? { path, until: Date.now() + ms } : path === false ? { none: true, until: Date.now() + ms } : null; }
 function targetProject() {
+  if (routed?.none && routed.until > Date.now()) { routed = null; return null; }
   if (routed && routed.until > Date.now()) { const d = nodeByPath(routed.path); if (d?.type === 'project' && !d.conflict) return d; }
   routed = null;
   return focusProject();

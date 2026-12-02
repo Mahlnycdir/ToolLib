@@ -18,6 +18,7 @@ const P = {
   file: '<path d="M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20z"/><path d="M14 3.5V8h4"/>',
   py: '<path d="M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20z"/><path d="M9.2 12.5h5.6M9.2 15.5h3.6"/>',
   chevronRight: '<path d="m9.5 6 6 6-6 6"/>',
+  chevronUp: '<path d="m6 15 6-6 6 6"/>',   // 0.40.4
   chevronDown: '<path d="m6 9.5 6 6 6-6"/>',
   chevronLeft: '<path d="m14.5 6-6 6 6 6"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M4.6 4.6l1.7 1.7M17.7 17.7l1.7 1.7M2.8 12h2.4M18.8 12h2.4M4.6 19.4l1.7-1.7M17.7 6.3l1.7-1.7"/>',

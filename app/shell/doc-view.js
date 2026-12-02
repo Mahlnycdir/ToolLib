@@ -25,10 +25,10 @@ const PAGE_W_MM = 210;
 const MM = 96 / 25.4;   // CSS px per mm
 
 // ------------------------------------------------------------------ creating (from the + menu, the thread, the concept)
-export async function newDocument({ go, project = '', items = [], title = '' } = {}) {
+export async function newDocument({ go, project = '', items = [], title = '', general = false } = {}) {
   const name = title || await promptDialog(t('doc.new'), { label: t('doc.new.title'), validate: (v) => (v.trim() ? '' : t('doc.new.need')) });
   if (!name || !name.trim()) return null;
-  const proj = project || focusProject()?.path || '';
+  const proj = project || (general ? '' : focusProject()?.path || '');
   const path = await createDoc({ title: name.trim(), project: proj, items });
   go?.(nodeHref(path));
   return path;

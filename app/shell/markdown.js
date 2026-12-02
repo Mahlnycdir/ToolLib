@@ -6,6 +6,7 @@
 // and show highlighted. Since 0.17.0: images (![text](assets/… or https://…)), sources [@fund] and [@a, p. 3; @b]
 // numbered in order with a list "Sources" at the end, ```plot blocks drawn as a picture (plot.js) and ```python plot
 // blocks whose matplotlib figure is stored under assets/plots/ (drawn once with Python, then shown everywhere).
+import { assetUrl } from '../services/assets.js';
 import { h } from '../services/ui.js';
 import { stripMarks, unmarkTex } from '../services/choices.js';
 import { icon } from '../services/icons.js';
@@ -232,7 +233,8 @@ function image(alt, src, options) {
   const img = h('img', { class: 'md-img', alt: alt || '', loading: 'lazy', referrerpolicy: 'no-referrer' });
   if (/^assets\//.test(src)) {
     img.dataset.asset = src;
-    Promise.resolve(options.onAsset?.(src)).then((url) => { if (url) img.src = url; else img.replaceWith(h('span', { class: 'md-img-missing small', text: `🖼 ${alt || src}` })); }).catch(() => {});
+    // 0.40.4: pictures of your knowledge show everywhere, also where the caller gives no onAsset (notes, cards)
+    Promise.resolve((options.onAsset || assetUrl)(src)).then((url) => { if (url) img.src = url; else img.replaceWith(h('span', { class: 'md-img-missing small', text: `🖼 ${alt || src}` })); }).catch(() => {});
   } else if (/^https:\/\//i.test(src)) img.src = src;
   else return h('span', { class: 'md-img-missing small', text: `🖼 ${alt || src}` });
   return img;

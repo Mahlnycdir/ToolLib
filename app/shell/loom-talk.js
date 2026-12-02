@@ -25,7 +25,7 @@ import { t, getLang } from '../i18n/i18n.js';
 import { nodeByPath, nodeBySlug, searchNodes } from '../services/search.js';
 import { capture, loadNote } from '../services/notes.js';
 import { connect, neighbourhood } from '../services/relations.js';
-import { addToProject, focusPath, loadProject, nextUp, placeItem, sectionsOf } from '../services/projects.js';
+import { addToProject, focusPath, loadProject, nextUp, placeItem, sectionsOf, projects } from '../services/projects.js';
 import { createCard } from '../services/reader-cards.js';
 import { answerFrom, nodeFor, suggestions, understand } from '../services/loom-mind.js';
 import { addFind, diveInto, hereOf } from '../services/dive.js';
@@ -49,7 +49,14 @@ export { SPEECH_LANGS, speechLang } from '../services/speech.js';
 // ------------------------------------------------------------------ where you are (the project and the card deep in it)
 let placeHint = { project: '', at: 0 };
 export function setTalkPlace(project) { placeHint = { project: project || '', at: Date.now() }; }
+// 0.40.4: where the talk puts what you say: null = as before (the project page you are on, else the one in focus);
+// a project path = always there; '' = general (inbox, no project). Chosen with the chip in the talk's head.
+let talkTarget = null;
+export function setTalkTarget(v) { talkTarget = v; }
+export const talkTargetNow = () => talkTarget;
 function placeNow() {
+  if (talkTarget === '') return { project: '', node: '', general: true };
+  if (talkTarget && nodeByPath(talkTarget)) return { project: talkTarget, node: hereOf(talkTarget) };
   const m = location.hash.match(/^#\/n\/(projects\/[^/]+\.md)$/);
   let project = '';
   try { project = m ? decodeURIComponent(m[1]) : ''; } catch { project = ''; }
@@ -116,7 +123,7 @@ let lastMade = '';   // the note or card Loom made last: "als Karte", "häng das
 async function noteHere(text, { project = '' } = {}) {
   const place = placeNow();
   const into = project || place.project;
-  const path = await capture(text, { project: into });
+  const path = await capture(text, { project: into, inbox: !into && !!place.general });
   lastMade = path;
   // deep in a card: the note hangs on it and is a find to take along
   if (place.node && into === place.project) { await connect(slugOf(path), slugOf(place.node)).catch(() => false); addFind(into, path); }
@@ -408,7 +415,27 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
   const chatScope = h('small', { class: 'talk-chat-scope' });
   const chatBtn = h('button', { type: 'button', class: 'talk-chat', 'aria-haspopup': 'menu', title: t('loom.chat.switch') }, h('span', { class: 'talk-chat-text' }, chatName, chatScope), iconEl('chevronDown', 'talk-chat-more'));
   const chatMenu = h('button', { type: 'button', class: 'icon-btn small talk-menu', 'aria-label': t('loom.chat.menu'), title: t('loom.chat.menu'), html: icon('more') });
-  const head = h('header', { class: 'talk-head' }, h('span', { class: 'talk-mark' }, loomMark(18)), chatBtn, state, aloud, chatMenu, close);
+  // 0.40.4: where notes go: automatic (here or focus), a project, or general
+  const intoBtn = h('button', { type: 'button', class: 'chip talk-into', title: t('loom.into.hint'), 'aria-haspopup': 'menu' }, iconEl('target'), h('span', { class: 'talk-into-name' }));
+  const showInto = () => {
+    const name = intoBtn.querySelector('.talk-into-name');
+    const p = placeNow();
+    name.textContent = talkTarget === '' ? t('create.general') : p.project ? (nodeByPath(p.project)?.title || '') : t('create.general');
+    intoBtn.classList.toggle('set', talkTarget !== null);
+  };
+  intoBtn.addEventListener('click', async () => {
+    const open = projects().filter((x) => x.state !== 'done' && !x.conflict);
+    const v = await actionSheet(t('loom.into'), [
+      { label: t('loom.into.auto'), detail: t('loom.into.auto.hint'), icon: 'refresh', value: '\u0000auto' },
+      { label: t('create.general'), detail: t('loom.into.general.hint'), icon: 'inbox', value: '\u0000none' },
+      ...open.map((x) => ({ label: x.title, icon: 'target', value: x.path })),
+    ]);
+    if (v == null) return;
+    talkTarget = v === '\u0000auto' ? null : v === '\u0000none' ? '' : v;
+    showInto();
+  });
+  showInto();
+  const head = h('header', { class: 'talk-head' }, h('span', { class: 'talk-mark' }, loomMark(18)), chatBtn, intoBtn, state, aloud, chatMenu, close);
   chatBtn.addEventListener('click', () => switchChat({ embedded, project }));
   chatMenu.addEventListener('click', () => chatActions(chat(), { go }));
   // the phone (0.33.1): a handle on top; tap it to switch between the whole screen and the lower half
@@ -455,6 +482,7 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
     return h('div', { class: 'talk-suggest' }, items.map((x) => suggestRow(x, { go, redraw })));
   }
   function redraw() {
+    showInto();
     const c = chat();
     chatName.textContent = nameOf(c);
     chatScope.textContent = !c.topic ? t('loom.chat.scope.all') : c.wide ? t('loom.chat.scope.wide') : embedded ? t('loom.chat.scope.here') : t('loom.chat.scope.project', { title: topicName(c.topic) || c.topic });
