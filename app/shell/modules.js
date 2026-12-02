@@ -38,6 +38,8 @@ export const MODULES = [
   { id: 'pins', icon: 'board', accent: 'sky', planned: true, types: ['rule', 'pin_map'] },
   { id: 'kladde', icon: 'edit', accent: 'orange', types: [] },
   // 0.40: the workshop, a build calculator for every project in which something is built (workshop-view.js)
+  // 0.40.5: focus with a garden (grow-ui.js): a time, a plant that grows, rewards
+  { id: 'garden', icon: 'leaf', accent: 'green', types: [], keys: 'fokus focus timer pomodoro garten garden forest pflanze baum konzentration konzentrieren zeit' },
   { id: 'workshop', icon: 'hammer', accent: 'sky', types: ['build'], keys: 'werkstatt workshop bau bauen bau-rechner zuschnitt zuschnittliste stückliste einkaufszettel holz möbel regal gehäuse 3d-druck cut list' },   // handwritten notes (0.21.0); they are notes, so projects show them too
   { id: 'workmode', icon: 'chalkboard', accent: 'violet', planned: true, types: ['card'] },
 ];

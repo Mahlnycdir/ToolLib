@@ -119,7 +119,8 @@ export function problemBox({ go, themes = THEMES.map((x) => x.id), saveThemes, o
     go1.addEventListener('click', () => {
       if (x.kind === 'project') {
         // a quarter of an hour on the clock of the project (its timer widget shows it), unless one runs already
-        if (!loadPref('timer', null)) savePref('timer', { path: x.node.path, start: Date.now(), minutes: x.min });
+        // 0.40.5: a session of the focus garden (its pill shows beside +), unless one runs already
+        import('../services/grow.js').then((G) => { if (!G.focusNow()) G.startFocus({ path: x.node.path, minutes: x.min, species: loadPref('grow.species', 'sprout') }); });
         go(nodeHref(x.node.path));
       } else if (x.kind === 'read') { savePref('research.read', x.node.path); savePref('research.readFrom', '#/home'); go('#/m/scraper'); }
       else go(nodeHref(x.node.path));

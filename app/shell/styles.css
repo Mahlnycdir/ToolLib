@@ -4396,3 +4396,39 @@ a.ar-use-tool { color: var(--fg); }
 .cl-try-out p { margin: 3px 0; }
 .cl-try-out .ok { color: var(--ok); }
 .cl-try-out .warn { color: var(--warn, var(--c-orange)); }
+
+/* 0.40.5 Fokus-Garten */
+.fz-pill { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px 0 6px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--c-green, #3fa66a) 55%, transparent); background: color-mix(in srgb, var(--c-green, #3fa66a) 16%, transparent); color: inherit; font-variant-numeric: tabular-nums; cursor: pointer; flex: none; }
+.fz-pill[hidden] { display: none; }
+.fz-pill .plant { flex: none; }
+.fz-pill-time { font-weight: 700; font-size: 14px; }
+.fz-pill-proj { font-size: 12px; opacity: .8; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fz-pill.withered { border-color: color-mix(in srgb, #8d7f6a 60%, transparent); background: color-mix(in srgb, #8d7f6a 18%, transparent); }
+@media (max-width: 760px) { .fz-pill-proj { display: none; } .fz-pill { height: 34px; padding: 0 10px 0 4px; } }
+.plant-ground { fill: color-mix(in srgb, #6b4f2e 45%, transparent); }
+.plant.withered { filter: saturate(.4); }
+.fz-start { display: grid; gap: 10px; }
+.fz-preview { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.fz-lengths, .fz-species { display: flex; flex-wrap: wrap; gap: 6px; }
+.fz-lengths .chip.on { background: var(--accent); color: var(--accent-ink); }
+.fz-slider { width: 100%; accent-color: var(--accent); }
+.fz-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 560px) { .fz-row2 { grid-template-columns: 1fr; } }
+.fz-sp { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 8px; border-radius: 12px; border: 1px solid var(--border); background: transparent; color: inherit; min-width: 70px; }
+.fz-sp.on { outline: 2px solid var(--accent); }
+.fz-sp.locked { opacity: .45; filter: grayscale(1); }
+.fz-watch { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.fz-clock { font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.fz-what { margin: 0; }
+.fz-widget { display: flex; flex-direction: column; gap: 6px; }
+.fz-w-top { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.fz-w-clock { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fz-mini { display: flex; flex-wrap: wrap; gap: 2px; }
+.fz-stats, .fz-week, .fz-byproj, .fz-unlock { padding: 16px; margin: 12px 0; }
+.fz-plot { display: flex; flex-wrap: wrap; gap: 4px; align-items: flex-end; padding: 10px 6px; border-radius: 12px; background: linear-gradient(to top, color-mix(in srgb, #6b4f2e 22%, transparent) 0 14px, transparent 14px); }
+.fz-tree { display: flex; flex-direction: column; align-items: center; }
+.fz-byproj ul { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
+.fz-byproj li { display: grid; grid-template-columns: minmax(90px, 200px) 1fr auto; gap: 10px; align-items: center; }
+.fz-bp-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fz-bar { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--fg) 8%, transparent); overflow: hidden; }
+.fz-bar > span { display: block; height: 100%; background: var(--c-green, #3fa66a); }

@@ -47,6 +47,7 @@ import { capture } from '../services/notes.js';
 import { mark } from '../services/trail.js';
 import { benchStrip, loomMark, openTabs } from './loom.js';
 import { toggleTalk } from './loom-talk.js';
+import { growPill, wireGrow, renderGarden } from './grow-ui.js';
 import { draggable, dropZone } from './drag.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
@@ -60,6 +61,7 @@ const VIEWS = {
   kobra: (main) => renderKobra(main),
   shelf: (main, mod, ctx) => renderShelf(main, mod, ctx),   // 0.29.0: the library to browse
   workshop: (main, mod, ctx) => renderWorkshop(main, mod, ctx),   // 0.40: #/m/workshop, #/m/workshop/new
+  garden: (main, mod, ctx) => renderGarden(main, mod, ctx),   // 0.40.5: the focus garden
   archive: (main, mod, ctx) => renderArchive(main, mod, ctx),   // 0.39.0: #/m/archive, #/m/archive/new, #/m/archive/<collection>
   // 0.26.0: #/m/net/<slug> puts that node in the middle
   net: (main) => renderNet(main, { slug: (() => { try { return decodeURIComponent(location.hash.split('/')[3] || ''); } catch { return ''; } })() }),
@@ -364,7 +366,7 @@ export function startShell(root) {
   // 0.39.0: the group "Wissen" became the archive. 0.39.1 (ENTE: "Die extra Shortcuts an der Seite für die Snippets und
   // Formeln können weg … wird das schnell zu viel"): only the overview and the network; formulary, cheatsheet and every
   // other collection open from the overview (inArchive in modules.js keeps them out of the rail)
-  const RAIL_GROUPS = [['work', ['projects', 'shelf']], ['know', ['archive', 'net']], ['tools', ['scraper', 'kobra', 'kladde', 'workshop']]];
+  const RAIL_GROUPS = [['work', ['projects', 'shelf']], ['know', ['archive', 'net']], ['tools', ['scraper', 'kobra', 'kladde', 'workshop', 'garden']]];
   function railButton({ id, iconName, label, active, onclick, accentId }) {
     const tile = iconEl(iconName, 'tile');
     paintAccent(tile, accentId);
@@ -500,7 +502,9 @@ export function startShell(root) {
     keyTitle(plusBtn, t('create.title'), 'create');
     plusBtn.setAttribute('aria-label', t('create.title'));
     if (!cmd.firstChild) {
-      cmd.append(menuBtn, tabs, h('div', { class: 'cmd-field' }, iconEl('search', 'cmd-icon'), input, kbd), talkBtn, plusBtn, pill, results);
+      // 0.40.5: the focus session (plant and time left) beside +, on every page while it runs
+      cmd.append(menuBtn, tabs, h('div', { class: 'cmd-field' }, iconEl('search', 'cmd-icon'), input, kbd), talkBtn, growPill({ go }), plusBtn, pill, results);
+      wireGrow();
       app.append(fab);
       keepFabClear(fab, main);
     }

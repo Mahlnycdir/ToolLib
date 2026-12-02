@@ -15,7 +15,7 @@ import { t, getLang } from '../i18n/i18n.js';
 import { allNodes, nodeByPath, nodeBySlug, searchNodes } from '../services/search.js';
 import { getNode } from '../services/nodes.js';
 import {
-  WIDGETS, addLink, addSection, addTime, addToProject, boardOf, focusPath, loadProject, moveSectionTo, placeItem, projectWorks,
+  WIDGETS, addLink, addSection, addToProject, boardOf, focusPath, loadProject, moveSectionTo, placeItem, projectWorks,
   removeFromProject, removeLink, removeSection, saveCalc, saveProjectNotes, sectionsOf, setDue, setFocus, setPinned, setRead,
   setWidgets, updateSection, widgetsOf, SECTION_COLOURS, focusProject, projectNodes, nextUp,
   addProjectBlock, saveProjectBlock, saveProjectBlockContent, removeProjectWidget,
@@ -43,6 +43,7 @@ import { projectCanvas } from './project-canvas.js';
 import { aheadBody } from './problem-ui.js';
 import { focusView } from './project-focus.js';
 import { photoButton, imageLine } from './photo.js';
+import { growWidget } from './grow-ui.js';   // 0.40.5
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 const narrow = () => window.matchMedia('(max-width: 899px)').matches;
@@ -687,45 +688,8 @@ const WIDGET_BODY = {
     return h('div', {}, h('div', { class: 'calc' }, area, out), h('p', { class: 'muted small calc-hint' }, h('span', { text: t('calc.hint') }), ' ', status));
   },
 
-  // a focus timer: 15, 25 or 50 minutes; finished sessions are written into the project
-  timer(p, members, ctx) {
-    const { path } = ctx;
-    const box = h('div', { class: 'timer' });
-    const clock = h('div', { class: 'timer-clock', 'aria-live': 'polite' });
-    const btns = h('div', { class: 'btn-row timer-btns' });
-    const day = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;   // local, as the sessions are written
-    const today = day(new Date());
-    const weekAgo = day(new Date(Date.now() - 6 * 864e5));
-    const sum = (f) => p.time.filter(f).reduce((a, x) => a + x.minutes, 0);
-    const stats = h('p', { class: 'muted small', text: t('timer.stats', { today: sum((x) => x.day === today), week: sum((x) => x.day >= weekAgo) }) });
-    let tick = 0;
-    const draw = () => {
-      const s = loadPref('timer', null);
-      const mine = s && s.path === path;
-      if (mine) {
-        const left = s.start + s.minutes * 60000 - Date.now();
-        if (left <= 0) { finish(s); return; }
-        clock.textContent = `${String(Math.floor(left / 60000)).padStart(2, '0')}:${String(Math.floor((left % 60000) / 1000)).padStart(2, '0')}`;
-        box.classList.add('running');
-        btns.replaceChildren(h('button', { type: 'button', class: 'btn small timer-stop', onclick: () => { savePref('timer', null); draw(); } }, iconEl('stop'), h('span', { text: t('timer.stop') })));
-        clearTimeout(tick);
-        tick = setTimeout(() => { if (box.isConnected) draw(); }, 1000);
-      } else {
-        box.classList.remove('running');
-        clock.textContent = s ? t('timer.elsewhere') : '–';
-        btns.replaceChildren(...[15, 25, 50].map((m) => h('button', { type: 'button', class: 'btn small timer-start', dataset: { min: String(m) }, onclick: () => { savePref('timer', { path, start: Date.now(), minutes: m }); draw(); } }, h('span', { text: `${m} min` }))));
-      }
-    };
-    const finish = async (s) => {
-      savePref('timer', null);
-      await addTime(path, s.minutes, new Date(s.start));
-      toast(t('timer.done', { n: s.minutes }), 'ok', 6000);
-      ctx.redraw();
-    };
-    draw();
-    box.append(clock, btns, stats);
-    return box;
-  },
+  // a focus timer (0.40.5): the focus garden — its session here, start with this project, its plants
+  timer(p, members, ctx) { return growWidget(p, ctx); },
 
   // a date the project works towards, with the days left
   due(p, members, ctx) {

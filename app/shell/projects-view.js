@@ -320,10 +320,8 @@ export async function renderProject(main, path, ctx) {
   if (next) {
     const goOn = h('button', { type: 'button', class: 'btn now lp-go' }, iconEl('play'), h('span', { text: t('lp.go.short') }));
     goOn.title = t('lp.go', { min: 15 });
-    goOn.addEventListener('click', () => {
-      if (!loadPref('timer', null)) savePref('timer', { path, start: Date.now(), minutes: 15 });
-      toast(t('lp.go.started', { step: next.text }), 'ok', 4000);
-    });
+    // 0.40.5: "Go on" opens the focus garden with this project and this step (before: a timer nobody saw)
+    goOn.addEventListener('click', async () => { (await import('./grow-ui.js')).openGrowSheet({ path, step: next.text, go }); });
     nextBox = h('div', { class: 'lp-next' }, h('span', { class: 'lp-next-text' }, h('span', { class: 'lp-next-k', text: t('lp.next') }), h('span', { class: 'lp-next-t', text: next.text })), goOn);
   }
   const back = h('button', { type: 'button', class: 'icon-btn back-btn project-back', 'aria-label': t('module.projects.name'), title: t('module.projects.name'), html: icon('chevronLeft'), onclick: () => go('#/m/projects') });
