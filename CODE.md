@@ -393,3 +393,26 @@ ENTE (10:39): „Bei Projekten der Timer mit Go On werden nirgendwo angezeigt. M
 - **Anschlüsse:** „Weiter“ im Projekt öffnet das Fokus-Blatt mit Projekt und nächstem Schritt; „Kleiner Schritt“ auf Heute startet eine Sitzung; Modul `garden` in der Leiste unter Werkzeuge; Symbol leaf.
 - Texte `grow.*`, `module.garden.*`; CSS „0.40.5 Fokus-Garten“; sw.js 0.40.5 mit grow.js und grow-ui.js. Test test-0405.cjs.
 - Hinweis: `focus-ui.js` (Projekte im Fokus) habe ich beim Bauen versehentlich überschrieben und sofort aus Git wiederhergestellt; sie ist unverändert.
+
+## 0.40.6 Fokus-Garten: Art der Sitzung, Kurz raus, Waldlandschaft
+
+Loom ist eine Web-App und sieht nur, ob es selbst sichtbar ist (visibilitychange, pagehide), nicht welches Programm
+oder welche Website du stattdessen benutzt. Deshalb wählt man die Art beim Start:
+
+- **Handy weglegen** (`strict: true`, wie bisher): länger als `GRACE_MS` (10 s) außerhalb von Loom welkt die Pflanze.
+- **Am Rechner arbeiten** (`strict: false`): Verlassen erlaubt, die Pflanze wächst weiter. Gespeichert im
+  bestehenden Pref `grow.strict` (kein neuer Schlüssel).
+
+**Kurz raus** (`services/grow.js`): `takeBreak()` setzt `breakUntil = now + BREAK_MS` (2 min), höchstens `BREAKS`
+(3) je Sitzung, nur in strengen, nicht verwelkten Sitzungen. `settleAway(s, now)` rechnet die Abwesenheit: Zeit
+innerhalb der Pause zählt nicht, die 10 s Kulanz beginnen erst am Pausenende. Zurück in Loom oder „Bin zurück“
+(`endBreak()`) beendet die Pause. `tickFocus` beurteilt eine Abwesenheit zuerst, wenn die Zeit abläuft, während man
+noch weg ist (ein verstecktes Tab tickt gedrosselt weiter).
+
+**Waldlandschaft** (`shell/grow-ui.js`): `forestLandscape(list, { seed, onPick })` zeichnet eine Insel von schräg
+oben (isometrisch, Zelle (i, j) bei x = (i − j)·w/2, y = (i + j)·h/2). Die Sitzungen werden in ihrer Reihenfolge von
+der Mitte nach außen gepflanzt, hintere Reihen zuerst gezeichnet; leere Zellen bekommen Steine oder Blumen aus einem
+Zufall mit festem Startwert (gleicher Zeitraum, gleiches Bild). Pflanzen sind fokussierbare `<g role=button>`;
+Antippen zeigt Pflanze, Minuten, Zeit, Projekt, Schritt (alles textContent). `forestCard` schaltet Tag, Woche, Monat,
+Jahr (`periodRange(kind, offset)`, Pref `grow.view`) und blättert mit ‹ ›. Die Wochenbeete von 0.40.5 sind durch die
+Landschaft ersetzt.

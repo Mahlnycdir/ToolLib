@@ -4,13 +4,15 @@
 //                                opens the sheet
 //   openGrowSheet({ path, step, go })   start (length, project, step, plant, strict) or watch the running session
 //   growWidget(p, ctx)          the project's widget (instead of the old timer): its session, start, its plants
-//   renderGarden(main, mod, ctx) #/m/focus: your garden by week, what unlocked, streak, minutes by project
+//   renderGarden(main, mod, ctx) #/m/garden: the forest landscape (0.40.6; day, week, month, year), what unlocked,
+//                                streak, minutes by project
+//   forestLandscape(list, { onPick })   an island of meadow seen from above at an angle, one plant per session
 //   wireGrow()                  once at start: the clock every second, leaving and coming back, the end of a session
 // The rules are in services/grow.js. All text through textContent; plants are SVG built from numbers.
 import { h, toast, modal, confirmDialog } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { focusNow, startFocus, giveUp, tickFocus, noteAway, onFocus, leftMs, progressOf, loadGarden, rewards, SPECIES, LENGTHS, GRACE_MS } from '../services/grow.js';
+import { focusNow, startFocus, giveUp, tickFocus, noteAway, onFocus, leftMs, progressOf, loadGarden, rewards, SPECIES, LENGTHS, GRACE_MS, BREAK_MS, BREAKS, takeBreak, endBreak, breaksLeft, onBreak } from '../services/grow.js';
 import { projects, focusProject, loadProject, nextUp } from '../services/projects.js';
 import { nodeByPath, onNodesChange } from '../services/search.js';
 import { loadPref, savePref } from '../services/prefs.js';
@@ -82,8 +84,10 @@ export function growPill({ go } = {}) {
     pill.hidden = false;
     const left = leftMs(x);
     const proj = x.path ? nodeByPath(x.path) : null;
-    pill.replaceChildren(...[plantSvg(x.species, progressOf(x), { withered: x.withered, size: 26 }), h('span', { class: 'fz-pill-time', text: mmss(left) }), proj ? h('span', { class: 'fz-pill-proj', text: proj.title }) : null].filter(Boolean));
+    const brk = onBreak(x);
+    pill.replaceChildren(...[plantSvg(x.species, progressOf(x), { withered: x.withered, size: 26 }), h('span', { class: 'fz-pill-time', text: mmss(left) }), brk ? h('span', { class: 'fz-pill-break', text: t('grow.break.pill', { time: mmss(x.breakUntil - Date.now()) }) }) : null, proj && !brk ? h('span', { class: 'fz-pill-proj', text: proj.title }) : null].filter(Boolean));
     pill.classList.toggle('withered', !!x.withered);
+    pill.classList.toggle('on-break', brk);
     pill.title = t('grow.pill.title', { time: mmss(left), project: proj?.title || t('create.general') });
     pill.setAttribute('aria-label', pill.title);
   };
@@ -144,8 +148,15 @@ async function startSheet({ path, step, go }) {
     b.addEventListener('click', () => { species = x.id; drawPlants(); showPreview(); });
     return b;
   }));
-  const strictBox = h('input', { type: 'checkbox', id: 'fz-strict', checked: strict ? true : null });
-  strictBox.addEventListener('change', () => { strict = strictBox.checked; });
+  // 0.40.6: the kind of session instead of a checkbox — Loom cannot see which app you use, so you say it here
+  const modes = h('div', { class: 'fz-modes', role: 'radiogroup', 'aria-label': t('grow.mode') });
+  const drawModes = () => modes.replaceChildren(...[[true, 'device', 'grow.mode.phone', 'grow.mode.phone.hint'], [false, 'window', 'grow.mode.desk', 'grow.mode.desk.hint']].map(([v, ic, k, hint]) => {
+    const b = h('button', { type: 'button', class: `fz-mode${strict === v ? ' on' : ''}`, role: 'radio', 'aria-checked': String(strict === v), 'data-mode': v ? 'phone' : 'desk' },
+      iconEl(ic), h('b', { text: t(k) }), h('span', { class: 'field-hint', text: t(hint, { s: GRACE_MS / 1000, n: BREAKS, m: BREAK_MS / 60000 }) }));
+    b.addEventListener('click', () => { strict = v; drawModes(); });
+    return b;
+  }));
+  drawModes();
   drawLen(); drawPlants(); showPreview(); fillSteps();
   const body = h('div', { class: 'fz-start' },
     preview,
@@ -154,7 +165,7 @@ async function startSheet({ path, step, go }) {
       h('label', { class: 'set-field', for: 'fz-project' }, h('span', { class: 'field-label', text: t('ws.project') }), projSel),
       h('label', { class: 'set-field', for: 'fz-step' }, h('span', { class: 'field-label', text: t('grow.step') }), stepSel)),
     h('span', { class: 'field-label', text: t('grow.plant') }), plants,
-    h('label', { class: 'set-check', for: 'fz-strict' }, strictBox, h('span', {}, h('b', { text: t('grow.strict') }), h('span', { class: 'field-hint', text: t('grow.strict.hint', { s: GRACE_MS / 1000 }) }))),
+    h('span', { class: 'field-label', text: t('grow.mode') }), modes,
     h('p', { class: 'muted small', text: rw.next ? t('grow.nextUnlock', { name: t(`grow.sp.${rw.next.species}`), n: rw.next.need }) : t('grow.allUnlocked') }));
   const ok = await modal({ title: t('grow.title'), body, wide: true, actions: [{ label: t('action.cancel'), value: null }, { label: t('grow.plantIt'), value: 'go', kind: 'primary' }] });
   if (ok !== 'go') return;
@@ -171,6 +182,8 @@ async function watchSheet({ go }) {
   const clock = h('div', { class: 'fz-clock', 'aria-live': 'off' });
   const what = h('p', { class: 'fz-what' });
   const note = h('p', { class: 'muted small fz-note' });
+  // 0.40.6 "Kurz raus": a short break in a strict session, a few times, for emergencies
+  const brkBox = h('div', { class: 'fz-break' });
   const draw = () => {
     const x = focusNow();
     if (!x) { close?.(null); return; }
@@ -179,11 +192,22 @@ async function watchSheet({ go }) {
     const proj = x.path ? nodeByPath(x.path) : null;
     what.replaceChildren(...[proj ? h('a', { href: nodeHref(x.path), text: proj.title }) : h('span', { text: t('create.general') }), x.step ? h('span', { text: ` · ${x.step}` }) : null].filter(Boolean));
     note.textContent = x.withered ? t('grow.witheredNote', { s: x.lost || 0 }) : x.strict ? t('grow.stay', { s: GRACE_MS / 1000 }) : t('grow.loose');
+    if (!x.strict || x.withered) { brkBox.replaceChildren(); return; }
+    if (onBreak(x)) {
+      const back = h('button', { type: 'button', class: 'btn small', id: 'fz-break-end' }, iconEl('check'), h('span', { text: t('grow.break.end') }));
+      back.addEventListener('click', () => endBreak());
+      brkBox.replaceChildren(h('p', { class: 'fz-break-on', text: t('grow.break.on', { time: mmss(x.breakUntil - Date.now()) }) }), back);
+    } else {
+      const left = breaksLeft(x);
+      const b = h('button', { type: 'button', class: 'btn small', id: 'fz-break', disabled: left < 1 ? true : null }, iconEl('pause'), h('span', { text: t('grow.break', { m: BREAK_MS / 60000 }) }));
+      b.addEventListener('click', () => { if (takeBreak()) toast(t('grow.break.started', { m: BREAK_MS / 60000 }), 'info', 4000); });
+      brkBox.replaceChildren(b, h('span', { class: 'muted small', text: left < 1 ? t('grow.break.none') : t('grow.break.left', { n: left }) }));
+    }
   };
   let close = null;
   const off = onFocus(() => draw());
   draw();
-  const v = await modal({ title: t('grow.title'), body: h('div', { class: 'fz-watch' }, big, clock, what, note), actions: [{ label: t('grow.giveUp'), value: 'quit', kind: 'danger' }, { label: t('action.close'), value: null, kind: 'primary' }], onOpen: (_, c) => { close = c; } });
+  const v = await modal({ title: t('grow.title'), body: h('div', { class: 'fz-watch' }, big, clock, what, note, brkBox), actions: [{ label: t('grow.giveUp'), value: 'quit', kind: 'danger' }, { label: t('action.close'), value: null, kind: 'primary' }], onOpen: (_, c) => { close = c; } });
   off();
   if (v === 'quit' && await confirmDialog(t('grow.giveUp'), t('grow.giveUp.confirm'), { okLabel: t('grow.giveUp'), danger: true })) {
     const rec = await giveUp();
@@ -235,24 +259,8 @@ export async function renderGarden(main, mod, { go }) {
   main.append(h('section', { class: 'card fz-stats' }, h('div', { class: 'ws-sum-row' },
     big('grow.today', `${rw.today} min`), big('grow.week', `${rw.week} min`), big('grow.streak', t('grow.days', { n: rw.streak })), big('grow.seeds', String(rw.seeds))),
   h('p', { class: 'muted small', text: rw.next ? t('grow.nextUnlock', { name: t(`grow.sp.${rw.next.species}`), n: rw.next.need }) : t('grow.allUnlocked') })));
-  // the garden by week, newest first
-  const weeks = new Map();
-  for (const r of garden) {
-    const d = new Date(`${r.day}T12:00:00`);
-    const monday = new Date(d); monday.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-    const k = monday.toISOString().slice(0, 10);
-    if (!weeks.has(k)) weeks.set(k, []);
-    weeks.get(k).push(r);
-  }
-  const lang = getLang() === 'de' ? 'de-DE' : 'en-GB';
-  const plots = [...weeks].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 12).map(([k, list]) => h('section', { class: 'card fz-week' },
-    h('h2', { class: 'ws-h', text: t('grow.weekOf', { date: new Date(`${k}T12:00:00`).toLocaleDateString(lang, { day: 'numeric', month: 'long' }), n: list.reduce((a, r) => a + r.minutes, 0) }) }),
-    h('div', { class: 'fz-plot' }, ...list.map((r) => {
-      const proj = r.path ? nodeByPath(r.path) : null;
-      const e = h('div', { class: `fz-tree${r.ok ? '' : ' withered'}`, title: `${r.day} ${r.at} · ${r.minutes} min${proj ? ` · ${proj.title}` : ''}${r.step ? ` · ${r.step}` : ''}${r.ok ? '' : ` · ${t('grow.withered')}`}` }, plantSvg(r.species, 1, { withered: !r.ok, size: 54 }), h('span', { class: 'small muted', text: `${r.minutes}′` }));
-      return e;
-    }))));
-  main.append(...(plots.length ? plots : [h('section', { class: 'card fz-week' }, h('p', { class: 'muted', text: t('grow.empty') }))]));
+  // 0.40.6 the forest as a landscape: day, week, month or year; ‹ › go back and forth; a tap on a plant tells its story
+  main.append(forestCard(garden));
   // minutes by project
   const byProj = new Map();
   for (const r of garden) { const k = r.path || ''; byProj.set(k, (byProj.get(k) || 0) + r.minutes); }
@@ -265,6 +273,125 @@ export async function renderGarden(main, mod, { go }) {
   main.append(h('section', { class: 'card fz-unlock' }, h('h2', { class: 'ws-h', text: t('grow.plants') }),
     h('div', { class: 'fz-species' }, ...SPECIES.map((x) => h('div', { class: `fz-sp${rw.unlocked.includes(x.id) ? '' : ' locked'}` }, plantSvg(x.id, 1, { size: 48 }), h('span', { class: 'small', text: rw.unlocked.includes(x.id) ? t(`grow.sp.${x.id}`) : t('grow.needs', { n: x.need }) }))))));
   const off = onNodesChange(() => { if (!main.isConnected) off?.(); });
+}
+
+// ------------------------------------------------------------------ the forest landscape (0.40.6)
+// An island of meadow seen from above at an angle (isometric: cell (i, j) sits at x = (i − j)·w/2, y = (i + j)·h/2).
+// Sessions are planted from the middle outwards in the order they happened; back rows are drawn first so front
+// plants stand before them. Empty cells get a stone or a flower, always the same ones for the same period.
+const PERIODS = ['day', 'week', 'month', 'year'];
+const dayStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export function periodRange(kind, offset = 0, today = new Date()) {
+  const d = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12);
+  let from; let to;
+  if (kind === 'day') { d.setDate(d.getDate() + offset); from = new Date(d); to = new Date(d); }
+  else if (kind === 'week') { d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + offset * 7); from = new Date(d); to = new Date(d); to.setDate(to.getDate() + 6); }
+  else if (kind === 'month') { from = new Date(d.getFullYear(), d.getMonth() + offset, 1, 12); to = new Date(from.getFullYear(), from.getMonth() + 1, 0, 12); }
+  else { from = new Date(d.getFullYear() + offset, 0, 1, 12); to = new Date(from.getFullYear(), 11, 31, 12); }
+  return { from: dayStr(from), to: dayStr(to), start: from, end: to };
+}
+function periodLabel(kind, r) {
+  const lang = getLang() === 'de' ? 'de-DE' : 'en-GB';
+  if (kind === 'day') return r.start.toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long' });
+  if (kind === 'week') return `${r.start.toLocaleDateString(lang, { day: 'numeric', month: 'short' })} – ${r.end.toLocaleDateString(lang, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  if (kind === 'month') return r.start.toLocaleDateString(lang, { month: 'long', year: 'numeric' });
+  return String(r.start.getFullYear());
+}
+// a small seeded random, so a period always looks the same
+const rng = (seed) => { let x = 2166136261; for (const c of String(seed)) x = Math.imul(x ^ c.charCodeAt(0), 16777619); return () => { x = Math.imul(x ^ (x >>> 15), 2246822507); x = Math.imul(x ^ (x >>> 13), 3266489909); x ^= x >>> 16; return (x >>> 0) / 4294967296; }; };
+
+export function forestLandscape(list, { seed = '', onPick } = {}) {
+  const n = list.length;
+  const side = Math.max(4, Math.ceil(Math.sqrt(n * 1.25)));
+  const TW = 64; const TH = 32; const DEPTH = 14;
+  const W = side * TW; const top = TW * 0.7;   // room above for the tallest plants in the back
+  const H = side * TH + DEPTH + top + 4;
+  const ox = W / 2; const oy = top;
+  const at = (i, j) => [ox + (i - j) * TW / 2, oy + (i + j) * TH / 2 + TH / 2];
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'fz-land', role: 'group', 'aria-label': t('grow.land.aria', { n }) });
+  const defs = s('defs');
+  const grad = s('linearGradient', { id: 'fz-grass', x1: 0, y1: 0, x2: 0, y2: 1 });
+  grad.append(s('stop', { offset: '0', 'stop-color': '#9fd27a' }), s('stop', { offset: '1', 'stop-color': '#6fb35a' }));
+  defs.append(grad);
+  svg.append(defs);
+  // the island: top face, then the two earth sides
+  const [lx, ly] = [ox - side * TW / 2, oy + side * TH / 2];
+  const [rx, ry] = [ox + side * TW / 2, oy + side * TH / 2];
+  const [bx, by] = [ox, oy + side * TH];
+  svg.append(s('path', { d: `M${lx} ${ly} L${bx} ${by} L${bx} ${by + DEPTH} L${lx} ${ly + DEPTH} Z`, class: 'fz-earth-l' }),
+    s('path', { d: `M${rx} ${ry} L${bx} ${by} L${bx} ${by + DEPTH} L${rx} ${ry + DEPTH} Z`, class: 'fz-earth-r' }),
+    s('path', { d: `M${ox} ${oy} L${rx} ${ry} L${bx} ${by} L${lx} ${ly} Z`, fill: 'url(#fz-grass)', class: 'fz-meadow' }));
+  // a soft checker of lighter tiles
+  for (let i = 0; i < side; i++) for (let j = 0; j < side; j++) if ((i + j) % 2 === 0) {
+    const [cx, cy] = at(i, j);
+    svg.append(s('path', { d: `M${cx} ${cy - TH / 2} L${cx + TW / 2} ${cy} L${cx} ${cy + TH / 2} L${cx - TW / 2} ${cy} Z`, class: 'fz-tile' }));
+  }
+  // cells from the middle outwards (ties broken by angle, so the order is fixed)
+  const mid = (side - 1) / 2;
+  const cells = [];
+  for (let i = 0; i < side; i++) for (let j = 0; j < side; j++) cells.push({ i, j, d: Math.hypot(i - mid, j - mid), a: Math.atan2(j - mid, i - mid) });
+  cells.sort((p, q) => p.d - q.d || p.a - q.a);
+  const r = rng(seed);
+  const items = cells.map((c, k) => ({ ...c, rec: list[k] || null, deco: list[k] ? null : (r() < 0.22 ? (r() < 0.5 ? 'stone' : 'flower') : null), jx: (r() - 0.5) * TW * 0.18, jy: (r() - 0.5) * TH * 0.18 }));
+  items.sort((p, q) => (p.i + p.j) - (q.i + q.j) || p.i - q.i);
+  const P = TW * 1.15;
+  items.forEach((c) => {
+    const [cx0, cy0] = at(c.i, c.j);
+    const cx = cx0 + c.jx; const cy = cy0 + c.jy;
+    if (c.rec) {
+      const g = s('g', { class: `fz-lp${c.rec.ok ? '' : ' withered'}`, tabindex: '0', role: 'button', 'data-day': c.rec.day });
+      const proj = c.rec.path ? nodeByPath(c.rec.path) : null;
+      g.setAttribute('aria-label', `${c.rec.day} ${c.rec.at} · ${c.rec.minutes} min · ${t(`grow.sp.${c.rec.species}`)}${proj ? ` · ${proj.title}` : ''}${c.rec.ok ? '' : ` · ${t('grow.withered')}`}`);
+      const scale = 0.75 + Math.min(1, c.rec.minutes / 60) * 0.35;
+      const sz = P * scale;
+      const plant = plantSvg(c.rec.species, 1, { withered: !c.rec.ok, size: sz });
+      plant.setAttribute('x', String(cx - sz / 2)); plant.setAttribute('y', String(cy - sz * 0.92));
+      g.append(s('ellipse', { cx, cy, rx: TW * 0.2, ry: TH * 0.16, class: 'fz-hole' }), plant);
+      const pick = () => { svg.querySelectorAll('.fz-lp.on').forEach((e) => e.classList.remove('on')); g.classList.add('on'); onPick?.(c.rec); };
+      g.addEventListener('click', pick);
+      g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+      svg.append(g);
+    } else if (c.deco === 'stone') svg.append(s('ellipse', { cx, cy, rx: 6, ry: 3.5, class: 'fz-stone' }));
+    else if (c.deco === 'flower') svg.append(s('circle', { cx, cy: cy - 2, r: 2.4, class: 'fz-flower' }), s('circle', { cx: cx + 5, cy: cy + 1, r: 2, class: 'fz-flower b' }));
+  });
+  return svg;
+}
+
+function forestCard(garden) {
+  let kind = PERIODS.includes(loadPref('grow.view', 'week')) ? loadPref('grow.view', 'week') : 'week';
+  let offset = 0;
+  const card = h('section', { class: 'card fz-forest' });
+  const tabs = h('div', { class: 'fz-periods', role: 'tablist', 'aria-label': t('grow.land.period') });
+  const label = h('b', { class: 'fz-plabel' });
+  const prev = h('button', { type: 'button', class: 'btn small ghost', id: 'fz-prev', 'aria-label': t('grow.land.prev') }, iconEl('chevronLeft'));
+  const next = h('button', { type: 'button', class: 'btn small ghost', id: 'fz-next', 'aria-label': t('grow.land.next') }, iconEl('chevronRight'));
+  const stage = h('div', { class: 'fz-stage' });
+  const sum = h('p', { class: 'muted small fz-psum' });
+  const detail = h('div', { class: 'fz-detail', 'aria-live': 'polite' });
+  const showDetail = (r) => {
+    if (!r) { detail.replaceChildren(h('p', { class: 'muted small', text: t('grow.land.tap') })); return; }
+    const proj = r.path ? nodeByPath(r.path) : null;
+    detail.replaceChildren(plantSvg(r.species, 1, { withered: !r.ok, size: 56 }), h('div', {},
+      h('b', { text: `${t(`grow.sp.${r.species}`)} · ${r.minutes} min${r.ok ? '' : ` · ${t('grow.withered')}`}` }),
+      h('div', { class: 'small muted', text: `${r.day} ${r.at}` }),
+      h('div', { class: 'small' }, ...[proj ? h('a', { href: nodeHref(r.path), text: proj.title }) : h('span', { text: r.path ? r.path : t('create.general') }), r.step ? h('span', { text: ` · ${r.step}` }) : null].filter(Boolean))));
+  };
+  const draw = () => {
+    tabs.replaceChildren(...PERIODS.map((k) => { const b = h('button', { type: 'button', class: `chip${k === kind ? ' on' : ''}`, role: 'tab', 'aria-selected': String(k === kind), 'data-period': k, text: t(`grow.land.${k}`) }); b.addEventListener('click', () => { kind = k; offset = 0; savePref('grow.view', k); draw(); }); return b; }));
+    const r = periodRange(kind, offset);
+    label.textContent = periodLabel(kind, r);
+    next.disabled = offset >= 0;
+    const list = garden.filter((x) => x.day >= r.from && x.day <= r.to);
+    const mins = list.reduce((a, x) => a + x.minutes, 0);
+    sum.textContent = list.length ? t('grow.land.sum', { n: list.filter((x) => x.ok).length, w: list.filter((x) => !x.ok).length, min: mins }) : t('grow.land.empty');
+    stage.replaceChildren(forestLandscape(list, { seed: `${kind}${r.from}`, onPick: showDetail }));
+    showDetail(null);
+  };
+  prev.addEventListener('click', () => { offset -= 1; draw(); });
+  next.addEventListener('click', () => { if (offset < 0) { offset += 1; draw(); } });
+  card.append(h('div', { class: 'fz-fhead' }, tabs, h('div', { class: 'fz-nav' }, prev, label, next)), stage, sum, detail);
+  draw();
+  return card;
 }
 
 // ------------------------------------------------------------------ once at start

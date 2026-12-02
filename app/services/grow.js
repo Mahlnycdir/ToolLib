@@ -8,7 +8,9 @@
 //   startFocus({ path, step, minutes, species, strict })
 //   giveUp()                      ends early: the plant withers, the minutes so far count (from 1 minute on)
 //   tickFocus()                   called every second by the shell: ends a session whose time is up, wherever you are
-//   onFocus(fn)                   listeners (start, tick, away, end)
+//   onFocus(fn)                   listeners (start, tick, away, end, break)
+//   takeBreak() / endBreak()      0.40.6 "Kurz raus": in a strict session, up to BREAK_MS away without withering,
+//                                 BREAKS times a session (for emergencies: a call, a door, a lookup elsewhere)
 //   loadGarden() → [{ day, at, minutes, species, path, step, ok }]   from focus/garden.md (synced, one line a session)
 //   rewards(garden) → { seeds, unlocked: [species], next: { species, need }, streak, today, week }
 //
@@ -23,6 +25,11 @@ import { addTime } from './projects.js';
 export const GARDEN = 'focus/garden.md';
 const NOW = 'grow.now';
 export const GRACE_MS = 10_000;
+// 0.40.6 ENTE: "Ich muss ja Loom verlassen, wenn ich Programme oder andere Websiten benutze." Loom cannot see which app
+// or site you use, so the kind of session is chosen at the start: "phone away" (strict, as before) or "at the computer"
+// (strict false: leaving is allowed, the plant grows on). In a strict session "Kurz raus" gives a short break.
+export const BREAK_MS = 120_000;
+export const BREAKS = 3;
 export const LENGTHS = [10, 15, 25, 45, 60, 90];
 // plants and the healthy focus minutes that unlock them (seeds = minutes of plants that grew)
 export const SPECIES = [
@@ -53,7 +60,7 @@ export const progressOf = (s, now = Date.now()) => Math.max(0, Math.min(1, (now 
 
 export function startFocus({ path = '', step = '', minutes = 25, species = 'sprout', strict = true } = {}) {
   const m = Math.max(1, Math.min(240, Math.round(Number(minutes) || 25)));
-  const s = { id: `f${Date.now()}`, path, step: String(step || '').slice(0, 200), minutes: m, start: Date.now(), species, strict: strict !== false, awayAt: 0, withered: false };
+  const s = { id: `f${Date.now()}`, path, step: String(step || '').slice(0, 200), minutes: m, start: Date.now(), species, strict: strict !== false, awayAt: 0, withered: false, breaks: 0, breakUntil: 0 };
   savePref(NOW, s);
   tell('start', s);
   return s;
@@ -77,6 +84,9 @@ let ending = false;
 export async function tickFocus() {
   const s = focusNow();
   if (!s || ending) return;
+  if (s.breakUntil && Date.now() >= s.breakUntil && !s.awayAt) { s.breakUntil = 0; savePref(NOW, s); tell('break', s); }
+  // a hidden tab may still tick (slowly): a session that ends while you are away is judged on that time first
+  if (leftMs(s) <= 0 && s.awayAt) { settleAway(s, Date.now()); savePref(NOW, s); }
   if (leftMs(s) <= 0) { ending = true; try { await end(s, { ok: true }); } finally { ending = false; } return; }
   tell('tick', s);
 }
@@ -88,11 +98,37 @@ export function noteAway(hidden, now = Date.now()) {
   if (!s || !s.strict) return null;
   if (hidden) { if (!s.awayAt) { s.awayAt = now; savePref(NOW, s); } return s; }
   if (s.awayAt) {
-    const gone = Math.min(now, s.start + s.minutes * 60000) - s.awayAt;
-    s.awayAt = 0;
-    if (gone > GRACE_MS && !s.withered) { s.withered = true; s.lost = Math.round(gone / 1000); tell('wither', s); }
+    settleAway(s, now);
+    if (s.breakUntil) { s.breakUntil = 0; tell('break', s); }   // back from "Kurz raus": the break is over
     savePref(NOW, s);
   }
+  return s;
+}
+// how long you were really gone: time inside a break does not count, the grace starts when the break ends
+function settleAway(s, now) {
+  const endAt = Math.min(now, s.start + s.minutes * 60000);
+  const from = s.breakUntil && s.awayAt < s.breakUntil ? Math.max(s.awayAt, s.breakUntil) : s.awayAt;
+  const gone = endAt - from;
+  s.awayAt = 0;
+  if (gone > GRACE_MS && !s.withered) { s.withered = true; s.lost = Math.round(gone / 1000); tell('wither', s); }
+}
+export const breaksLeft = (s) => (s && s.strict ? Math.max(0, BREAKS - (s.breaks || 0)) : 0);
+export const onBreak = (s, now = Date.now()) => !!(s && s.breakUntil && now < s.breakUntil);
+export function takeBreak(now = Date.now()) {
+  const s = focusNow();
+  if (!s || !s.strict || s.withered || onBreak(s, now) || breaksLeft(s) < 1) return null;
+  s.breaks = (s.breaks || 0) + 1;
+  s.breakUntil = Math.min(now + BREAK_MS, s.start + s.minutes * 60000);
+  savePref(NOW, s);
+  tell('break', s);
+  return s;
+}
+export function endBreak() {
+  const s = focusNow();
+  if (!s || !s.breakUntil) return s;
+  s.breakUntil = 0;
+  savePref(NOW, s);
+  tell('break', s);
   return s;
 }
 

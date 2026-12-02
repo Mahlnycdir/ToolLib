@@ -4432,3 +4432,38 @@ a.ar-use-tool { color: var(--fg); }
 .fz-bp-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fz-bar { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--fg) 8%, transparent); overflow: hidden; }
 .fz-bar > span { display: block; height: 100%; background: var(--c-green, #3fa66a); }
+
+/* ===== 0.40.6 Fokus-Garten: Art der Sitzung, Kurz raus, Waldlandschaft ===== */
+.fz-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.fz-mode { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: start; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line, color-mix(in srgb, var(--fg) 14%, transparent)); background: none; color: inherit; cursor: pointer; }
+.fz-mode .icon { grid-row: span 2; margin-top: 2px; }
+.fz-mode .field-hint { grid-column: 2; }
+.fz-mode.on { border-color: var(--c-green, #3fa66a); background: color-mix(in srgb, var(--c-green, #3fa66a) 12%, transparent); }
+.fz-break { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-top: 6px; }
+.fz-break:empty { display: none; }
+.fz-break-on { width: 100%; text-align: center; margin: 0; color: var(--c-amber, #b7791f); font-variant-numeric: tabular-nums; }
+.fz-pill.on-break { border-color: var(--c-amber, #d69e2e); background: color-mix(in srgb, var(--c-amber, #d69e2e) 16%, transparent); }
+.fz-pill-break { font-size: 12px; color: var(--c-amber, #b7791f); font-variant-numeric: tabular-nums; }
+.fz-forest { display: grid; gap: 10px; }
+.fz-fhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.fz-periods { display: flex; gap: 4px; flex-wrap: wrap; }
+.fz-nav { display: flex; align-items: center; gap: 4px; }
+.fz-plabel { min-width: 9em; text-align: center; font-variant-numeric: tabular-nums; }
+.fz-stage { border-radius: 14px; background: linear-gradient(180deg, color-mix(in srgb, #8ec5ff 22%, transparent), transparent 70%); padding: 8px 4px 2px; }
+.fz-land { display: block; width: 100%; max-height: 62vh; height: auto; margin: 0 auto; overflow: visible; }
+.fz-meadow { stroke: color-mix(in srgb, #3f7a35 40%, transparent); stroke-width: 1; }
+.fz-tile { fill: rgba(255, 255, 255, 0.10); pointer-events: none; }
+.fz-earth-l { fill: #8a6a48; }
+.fz-earth-r { fill: #6e5238; }
+.fz-hole { fill: rgba(60, 40, 20, 0.22); }
+.fz-stone { fill: #a9a59c; }
+.fz-flower { fill: #f6d55c; }
+.fz-flower.b { fill: #f29bb8; }
+.fz-lp { cursor: pointer; outline: none; }
+.fz-lp .plant-ground { display: none; }
+.fz-lp:hover .plant, .fz-lp:focus-visible .plant { filter: brightness(1.12) drop-shadow(0 0 3px rgba(255, 255, 255, 0.8)); }
+.fz-lp.on .fz-hole { fill: rgba(255, 220, 90, 0.7); }
+.fz-lp.withered .plant { opacity: 0.85; }
+.fz-detail { display: flex; align-items: center; gap: 10px; min-height: 56px; }
+.fz-detail p { margin: 0; }
+.fz-psum { margin: 0; text-align: center; }
