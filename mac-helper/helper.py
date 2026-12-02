@@ -20,6 +20,11 @@
 #   GET  /search?q=<words>[&page=2]    -> {"ok":true,"results":[{"title","url","content","engines","published"}],…}
 #   GET  /background                   -> {"ok":true,"enabled":true,"alive":true,"status":{…}} (Toollib without a window)
 #   POST /background/wake              -> it syncs and looks for work now instead of within the minute
+#   GET  /ai                           -> {"ok":true,"installed":…,"version":…,"busy":…}   Claude Code (0.41)
+#   POST /ai/start {task,name,data,…}  -> {"ok":true,"job":{…}}  a file → questions or a proposal (project-from-file)
+#   GET  /ai/job/<id>                  -> {"ok":true,"job":{state: queued|running|asking|ready|error|cancelled,…}}
+#   POST /ai/job/<id>/answer {answers} -> resumes the same Claude session with your answers
+#   POST /ai/job/<id>/cancel           -> stops it
 #
 #   python helper.py setup | run | info | trust | autostart on|off | renew [--ca] | token [--new]
 #                    background setup <settings file> | background off [--forget] | background status
@@ -46,7 +51,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
-VERSION = '0.37.4'
+VERSION = '0.41.0'
 HOME = Path(os.environ.get('TOOLLIB_HELPER_HOME') or '~/.toollib-helper').expanduser()
 CONFIG = HOME / 'config.json'
 STATE = HOME / 'files.json'
@@ -69,6 +74,7 @@ INK_IDLE = 300                                           # seconds without work:
 # German test sets it misses about 3 words in 100. The state of the model is fixed at installation (SPEECH_DIR/.revision).
 SPEECH_VENV = HOME / 'speech-venv'
 SPEECH_DIR = HOME / 'speech-model'
+AI_DIR = HOME / 'ai'                        # 0.41: one folder per job of Claude Code (the file, the context, job.json)
 SPEECH_REPO = 'mlx-community/whisper-large-v3-turbo-german-f16'
 SPEECH_IDLE = 300                                        # seconds without work: the worker ends and frees its memory
 SPEECH_MAX_BYTES = 20 * 1024 * 1024                      # 16-bit WAV at 16 kHz: about ten minutes
@@ -92,6 +98,8 @@ DEFAULTS = {
     'app_url': 'https://mahlnycdir.github.io/ToolLib/',
     'search_port': 8888,                    # SearXNG, only on 127.0.0.1
     'search_url': '',                       # tests, or another SearXNG of yours: ask that one instead
+    'claude_bin': '',                       # 0.41: Claude Code, if `claude` is not found by itself
+    'claude_timeout': 900,                  # seconds one turn of Claude may take
 }
 FORWARD = ['accept', 'accept-language', 'x-api-key', 'range', 'if-none-match', 'if-modified-since']
 PASS_BACK = ['content-type', 'content-disposition', 'content-range', 'retry-after', 'last-modified', 'etag', 'link',
@@ -817,6 +825,265 @@ class Background:
 
 
 # ------------------------------------------------------------------ the server
+
+# ---------------------------------------------------------------------------------------------- Claude Code (0.41)
+# ENTE (02.12.): "Ki soll auch Projekte abarbeiten koennen … und mit mir zusammen (fragen stellt etc.)"; first stage:
+# a project from a file. Loom sends a file and a short context (titles of its projects, collections and nodes); the
+# helper runs Claude Code headless (`claude -p`) in a folder of its own with only that file, and Claude answers with
+# JSON: either questions for you or a proposal (steps, sub-steps, pages, cards, sources, links). Loom shows it, you
+# change and accept it, and Loom writes the project — Claude itself writes nothing into your knowledge.
+# Safety: only these tasks (no free prompts), Claude may read only inside the job folder (Read(./**)), search the web
+# if you allow it (WebSearch, no WebFetch), and nothing else: no shell, no editing, no MCP servers. One job at a time.
+AI_TASKS = ('project-from-file',)
+AI_FILE_EXT = ('.md', '.txt', '.tex', '.pdf', '.docx', '.csv', '.json', '.png', '.jpg', '.jpeg')
+PROPOSAL_SCHEMA = {
+    'type': 'object', 'required': ['status'],
+    'properties': {
+        'status': {'type': 'string', 'enum': ['questions', 'proposal']},
+        'questions': {'type': 'array', 'maxItems': 6, 'items': {'type': 'object', 'required': ['id', 'text'], 'properties': {
+            'id': {'type': 'string'}, 'text': {'type': 'string'}, 'options': {'type': 'array', 'maxItems': 5, 'items': {'type': 'string'}}}}},
+        'summary': {'type': 'string'},
+        'project': {'type': 'object', 'properties': {'title': {'type': 'string'}, 'goal': {'type': 'string'}, 'due': {'type': 'string'}}},
+        'steps': {'type': 'array', 'maxItems': 40, 'items': {'type': 'object', 'required': ['text'], 'properties': {
+            'text': {'type': 'string'}, 'why': {'type': 'string'}, 'subs': {'type': 'array', 'maxItems': 12, 'items': {'type': 'string'}}}}},
+        'pages': {'type': 'array', 'maxItems': 12, 'items': {'type': 'object', 'required': ['title', 'body'], 'properties': {
+            'title': {'type': 'string'}, 'body': {'type': 'string'}}}},
+        'cards': {'type': 'array', 'maxItems': 30, 'items': {'type': 'object', 'required': ['title', 'collection'], 'properties': {
+            'title': {'type': 'string'}, 'collection': {'type': 'string'}, 'text': {'type': 'string'}, 'formula': {'type': 'string'}, 'code': {'type': 'string'}}}},
+        'sources': {'type': 'array', 'maxItems': 20, 'items': {'type': 'object', 'required': ['title'], 'properties': {
+            'title': {'type': 'string'}, 'url': {'type': 'string'}, 'why': {'type': 'string'}}}},
+        'links': {'type': 'array', 'maxItems': 30, 'items': {'type': 'string'}},
+    },
+}
+AI_PROMPT = """You help the user set up a project in Loom, his personal knowledge and project tool, from a file he gave you.
+Read the file in ./input/ (all of it). ./context.json lists what Loom already has: his projects, the collections cards
+can go into (id and title) and some existing nodes (path, title, type).
+
+Work together with him. If something important for the plan is unclear (the goal, the scope, a deadline, what he
+already has), answer with status "questions": at most 4 short, concrete questions, each with up to 4 options when that
+helps. Ask only what changes the plan; do not ask when the file already says it. Otherwise answer with status
+"proposal":
+- project: a short title, the goal in one sentence, a due date (YYYY-MM-DD) only if the file names one.
+- steps: the plan as concrete, doable steps in a sensible order (verbs first, one line each), sub-steps where a step
+  has parts, "why" only when it is not obvious.
+- pages: only when the file holds text worth keeping as a page of the project (a summary, an outline), in Markdown.
+- cards: small atomic knowledge cards (one idea, term or formula each) that the project will need; collection must be
+  one of the ids in context.json; formulas in LaTeX without $; code without fences.
+- sources: papers, docs or pages that help{web}; with a URL only when you are sure it is real.
+- links: paths from context.json of existing nodes that belong to this project.
+- summary: two sentences on what you made of the file.
+Write all text in {lang}. Keep it lean: what really helps, not everything possible. {note}
+Answer with the JSON object only (it is checked against this schema): {schema}"""
+
+
+def find_claude(cfg):
+    if cfg.get('claude_bin'):
+        p = Path(cfg['claude_bin']).expanduser()
+        return str(p) if p.exists() and os.access(p, os.X_OK) else ''
+    home = Path.home()
+    extra = [home / '.claude' / 'local', home / '.local' / 'bin', home / '.npm-global' / 'bin', Path('/opt/homebrew/bin'), Path('/usr/local/bin')]
+    return shutil.which('claude', path=os.pathsep.join([os.environ.get('PATH', ''), *map(str, extra)])) or ''
+
+
+def docx_text(path):
+    """The plain text of a Word file (its paragraphs), so Claude can read it too."""
+    import zipfile
+    with zipfile.ZipFile(path) as z:
+        xml = z.read('word/document.xml').decode('utf-8', 'replace')
+    paras = re.findall(r'<w:p[ >].*?</w:p>', xml, flags=re.S)
+    out = []
+    for para in paras:
+        text = ''.join(re.findall(r'<w:t[^>]*>(.*?)</w:t>', para, flags=re.S))
+        out.append(re.sub(r'&lt;', '<', re.sub(r'&gt;', '>', re.sub(r'&amp;', '&', text))))
+    return '\n'.join(out)
+
+
+class ClaudeWork:
+    """Jobs for Claude Code: start (a file → questions or a proposal), answer (resume the same session), cancel."""
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.jobs = {}
+        self.lock = asyncio.Lock()
+        self.procs = {}
+        self.version = None
+        AI_DIR.mkdir(parents=True, exist_ok=True)
+        for d in sorted(AI_DIR.glob('*/job.json'))[-40:]:
+            try:
+                job = json.loads(d.read_text('utf-8'))
+                if job.get('state') in ('running', 'queued'):
+                    job['state'] = 'error'; job['error'] = 'helper-restarted'
+                self.jobs[job['id']] = job
+            except Exception:   # noqa: BLE001 – a broken job file is skipped
+                pass
+
+    @property
+    def bin(self):
+        return find_claude(self.cfg)
+
+    async def state(self):
+        b = self.bin
+        if b and self.version is None:
+            try:
+                p = await asyncio.create_subprocess_exec(b, '--version', stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                out, _ = await asyncio.wait_for(p.communicate(), 20)
+                self.version = out.decode('utf-8', 'replace').strip()[:80]
+            except Exception:   # noqa: BLE001
+                self.version = ''
+        return {'installed': bool(b), 'version': self.version or '', 'busy': any(j['state'] == 'running' for j in self.jobs.values()), 'tasks': list(AI_TASKS)}
+
+    def public(self, job):
+        keep = ('id', 'task', 'state', 'file', 'created', 'updated', 'questions', 'proposal', 'error', 'turns', 'cost', 'round', 'web')
+        return {k: job.get(k) for k in keep}
+
+    def save(self, job):
+        job['updated'] = int(time.time() * 1000)
+        d = AI_DIR / job['id']
+        d.mkdir(parents=True, exist_ok=True)
+        (d / 'job.json').write_text(json.dumps(job, ensure_ascii=False), 'utf-8')
+
+    def start(self, body):
+        task = body.get('task')
+        if task not in AI_TASKS:
+            raise ValueError('unknown-task')
+        name = Path(str(body.get('name') or 'file.txt')).name[:120] or 'file.txt'
+        if not name.lower().endswith(AI_FILE_EXT):
+            raise ValueError('file-type')
+        raw = base64.b64decode(str(body.get('data') or ''), validate=True)
+        if not raw or len(raw) > 20 << 20:
+            raise ValueError('file-size')
+        jid = datetime.now().strftime('%Y%m%d-%H%M%S-') + secrets.token_hex(3)
+        d = AI_DIR / jid
+        (d / 'input').mkdir(parents=True)
+        safe = re.sub(r'[^\w.\- ]', '_', name)
+        (d / 'input' / safe).write_bytes(raw)
+        if safe.lower().endswith('.docx'):
+            try:
+                (d / 'input' / (safe + '.txt')).write_text(docx_text(d / 'input' / safe), 'utf-8')
+            except Exception:   # noqa: BLE001
+                pass
+        ctx = body.get('context') if isinstance(body.get('context'), dict) else {}
+        (d / 'context.json').write_text(json.dumps(ctx, ensure_ascii=False)[:400_000], 'utf-8')
+        lang = 'German' if str(body.get('lang')) == 'de' else 'English'
+        note = str(body.get('note') or '').strip()[:1500]
+        web = bool(body.get('web'))
+        job = {'id': jid, 'task': task, 'state': 'queued', 'file': safe, 'created': int(time.time() * 1000), 'lang': lang, 'note': note,
+               'web': web, 'session': '', 'round': 0, 'questions': [], 'proposal': None, 'error': '', 'turns': 0, 'cost': 0}
+        self.jobs[jid] = job
+        self.save(job)
+        prompt = AI_PROMPT.format(web=' (you may search the web for them)' if web else ' (from the file only; no web search)', lang=lang,
+                                  note=f'His note on what the project should be: "{note}"' if note else '',
+                                  schema=json.dumps(PROPOSAL_SCHEMA, separators=(',', ':')))
+        asyncio.create_task(self.run(job, prompt))
+        return job
+
+    def answer(self, jid, answers):
+        job = self.jobs.get(jid)
+        if not job or job['state'] not in ('asking', 'ready') or not job.get('session'):
+            raise ValueError('not-asking')
+        feedback = job['state'] == 'ready'   # a proposal you want changed: your words go back into the same session
+        lines = []
+        qs = {q.get('id'): q.get('text') for q in job.get('questions') or []}
+        for a in answers if isinstance(answers, list) else []:
+            if isinstance(a, dict) and str(a.get('text') or '').strip():
+                lines.append(f'- {qs.get(a.get("id"), a.get("id"))}: {str(a["text"]).strip()[:800]}')
+        if not lines:
+            raise ValueError('no-answers')
+        job['state'] = 'queued'; job['questions'] = []
+        self.save(job)
+        head = 'His feedback on your proposal:\n' if feedback else 'His answers:\n'
+        job['proposal'] = None if feedback else job.get('proposal')
+        prompt = head + '\n'.join(lines) + '\nNow answer with status "proposal" (or, only if truly needed, one more short round of questions). JSON only.'
+        asyncio.create_task(self.run(job, prompt, resume=True))
+        return job
+
+    async def cancel(self, jid):
+        job = self.jobs.get(jid)
+        if not job:
+            return None
+        proc = self.procs.get(jid)
+        if proc and proc.returncode is None:
+            proc.terminate()
+        job['state'] = 'cancelled'
+        self.save(job)
+        return job
+
+    def args(self, job, prompt, resume, schema=True):
+        tools = ['Read(./**)'] + (['WebSearch'] if job.get('web') else [])
+        a = [self.bin, '-p', prompt, '--output-format', 'json', '--allowedTools', ','.join(tools),
+             '--disallowedTools', 'Bash,Edit,Write,NotebookEdit,WebFetch,Task', '--max-turns', '40', '--strict-mcp-config']
+        if schema:
+            a += ['--json-schema', json.dumps(PROPOSAL_SCHEMA, separators=(',', ':'))]
+        if resume:
+            a += ['--resume', job['session']]
+        return a
+
+    async def run(self, job, prompt, resume=False):
+        async with self.lock:
+            if job['state'] == 'cancelled':
+                return
+            job['state'] = 'running'; job['error'] = ''
+            self.save(job)
+            if not self.bin:
+                job['state'] = 'error'; job['error'] = 'claude-not-installed'; self.save(job); return
+            d = AI_DIR / job['id']
+            out = err = b''
+            code = -1
+            for schema in (True, False):
+                try:
+                    proc = await asyncio.create_subprocess_exec(*self.args(job, prompt, resume, schema), cwd=str(d), stdin=asyncio.subprocess.DEVNULL,
+                                                                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                    self.procs[job['id']] = proc
+                    out, err = await asyncio.wait_for(proc.communicate(), int(self.cfg.get('claude_timeout') or 900))
+                    code = proc.returncode
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    job['state'] = 'error'; job['error'] = 'timeout'; self.save(job); return
+                finally:
+                    self.procs.pop(job['id'], None)
+                if job['state'] == 'cancelled':
+                    return
+                tail = (err or b'').decode('utf-8', 'replace')
+                if schema and code != 0 and re.search(r'unknown option|json-schema', tail, re.I):
+                    continue   # an older Claude Code without --json-schema: ask again, the schema is in the prompt anyway
+                break
+            (d / f'round-{job["round"]}.json').write_bytes(out or b'')
+            try:
+                res = json.loads((out or b'{}').decode('utf-8', 'replace'))
+            except ValueError:
+                res = {}
+            job['round'] += 1
+            job['session'] = res.get('session_id') or job.get('session') or ''
+            job['turns'] += int(res.get('num_turns') or 0)
+            job['cost'] = round(float(job.get('cost') or 0) + float(res.get('total_cost_usd') or 0), 4)
+            data = res.get('structured_output')
+            if not isinstance(data, dict):
+                data = first_json(res.get('result') or '')
+            if code != 0 or res.get('is_error') or not isinstance(data, dict):
+                job['state'] = 'error'
+                job['error'] = ('not-logged-in' if re.search(r'log ?in|auth|api key', (err or b'').decode('utf-8', 'replace') + str(res.get('result') or ''), re.I)
+                                else 'no-answer' if not isinstance(data, dict) else 'claude-error')
+                job['detail'] = ((err or b'').decode('utf-8', 'replace') or str(res.get('result') or ''))[-400:]
+            elif data.get('status') == 'questions' and data.get('questions'):
+                job['state'] = 'asking'; job['questions'] = data['questions'][:6]
+            else:
+                job['state'] = 'ready'; job['proposal'] = data
+            self.save(job)
+
+
+def first_json(text):
+    """The first JSON object in a text (a fenced block or the outermost braces)."""
+    m = re.search(r'```(?:json)?\s*(\{.*?\})\s*```', text, re.S)
+    for cand in ([m.group(1)] if m else []) + [text[text.find('{'):text.rfind('}') + 1]]:
+        try:
+            v = json.loads(cand)
+            if isinstance(v, dict):
+                return v
+        except ValueError:
+            continue
+    return None
+
+
 class InkReader:
     """Reads handwriting in a process of its own (ink-venv, helper.py ink-worker), started at the first request and
     ended after INK_IDLE seconds without work. So the helper stays small, and the model (about 80 MB on disk, a few
@@ -1272,6 +1539,7 @@ def make_app(cfg):
     ink = InkReader()
     speech = SpeechReader()
     background = Background(cfg) if cfg['background'] else None
+    claude = ClaudeWork(cfg)
 
     def cors_for(origin):
         if not origin or origin.rstrip('/') not in origins:
@@ -1314,7 +1582,7 @@ def make_app(cfg):
         return web.json_response({'ok': True, 'name': 'toollib-mac-helper', 'version': VERSION, 'maxBytes': cfg['max_bytes'],
                                   'render': renderer.available, 'pdfDir': shown(files.root), 'inboxDir': shown(files.inbox), 'ownDir': shown(files.own), 'inbox': len(await asyncio.to_thread(files.inbox_files)),
                                   'names': host_names(cfg), 'port': cfg['port'], 'search': search.installed,
-                                  'background': bool(background), 'ink': ink.installed, 'speech': speech.installed}, headers={'Cache-Control': 'no-store'})
+                                  'background': bool(background), 'ink': ink.installed, 'speech': speech.installed, 'claude': bool(claude.bin)}, headers={'Cache-Control': 'no-store'})
 
     async def ink_state(request):
         return web.json_response({'ok': True, 'installed': ink.installed, 'loaded': ink.loaded}, headers={'Cache-Control': 'no-store'})
@@ -1500,6 +1768,38 @@ def make_app(cfg):
         if renderer.pw:
             await renderer.pw.stop()
 
+    # ---- Claude Code (0.41)
+    async def ai_state(request):
+        return web.json_response({'ok': True, **(await claude.state())}, headers={'Cache-Control': 'no-store'})
+
+    async def ai_start(request):
+        try:
+            body = await request.json()
+            job = claude.start(body if isinstance(body, dict) else {})
+        except ValueError as e:
+            return jerr(str(e) if re.fullmatch(r'[a-z-]+', str(e)) else 'bad-request', 400)
+        return web.json_response({'ok': True, 'job': claude.public(job)}, headers={'Cache-Control': 'no-store'})
+
+    async def ai_job(request):
+        job = claude.jobs.get(request.match_info['id'])
+        if not job:
+            return jerr('no-job', 404)
+        return web.json_response({'ok': True, 'job': claude.public(job)}, headers={'Cache-Control': 'no-store'})
+
+    async def ai_answer(request):
+        try:
+            body = await request.json()
+            job = claude.answer(request.match_info['id'], (body or {}).get('answers'))
+        except ValueError as e:
+            return jerr(str(e) if re.fullmatch(r'[a-z-]+', str(e)) else 'bad-request', 400)
+        return web.json_response({'ok': True, 'job': claude.public(job)}, headers={'Cache-Control': 'no-store'})
+
+    async def ai_cancel(request):
+        job = await claude.cancel(request.match_info['id'])
+        if not job:
+            return jerr('no-job', 404)
+        return web.json_response({'ok': True, 'job': claude.public(job)}, headers={'Cache-Control': 'no-store'})
+
     async def starting(app):
         app['idle'] = asyncio.create_task(renderer.close_idle())
         app['ink-idle'] = asyncio.create_task(ink.close_idle())
@@ -1525,6 +1825,11 @@ def make_app(cfg):
     app.router.add_get('/speech/state', speech_state)
     app.router.add_post('/speech/text', speech_text)
     app.router.add_post('/speech/warm', speech_warm)
+    app.router.add_get('/ai', ai_state)
+    app.router.add_post('/ai/start', ai_start)
+    app.router.add_get(r'/ai/job/{id:[0-9a-f-]{10,40}}', ai_job)
+    app.router.add_post(r'/ai/job/{id:[0-9a-f-]{10,40}}/answer', ai_answer)
+    app.router.add_post(r'/ai/job/{id:[0-9a-f-]{10,40}}/cancel', ai_cancel)
     app.on_startup.append(starting)
     app.on_cleanup.append(closing)
     return app

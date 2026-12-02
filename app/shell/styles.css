@@ -4483,3 +4483,30 @@ a.ar-use-tool { color: var(--fg); }
 .fz-fw-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: center; }
 .fz-fw-next { margin: 0; text-align: center; }
 .fz-sw-info .btn { white-space: nowrap; }
+
+/* ===== 0.41 Projekt aus Datei (Claude über den Mac-Helfer) ===== */
+.ai-ask, .ai-qs, .ai-review { display: grid; gap: 12px; }
+.ai-pickrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ai-fname { overflow-wrap: anywhere; }
+.ai-privacy { margin: 0; }
+.ai-wait { display: grid; justify-items: center; gap: 10px; padding: 12px 0; text-align: center; }
+.ai-spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid color-mix(in srgb, var(--fg) 15%, transparent); border-top-color: var(--accent, #e8b26a); animation: ai-spin 0.9s linear infinite; }
+@keyframes ai-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ai-spin { animation-duration: 3s; } }
+.ai-q { display: grid; gap: 6px; }
+.ai-q-text { font-weight: 600; }
+.ai-q-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-badge { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--accent, #e8b26a) 14%, transparent); font-size: 13px; }
+.ai-summary { margin: 0; }
+.ai-head { display: grid; grid-template-columns: 2fr 3fr 1fr; gap: 8px; }
+@media (max-width: 640px) { .ai-head { grid-template-columns: 1fr; } }
+.ai-sec { display: grid; gap: 6px; }
+.ai-h { margin: 4px 0 0; font-size: 14px; }
+.ai-list { margin: 0; padding-left: 1.4em; display: grid; gap: 6px; }
+.ai-subs { margin: 4px 0 0; padding-left: 1.6em; list-style: circle; display: grid; gap: 4px; }
+.ai-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ai-row .ai-edit { flex: 1; min-width: 0; padding: 4px 8px; }
+.ai-row .ai-col { flex: none; width: auto; max-width: 40%; padding: 4px 8px; }
+.ai-item.off > .ai-row .ai-edit, .ai-item.off > .ai-row a, .ai-item.off > .ai-row span { opacity: 0.45; text-decoration: line-through; }
+.ai-why { margin: 2px 0 0 26px; }
+.ai-pre { white-space: pre-wrap; max-height: 220px; overflow: auto; font-size: 12px; margin: 6px 0 0; padding: 8px; border-radius: 8px; background: color-mix(in srgb, var(--fg) 5%, transparent); }

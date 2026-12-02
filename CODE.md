@@ -428,3 +428,31 @@ Zwei neue Start-Widgets in `START_WIDGETS` (services/start-store.js), sie warten
   nur bei einem Zustandswechsel neu gebaut, damit ein Tipp nie auf einen gerade ersetzten Knopf fällt.
 - **Mein Wald** (`forest`, `forestStartWidget`): die Insel dieser Woche (`forestLandscape`), heute, Woche, Serie, die
   nächste Pflanze; antippen öffnet #/m/garden. Bei 2×2 oder 1×2 wird die Insel größer.
+
+## 0.41 Projekt aus Datei (Claude über den Mac-Helfer)
+
+ENTE (02.12.): „Ki soll auch Projekte abarbeiten koennen … und mit mir zusammen (fragen stellt etc.)“, „am besten
+gebe ich eine Datei und alles ist arrangiert“. Reihenfolge von ihm: erst Projekt aus Datei (0.41), dann Mitarbeit an
+Schritten (0.41.1), dann die Gegenrichtung aus Claude Code (0.41.2); „Ordnung 2 und Verlauf“ wird 0.42.
+
+- **mac-helper/helper.py `ClaudeWork`** (Helfer 0.41.0): `GET /ai`, `POST /ai/start`, `GET /ai/job/<id>`,
+  `POST /ai/job/<id>/answer`, `POST /ai/job/<id>/cancel`. Je Auftrag ein Ordner `~/.toollib-helper/ai/<id>/` mit
+  `input/<datei>` (Word zusätzlich als Text), `context.json` (nur Titel/Pfade aus Loom), `job.json`, `round-*.json`.
+  Startet `claude -p <prompt> --output-format json --json-schema <PROPOSAL_SCHEMA>` im Auftragsordner, Werkzeuge nur
+  `Read(./**)` und auf Wunsch `WebSearch`; `Bash, Edit, Write, NotebookEdit, WebFetch, Task` verboten,
+  `--strict-mcp-config`. Rückfragen: Claude antwortet `status: "questions"`; Antworten (oder Rückmeldung auf einen
+  Vorschlag) gehen mit `--resume <session_id>` in dieselbe Sitzung. Ältere Claude Code ohne `--json-schema`: zweiter
+  Versuch ohne, JSON aus dem Text (`first_json`). Nur feste Aufgaben (`AI_TASKS`), kein freier Prompt; ein Auftrag
+  zugleich; Zeitlimit `claude_timeout`. Test: `test_ai.py` (in der Testumgebung) mit einem falschen `claude`.
+- **app/services/ai.js** (neu): `aiState`, `startFromFile` (Datei als base64, Kontext nur Titel), `loadJob`,
+  `answerJob`, `cancelJob`, `pendingJob` (Pref `ai.job`, neu), `cleanProposal` (Längen, nur http(s)-Links, nur
+  vorhandene Knoten und Sammlungen, jedes Teil `on`).
+- **app/shell/ai-ui.js** (neu): `openFromFile` — Bereitschaft (Helfer da? Claude Code da? sonst Hinweis zur
+  Einrichtung), Datei + Wunsch + „Im Netz nach Quellen suchen“, Warten (schließbar, der Auftrag wartet auf dem Mac),
+  Rückfragen mit Optionen, Vorschlag zum Ändern und Weglassen (Titel, Ziel, Fällig, Schritte, Unterschritte, Seiten,
+  Karten mit Sammlung, Quellen, Verknüpfungen), „Nochmal fragen“ mit Rückmeldung, „Projekt einrichten“.
+  `applyProposal`: `createProject`, `ai: claude` und `from_file` (neu in `setProjectField`), Unterschritte, Fällig,
+  Quellen als Links, Karten als Einträge ihrer Sammlung (`source: claude`, `verified: false`, `ai: claude`), Seiten in
+  den Seiten des Projekts (ebenso markiert), alles verknüpft. Alles von Claude über textContent und Eingabefelder.
+- **create.js**: Eintrag `fromfile` im „+“ (Taste F). Texte `ai.*`, `create.fromfile*`; CSS „0.41 Projekt aus Datei“;
+  sw.js 0.41.0 mit ai.js und ai-ui.js; mac-helper/README.md Abschnitt „Claude Code“.

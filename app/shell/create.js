@@ -173,6 +173,8 @@ export async function newCrawl({ go, address = '' } = {}) {
 export const CREATORS = [
   { id: 'note', icon: 'edit', accent: 'projects', key: 'n', run: newNote, keys: 'note notiz notieren festhalten gedanke idee capture' },
   { id: 'project', icon: 'target', accent: 'projects', key: 'p', run: newProject, keys: 'project projekt vorhaben thema' },
+  // 0.41: a project from a file — Claude (Claude Code on the Mac) asks and proposes, you accept
+  { id: 'fromfile', icon: 'sparkle', accent: 'projects', key: 'f', run: async (o) => (await import('./ai-ui.js')).openFromFile(o), keys: 'datei file projekt aus datei plan pdf gliederung claude ki ai einrichten arrangieren' },
   { id: 'folder', icon: 'search', accent: 'scraper', key: 'r', run: openResearch, keys: 'research recherche suchen lernen finden paper' },
   { id: 'crawl', icon: 'globe', accent: 'scraper', key: 'w', start: false, run: newCrawl, keys: 'website durchgehen crawl seite scrape' },
   { id: 'card', icon: 'vars', accent: 'formulary', key: 'k', run: newCard, keys: 'card karte formel formula definition begriff term satz' },
@@ -200,7 +202,7 @@ export function createMenu({ go, paint } = {}) {
   intoSel.addEventListener('change', () => { into = intoSel.value; });
   const start = (c) => {
     close?.(true);
-    if (c.id !== 'project') routeNextTo(into || false);
+    if (c.id !== 'project' && c.id !== 'fromfile') routeNextTo(into || false);
     setTimeout(() => c.run({ go, project: into, general: !into }), 30);
   };
   for (const c of CREATORS) {

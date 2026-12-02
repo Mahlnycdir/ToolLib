@@ -75,6 +75,8 @@ Aktualisieren: `bash install.sh` erneut; Token, Zertifikat, Einstellungen und da
 | `render_timeout` | Sekunden, die eine Seite mit JavaScript zum Laden hat (30) |
 | `background` | Toollib ohne Fenster an (setzt `background setup`) |
 | `app_url` | woher er Toollib lädt: `https://mahlnycdir.github.io/ToolLib/` |
+| `claude_bin` | Pfad zu Claude Code, falls `claude` nicht von selbst gefunden wird (0.41) |
+| `claude_timeout` | Sekunden, die eine Runde von Claude höchstens dauern darf (900) |
 | `search_port` | Port von SearXNG, nur auf `127.0.0.1` (8888); dessen Einstellungen in `~/.toollib-helper/searxng-settings.yml` |
 
 Nach einer Änderung: `helper.py autostart on` (startet ihn neu).
@@ -122,3 +124,22 @@ Das Chromium im Hintergrund vertraut dem eigenen Zertifikat des Helfers nur übe
 - **Kaum bemerkbar:** Das Modell läuft in einem eigenen Prozess. Er startet bei der ersten Aufnahme (ein paar Sekunden), schreibt dann schnell ab (ein Bruchteil der Länge der Aufnahme) und endet nach fünf Minuten Ruhe.
 - **Nur auf dem Mac:** Die Aufnahme geht vom Gerät direkt an den Helfer, sonst nirgendwohin. Ist der Mac nicht erreichbar, schreibt das iPhone mit einem kleinen deutschen Whisper grob ab und behält die Aufnahme (höchstens zwei Wochen); sobald es den Helfer wieder erreicht, schreibt der Mac sie genau ab.
 - **Entfernen:** die Ordner `speech-venv` und `speech-model` löschen. Ohne sie antwortet `/speech/text` mit `speech-not-installed`.
+
+## Claude Code (Loom 0.41, „Projekt aus Datei“)
+
+Der Helfer kann Claude Code auf diesem Mac für Loom arbeiten lassen. Zuerst für „Projekt aus Datei“: Loom schickt eine
+Datei, Claude stellt Rückfragen und schlägt das Projekt vor; Loom schreibt es erst, wenn du annimmst.
+
+Einrichten (einmal):
+
+1. Claude Code installieren (Anleitung: https://docs.claude.com/en/docs/claude-code/setup), zum Beispiel
+   `curl -fsSL https://claude.ai/install.sh | bash`.
+2. Im Terminal einmal `claude` starten und mit deinem Claude-Konto anmelden, dann mit `/exit` beenden.
+3. Den Helfer neu starten (`python helper.py run`, oder bei Autostart: `python helper.py autostart off`, dann `on`).
+4. Findet der Helfer `claude` nicht (eigener Ort), trage den Pfad in `config.json` ein: `"claude_bin": "/pfad/zu/claude"`.
+
+Was Claude darf: nur die Datei des Auftrags lesen (ein eigener Ordner je Auftrag in `~/.toollib-helper/ai/`), im Netz
+suchen, wenn du es im Blatt erlaubst, sonst nichts — keine Befehle, keine Änderungen an Dateien, keine MCP-Server.
+Es läuft immer nur ein Auftrag; einer darf höchstens `claude_timeout` Sekunden (Standard 900) je Runde dauern.
+In `~/.toollib-helper/ai/<auftrag>/` liegen die Datei, der Kontext (nur Titel aus Loom), `job.json` und die Antworten
+von Claude (`round-*.json`); löschen kannst du den Ordner jederzeit.

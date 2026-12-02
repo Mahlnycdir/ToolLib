@@ -651,6 +651,9 @@ export const setProjectField = (path, key, value) => change(path, (text) => {
     if (!v) return removeField(text, 'repo');
     return repoUrl(v) ? setField(text, 'repo', q(repoUrl(v)), ['state', 'goal', 'title']) : null;
   }
+  // 0.41: a project Claude helped to set up says so (AI is always recognisable as AI), and from which file
+  if (key === 'ai') return v === 'claude' ? setField(text, 'ai', 'claude', ['source']) : removeField(text, 'ai');
+  if (key === 'from_file') return v ? setField(text, 'from_file', q(v.slice(0, 120)), ['ai', 'source']) : removeField(text, 'from_file');
   return null;
 });
 
