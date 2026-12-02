@@ -7,6 +7,8 @@
 //   renderGarden(main, mod, ctx) #/m/garden: the forest landscape (0.40.6; day, week, month, year), what unlocked,
 //                                streak, minutes by project
 //   forestLandscape(list, { onPick })   an island of meadow seen from above at an angle, one plant per session
+//   growStartWidget({ go })     0.40.7 Heute: the session now — the growing plant, clock, step out; idle: start, today
+//   forestStartWidget({ go })   0.40.7 Heute: your forest this week as a small island, today, streak, next plant
 //   wireGrow()                  once at start: the clock every second, leaving and coming back, the end of a session
 // The rules are in services/grow.js. All text through textContent; plants are SVG built from numbers.
 import { h, toast, modal, confirmDialog } from '../services/ui.js';
@@ -392,6 +394,77 @@ function forestCard(garden) {
   card.append(h('div', { class: 'fz-fhead' }, tabs, h('div', { class: 'fz-nav' }, prev, label, next)), stage, sum, detail);
   draw();
   return card;
+}
+
+// ------------------------------------------------------------------ the widgets on Heute (0.40.7, only Start)
+export function growStartWidget({ go } = {}) {
+  const box = h('div', { class: 'fz-sw' });
+  let rw = null;
+  loadGarden().then((g) => { rw = rewards(g); draw(); }).catch(() => {});
+  // every second only the clock, the plant and the break time change; buttons are made anew only when the state does,
+  // so a tap never lands on a button that was just replaced
+  let key = '';
+  let live = null;
+  const draw = () => {
+    const x = focusNow();
+    const k = x ? `${x.id}|${x.withered}|${onBreak(x)}|${breaksLeft(x)}` : `idle|${rw?.today}|${rw?.streak}`;
+    if (k === key && live && x) { live(x); return; }
+    key = k; live = null;
+    if (x) {
+      const proj = x.path ? nodeByPath(x.path) : null;
+      const plant = h('button', { type: 'button', class: 'fz-sw-plant', 'aria-label': t('grow.title') }, plantSvg(x.species, progressOf(x), { withered: x.withered, size: 92 }));
+      plant.addEventListener('click', () => openGrowSheet({ go }));
+      const rows = [h('div', { class: 'fz-sw-clock', text: mmss(leftMs(x)) }), h('div', { class: 'small fz-sw-what', text: [proj?.title || t('create.general'), x.step].filter(Boolean).join(' · ') })];
+      if (x.withered) rows.push(h('div', { class: 'small muted', text: t('grow.withered') }));
+      else if (onBreak(x)) {
+        const back = h('button', { type: 'button', class: 'btn small', 'data-act': 'back' }, iconEl('check'), h('span', { text: t('grow.break.end') }));
+        back.addEventListener('click', () => endBreak());
+        rows.push(h('div', { class: 'small fz-sw-break', text: t('grow.break.pill', { time: mmss(x.breakUntil - Date.now()) }) }), back);
+      } else if (x.strict && breaksLeft(x) > 0) {
+        const b = h('button', { type: 'button', class: 'btn small ghost', 'data-act': 'break' }, iconEl('pause'), h('span', { text: t('grow.break', { m: BREAK_MS / 60000 }) }));
+        b.addEventListener('click', () => { if (takeBreak()) toast(t('grow.break.started', { m: BREAK_MS / 60000 }), 'info', 4000); });
+        rows.push(b);
+      } else if (!x.strict) rows.push(h('div', { class: 'small muted', text: t('grow.mode.desk') }));
+      box.replaceChildren(plant, h('div', { class: 'fz-sw-info' }, ...rows));
+      box.classList.add('running');
+      live = (y) => {
+        plant.replaceChildren(plantSvg(y.species, progressOf(y), { withered: y.withered, size: 92 }));
+        rows[0].textContent = mmss(leftMs(y));
+        const bt = box.querySelector('.fz-sw-break');
+        if (bt) bt.textContent = t('grow.break.pill', { time: mmss(y.breakUntil - Date.now()) });
+      };
+    } else {
+      const sp = rw && rw.unlocked.includes(loadPref('grow.species', 'sprout')) ? loadPref('grow.species', 'sprout') : 'sprout';
+      const start = h('button', { type: 'button', class: 'btn small primary', 'data-act': 'start' }, iconEl('play'), h('span', { text: t('grow.start') }));
+      start.addEventListener('click', () => openGrowSheet({ go }));
+      box.replaceChildren(h('div', { class: 'fz-sw-plant idle' }, plantSvg(sp, 0.35, { size: 72 })), h('div', { class: 'fz-sw-info' },
+        h('div', { class: 'small muted', text: rw ? `${t('grow.today')}: ${rw.today} min · ${t('grow.streak')}: ${t('grow.days', { n: rw.streak })}` : '' }), start));
+      box.classList.remove('running');
+    }
+  };
+  const off = onFocus((what) => { if (!box.isConnected) { off(); return; } if (what === 'end') loadGarden().then((g) => { rw = rewards(g); draw(); }).catch(() => draw()); else draw(); });
+  draw();
+  return box;
+}
+
+export function forestStartWidget({ go } = {}) {
+  const box = h('div', { class: 'fz-fw' });
+  const fill = async () => {
+    const garden = await loadGarden().catch(() => []);
+    const rw = rewards(garden);
+    const r = periodRange('week', 0);
+    const list = garden.filter((x) => x.day >= r.from && x.day <= r.to);
+    const land = h('a', { href: '#/m/garden', class: 'fz-fw-land', 'aria-label': t('module.garden.name') }, forestLandscape(list, { seed: `week${r.from}` }));
+    land.addEventListener('click', (e) => { if (go) { e.preventDefault(); go('#/m/garden'); } });
+    box.replaceChildren(land, h('div', { class: 'fz-fw-stats' },
+      h('span', {}, h('b', { text: `${rw.today}` }), h('span', { class: 'muted small', text: ` min ${t('grow.today').toLowerCase()}` })),
+      h('span', {}, h('b', { text: `${rw.week}` }), h('span', { class: 'muted small', text: ` min ${t('grow.land.week').toLowerCase()}` })),
+      h('span', {}, h('b', { text: `${rw.streak}` }), h('span', { class: 'muted small', text: ` ${t('grow.streak')}` }))),
+    h('p', { class: 'muted small fz-fw-next', text: rw.next ? t('grow.nextUnlock', { name: t(`grow.sp.${rw.next.species}`), n: rw.next.need }) : t('grow.allUnlocked') }));
+  };
+  const off = onFocus((what) => { if (!box.isConnected) { off(); return; } if (what === 'end') fill(); });
+  fill();
+  return box;
 }
 
 // ------------------------------------------------------------------ once at start

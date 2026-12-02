@@ -31,7 +31,9 @@ import { adoptFocusOrder, onFocusOrderSave } from './projects.js';
 export const START_FILE = 'start.md';
 // 0.33.0: everything on Heute below the head is a widget: the focus card, Loom, "What do you want to solve?", one
 // small step, ideas by theme and the workbench joined the five of 0.28.0.
-export const START_WIDGETS = ['focus', 'loom', 'problem', 'step', 'themes', 'bench', 'pult', 'resume', 'inbox', 'projects', 'tools'];
+// 0.40.7 (ENTE: "Adde Forest widgets fuer die today ansicht", only Heute): 'grow' (the session now) and 'forest'
+// (your forest this week) wait in the tray.
+export const START_WIDGETS = ['focus', 'loom', 'problem', 'step', 'themes', 'bench', 'pult', 'resume', 'inbox', 'projects', 'tools', 'grow', 'forest'];
 const NEW_033 = ['focus', 'loom', 'problem', 'step', 'themes'];
 // 0.36.1 (Ordnung, ENTE 30.11.: „0.36.1 ist so genehmigt“): Heute in three zones. Now (the light of priority 1 with
 // the other projects in focus below it, 2×2) and Loom beside it, then the inbox, then where you left off. The

@@ -42,10 +42,11 @@ import { widgetGrid } from './widget-frame.js';
 import { BLOCK_ICON, blockBody, blockChoices, blockHasContent, blockTitle, editBlock } from './widget-blocks.js';
 import { pultProjects, pultWidget } from './pult.js';
 import { benchStrip, loomWidget } from './loom.js';
+import { growStartWidget, forestStartWidget } from './grow-ui.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 const originalOf = (copy) => copy.replace(/\.conflict-[a-z0-9-]+(\.[^./]+)?$/, '$1');
-const ICON = { pult: 'target', resume: 'history', inbox: 'inbox', projects: 'folder', tools: 'blocks', focus: 'target', loom: 'sparkle', problem: 'route', step: 'play', themes: 'sparkle', bench: 'edit' };
+const ICON = { pult: 'target', resume: 'history', inbox: 'inbox', projects: 'folder', tools: 'blocks', focus: 'target', loom: 'sparkle', problem: 'route', step: 'play', themes: 'sparkle', bench: 'edit', grow: 'leaf', forest: 'leaf' };
 // widgets that bring their own surface (no frame; the head shows only while you arrange)
 const BARE = new Set(['focus', 'loom', 'problem', 'step', 'themes', 'bench']);
 
@@ -260,6 +261,9 @@ const OWN = {
 
   // the control panel
   pult: ({ go }) => pultWidget({ go }),
+  // 0.40.7 the focus garden on Heute: the session now (start, watch, step out) and your forest
+  grow: ({ go }) => growStartWidget({ go }),
+  forest: ({ go }) => forestStartWidget({ go }),
 
   // where you left off: a snippet draft, a work you read, a page you wrote, a node you opened
   resume({ go, ready }) {

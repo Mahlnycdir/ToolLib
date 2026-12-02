@@ -416,3 +416,15 @@ Zufall mit festem Startwert (gleicher Zeitraum, gleiches Bild). Pflanzen sind fo
 Antippen zeigt Pflanze, Minuten, Zeit, Projekt, Schritt (alles textContent). `forestCard` schaltet Tag, Woche, Monat,
 Jahr (`periodRange(kind, offset)`, Pref `grow.view`) und blättert mit ‹ ›. Die Wochenbeete von 0.40.5 sind durch die
 Landschaft ersetzt.
+
+## 0.40.7 Fokus-Garten auf Heute
+
+ENTE: „Adde Forest widgets fuer die today ansicht“ — nur Heute (Start), die Projekt-Widgets bleiben wie sie sind.
+Zwei neue Start-Widgets in `START_WIDGETS` (services/start-store.js), sie warten in der Ablage („Widget hinzufügen“):
+
+- **Fokus jetzt** (`grow`, `growStartWidget` in shell/grow-ui.js): läuft eine Sitzung, wachsende Pflanze (antippen
+  öffnet das Blatt), Uhr, Projekt und Schritt, „Kurz raus“ bzw. Pausenzeit und „Bin zurück“; sonst ein Keimling,
+  heute und Serie, „Pflanzen und loslegen“. Jede Sekunde ändern sich nur Uhr, Pflanze und Pausenzeit; Knöpfe werden
+  nur bei einem Zustandswechsel neu gebaut, damit ein Tipp nie auf einen gerade ersetzten Knopf fällt.
+- **Mein Wald** (`forest`, `forestStartWidget`): die Insel dieser Woche (`forestLandscape`), heute, Woche, Serie, die
+  nächste Pflanze; antippen öffnet #/m/garden. Bei 2×2 oder 1×2 wird die Insel größer.

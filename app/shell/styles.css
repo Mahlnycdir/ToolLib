@@ -4467,3 +4467,19 @@ a.ar-use-tool { color: var(--fg); }
 .fz-detail { display: flex; align-items: center; gap: 10px; min-height: 56px; }
 .fz-detail p { margin: 0; }
 .fz-psum { margin: 0; text-align: center; }
+
+/* ===== 0.40.7 Fokus-Garten auf Heute: Widgets „Fokus jetzt“ und „Mein Wald“ ===== */
+.fz-sw { display: flex; align-items: center; gap: 12px; min-height: 96px; }
+.fz-sw-plant { flex: none; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; line-height: 0; }
+.fz-sw-plant.idle { opacity: 0.8; cursor: default; }
+.fz-sw-info { display: grid; gap: 6px; justify-items: start; min-width: 0; }
+.fz-sw-clock { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1; }
+.fz-sw-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.fz-sw-break { color: var(--c-amber, #b7791f); font-variant-numeric: tabular-nums; }
+.fz-fw { display: grid; gap: 6px; }
+.fz-fw-land { display: block; border-radius: 12px; background: linear-gradient(180deg, color-mix(in srgb, #8ec5ff 18%, transparent), transparent 70%); padding: 4px; }
+.fz-fw-land .fz-land { max-height: 180px; }
+.widget.s-2x2 .fz-fw-land .fz-land, .widget.s-1x2 .fz-fw-land .fz-land { max-height: 300px; }
+.fz-fw-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: center; }
+.fz-fw-next { margin: 0; text-align: center; }
+.fz-sw-info .btn { white-space: nowrap; }

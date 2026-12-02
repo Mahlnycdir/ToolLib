@@ -3819,5 +3819,9 @@
   "grow.land.year": { "en": "Year", "de": "Jahr" },
   "grow.land.sum": { "en": "{n} grown · {w} withered · {min} min", "de": "{n} gewachsen · {w} verwelkt · {min} Min" },
   "grow.land.empty": { "en": "Nothing planted in this period yet.", "de": "In diesem Zeitraum noch nichts gepflanzt." },
-  "grow.land.tap": { "en": "Tap a plant to see when it grew and for what.", "de": "Tippe eine Pflanze an, um zu sehen, wann und wofür sie wuchs." }
+  "grow.land.tap": { "en": "Tap a plant to see when it grew and for what.", "de": "Tippe eine Pflanze an, um zu sehen, wann und wofür sie wuchs." },
+  "start.widget.grow": { "en": "Focus now", "de": "Fokus jetzt" },
+  "start.widget.grow.hint": { "en": "Your growing plant: start, clock, step out", "de": "Deine wachsende Pflanze: starten, Uhr, Kurz raus" },
+  "start.widget.forest": { "en": "My forest", "de": "Mein Wald" },
+  "start.widget.forest.hint": { "en": "This week's forest, today, streak", "de": "Der Wald dieser Woche, heute, Serie" }
 }
