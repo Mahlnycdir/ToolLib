@@ -4510,3 +4510,17 @@ a.ar-use-tool { color: var(--fg); }
 .ai-item.off > .ai-row .ai-edit, .ai-item.off > .ai-row a, .ai-item.off > .ai-row span { opacity: 0.45; text-decoration: line-through; }
 .ai-why { margin: 2px 0 0 26px; }
 .ai-pre { white-space: pre-wrap; max-height: 220px; overflow: auto; font-size: 12px; margin: 6px 0 0; padding: 8px; border-radius: 8px; background: color-mix(in srgb, var(--fg) 5%, transparent); }
+
+/* ===== 0.41.1 Kopf des Gesprächs: nichts überlappt mehr (ENTE 02.12.: „Ueberlapp im Projekt gefunden“) =====
+   Der Projekt-Chip (0.40.4) schrumpfte nicht, der Name des Gesprächs wurde auf 12 px gedrückt und sein Pfeil lag unter
+   dem Chip. Jetzt: der Name behält Platz, der Chip kürzt seinen Namen, und in einem schmalen Kopf zeigt „Laut denken“
+   nur die Welle. */
+.talk-head { container-type: inline-size; }
+.talk-head > .talk-mark { flex: none; }
+.talk-head > .talk-chat { flex: 1 1 auto; min-width: 7ch; overflow: hidden; }
+.talk-head > .talk-into { flex: 0 1 auto; min-width: 0; max-width: 150px; }
+@container (max-width: 460px) {
+  .talk-aloud .talk-aloud-text { display: none; }
+  .talk-aloud { padding: 0 8px; }
+  .talk-head > .talk-into { max-width: 120px; }
+}

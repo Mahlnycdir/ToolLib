@@ -405,7 +405,8 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
   const showLang = () => { langBtn.textContent = speechLang().slice(0, 2).toUpperCase(); };
   showLang();
   langBtn.addEventListener('click', () => { const i = SPEECH_LANGS.indexOf(speechLang()); setSpeechLang(SPEECH_LANGS[(i + 1) % SPEECH_LANGS.length]); showLang(); });
-  const aloud = h('button', { type: 'button', class: 'chip talk-aloud', 'aria-pressed': String(!!loadPref('loom.aloud', false)), title: t('loom.aloud.hint') }, iconEl('wave'), h('span', { text: t('loom.aloud') }));
+  const aloud = h('button', { type: 'button', class: 'chip talk-aloud', 'aria-pressed': String(!!loadPref('loom.aloud', false)), title: t('loom.aloud.hint') }, iconEl('wave'), h('span', { class: 'talk-aloud-text', text: t('loom.aloud') }));
+  aloud.setAttribute('aria-label', t('loom.aloud'));   // 0.41.1: in a narrow head only the wave shows
   const state = h('span', { class: 'talk-state', text: t('loom.ready'), title: t('loom.ready') });
   const close = onClose ? h('button', { type: 'button', class: 'icon-btn small talk-close', 'aria-label': t('action.close'), title: t('action.close'), html: icon('close'), onclick: onClose }) : null;
   // the chat shown here (0.37.0): on a project page that project's current chat, docked the current one overall

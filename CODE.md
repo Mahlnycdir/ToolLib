@@ -456,3 +456,11 @@ Schritten (0.41.1), dann die Gegenrichtung aus Claude Code (0.41.2); „Ordnung 
   den Seiten des Projekts (ebenso markiert), alles verknüpft. Alles von Claude über textContent und Eingabefelder.
 - **create.js**: Eintrag `fromfile` im „+“ (Taste F). Texte `ai.*`, `create.fromfile*`; CSS „0.41 Projekt aus Datei“;
   sw.js 0.41.0 mit ai.js und ai-ui.js; mac-helper/README.md Abschnitt „Claude Code“.
+
+## 0.41.1 Kopf des Gesprächs überlappte
+
+ENTE (02.12., Bild): „Ueberlapp im Projekt gefunden“. Im Projekt drückte der Projekt-Chip des Gesprächs (0.40.4,
+`.talk-into`, schrumpfte nicht) den Namen des Gesprächs auf 12 px, dessen Pfeil lag unter dem Chip. Jetzt behält der
+Name Platz (`flex: 1 1 auto; min-width: 7ch`), der Chip kürzt seinen Namen (`min-width: 0`, höchstens 150 px), und in
+einem Kopf unter 460 px (Container-Abfrage auf `.talk-head`) zeigt „Laut denken“ nur die Welle; sein Name bleibt als
+`aria-label`. loom-talk.js: eine Klasse am Text, ein aria-label. Test test-0411.cjs.
