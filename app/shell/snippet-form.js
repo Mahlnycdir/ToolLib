@@ -1,15 +1,18 @@
-// Your own snippets: a form for a new one (empty, or from "Try it" of another snippet) and for changing or deleting
-// one of yours. The file goes to nodes/snippets/<name>.md with source: you; Sync uploads it.
-// Texts land in the language of the app (title, description, problems); the other language is optional.
+// Snippets: a form for a new one (empty, or from "Try it" of another snippet) and, since 0.41.3, for changing every
+// snippet — yours and the ones from Claude (ENTE: "das sollte einheitlich sein … dass man alles hinzufuegen kann wie
+// bei deinen Karten"). It has every part those have: title in both languages, language, group, helps with, other
+// names, description, pitfalls, tags, code, check, sources (title, link, where) and links to other nodes, the other
+// language folded away. A new one goes to nodes/snippets/<name>.md with source: you; Sync uploads it. Only the parts
+// you change are written; "As text" opens the file itself.
 import { askDelete } from './delete-node.js';
 import { h, toast, promptDialog } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { loadPref, removePref, savePref } from '../services/prefs.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { LANGUAGES, buildSnippet, freeSnippetPath, getNode, isOwn, languageName, readNodeText, snippetFields, updateSnippet, writeNode } from '../services/nodes.js';
-import { allNodes, indexState, nodeBySlug, refreshNode } from '../services/search.js';
+import { LANGUAGES, buildSnippet, freeSnippetPath, getNode, languageName, readNodeText, snippetFields, updateSnippet, writeNode } from '../services/nodes.js';
+import { allNodes, indexState, nodeBySlug, refreshNode, searchNodes } from '../services/search.js';
 import { isConfigured, noteChange } from '../services/sync.js';
-import { GROUP_ORDER, groupLabel, nodeHref } from './node-view.js';
+import { GROUP_ORDER, groupLabel, nodeHref, nodeTitle, sourceHref } from './node-view.js';
 import { enableCodeKeys, forgetEdits } from './run-panel.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
@@ -36,11 +39,13 @@ export async function renderSnippetForm(main, { mode, path, go, isCurrent }) {
   if (editing) {
     node = await getNode(path);
     if (!isCurrent()) return;
-    if (!node || !isOwn(node.meta) || node.conflict || node.error) {
+    if (!node || node.meta.type !== 'snippet' || node.conflict || node.error) {
       main.append(h('div', { class: 'note warn' }, iconEl('warn'), h('p', { text: t(node ? 'snippet.notOwn' : 'node.notFound') })));
       return;
     }
     values = snippetFields(node, lang);
+    // the file itself, for what the form does not cover
+    main.querySelector('.view-title').after(h('p', { class: 'muted small snippet-astext' }, h('a', { href: sourceHref(path), text: t('snippet.asText') })));
   } else {
     if (indexState().hasKnowledge === false) {
       main.append(h('p', { class: 'muted', text: t('snippet.noKnowledge') }),
@@ -53,6 +58,8 @@ export async function renderSnippetForm(main, { mode, path, go, isCurrent }) {
       title: draft.title || '', titleOther: draft.titleOther || '', group: draft.group || loadPref('snippet.group', 'data'),
       problems: draft.problems || [], description: draft.description || '', tags: draft.tags || [],
       code: draft.code || '', check: draft.check || '', from: draft.from || '', fromTitle: draft.fromTitle || '', links: draft.links || [],
+      aliases: draft.aliases || [], pitfalls: draft.pitfalls || [], sources: draft.sources || [],
+      other: draft.other || { lang: lang === 'de' ? 'en' : 'de', problems: [], description: '', pitfalls: [] },
     };
   }
 
@@ -113,6 +120,54 @@ export async function renderSnippetForm(main, { mode, path, go, isCurrent }) {
   grow(check, 3);
   code.addEventListener('input', () => grow(code, 6));
   check.addEventListener('input', () => grow(check, 3));
+  // 0.41.3: the parts the snippets from Claude have
+  const aliases = h('input', { class: 'field', type: 'text', value: (values.aliases || []).join(', '), autocomplete: 'off', id: 'sf-aliases' });
+  const pitfalls = h('textarea', { class: 'field', rows: '3', id: 'sf-pitfalls' });
+  pitfalls.value = (values.pitfalls || []).join('\n');
+  const other = values.other;
+  const otherProblems = h('textarea', { class: 'field', rows: '2', id: 'sf-oproblems' });
+  otherProblems.value = other.problems.join('\n');
+  const otherDescription = h('textarea', { class: 'field', rows: '2', id: 'sf-odescription' });
+  otherDescription.value = other.description;
+  const otherPitfalls = h('textarea', { class: 'field', rows: '2', id: 'sf-opitfalls' });
+  otherPitfalls.value = other.pitfalls.join('\n');
+  // sources: title, link, where in it — one row each
+  const srcRows = h('div', { class: 'sf-sources' });
+  const addSource = (src = {}) => {
+    const st = h('input', { class: 'field sf-src-title', type: 'text', value: src.title || '', placeholder: t('snippet.src.title'), 'aria-label': t('snippet.src.title') });
+    const su = h('input', { class: 'field sf-src-url', type: 'url', value: src.url || '', placeholder: 'https://…', 'aria-label': t('snippet.src.url'), autocapitalize: 'off' });
+    const sa = h('input', { class: 'field sf-src-at', type: 'text', value: src.at || '', placeholder: t('snippet.src.at'), 'aria-label': t('snippet.src.at') });
+    const rm = h('button', { type: 'button', class: 'icon-btn small', 'aria-label': t('snippet.src.remove'), title: t('snippet.src.remove'), html: icon('close') });
+    const row = h('div', { class: 'sf-src' }, st, su, sa, rm);
+    rm.addEventListener('click', () => { row.remove(); form.dispatchEvent(new Event('input')); });
+    srcRows.append(row);
+    return st;
+  };
+  (values.sources || []).forEach((x) => addSource(x));
+  const addSrcBtn = h('button', { type: 'button', class: 'btn small', id: 'sf-add-source' }, iconEl('plus'), h('span', { text: t('snippet.src.add') }));
+  addSrcBtn.addEventListener('click', () => addSource().focus());
+  // links to other nodes: chips, and a search to add one
+  let links = [...(values.links || [])];
+  const linkChips = h('div', { class: 'sf-links' });
+  const drawLinks = () => linkChips.replaceChildren(...links.map((slug) => {
+    const d = nodeBySlug(slug);
+    const rm = h('button', { type: 'button', class: 'chip-x', 'aria-label': t('snippet.src.remove'), html: icon('close') });
+    rm.addEventListener('click', () => { links = links.filter((x) => x !== slug); drawLinks(); form.dispatchEvent(new Event('input')); });
+    return h('span', { class: `chip sf-link${d ? '' : ' missing'}`, dataset: { slug } }, h('span', { text: d ? nodeTitle(d, lang) : slug }), rm);
+  }));
+  drawLinks();
+  const linkFind = h('input', { class: 'field', type: 'search', id: 'sf-link-find', placeholder: t('snippet.links.find'), autocomplete: 'off' });
+  const linkHits = h('div', { class: 'sf-link-hits', role: 'listbox' });
+  linkFind.addEventListener('input', () => {
+    const q = linkFind.value.trim();
+    const hits = q ? searchNodes(q, { limit: 6, filter: (d) => !d.conflict && d.path !== path && !links.includes(d.slug) }) : [];
+    linkHits.replaceChildren(...hits.map((d) => {
+      const b = h('button', { type: 'button', class: 'chip sf-hit', role: 'option', text: nodeTitle(d, lang) });
+      b.addEventListener('click', () => { links.push(d.slug); linkFind.value = ''; linkHits.replaceChildren(); drawLinks(); form.dispatchEvent(new Event('input')); linkFind.focus(); });
+      return b;
+    }));
+  });
+  const otherName = t(`snippet.lang.${other.lang}`);
   const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
 
   const form = h('form', { class: 'snippet-form', novalidate: true });
@@ -126,11 +181,21 @@ export async function renderSnippetForm(main, { mode, path, go, isCurrent }) {
       field('snippet.field.titleOther', titleOther),
       h('div', { class: 'field-pair' }, field('snippet.field.language', language), field('snippet.field.group', group)),
       field('snippet.field.problems', problems, { hint: t('snippet.field.problems.hint') }),
+      field('snippet.field.aliases', aliases, { hint: t('snippet.field.aliases.hint') }),
       field('snippet.field.description', description),
+      field('snippet.field.pitfalls', pitfalls, { hint: t('snippet.field.pitfalls.hint') }),
       field('snippet.field.tags', tags)),
     h('section', { class: 'card' },
       field('snippet.field.code', code, { required: true }),
-      checkField));
+      checkField),
+    h('section', { class: 'card sf-more' },
+      h('span', { class: 'sf-label', text: t('snippet.field.sources') }), srcRows, h('div', {}, addSrcBtn),
+      h('span', { class: 'sf-label', text: t('snippet.field.links') }), linkChips, linkFind, linkHits),
+    h('details', { class: 'card sf-other', open: other.problems.length || other.description || other.pitfalls.length ? true : null },
+      h('summary', { text: t('snippet.other', { lang: otherName }) }),
+      field('snippet.field.problems', otherProblems),
+      field('snippet.field.description', otherDescription),
+      field('snippet.field.pitfalls', otherPitfalls)));
 
   const save = h('button', { type: 'submit', class: 'btn primary' }, iconEl('check'), h('span', { text: t('snippet.save') }));
   const cancel = h('button', { type: 'button', class: 'btn' }, h('span', { text: t('action.cancel') }));
@@ -154,11 +219,16 @@ export async function renderSnippetForm(main, { mode, path, go, isCurrent }) {
     tags: commaList(tags.value),
     code: code.value.replace(/\s+$/, ''),
     check: language.value === 'python' ? check.value.replace(/\s+$/, '') : '',
+    aliases: commaList(aliases.value),
+    pitfalls: lines(pitfalls.value),
+    links: [...links],
+    sources: [...srcRows.querySelectorAll('.sf-src')].map((r) => ({ title: r.querySelector('.sf-src-title').value.trim(), url: r.querySelector('.sf-src-url').value.trim(), at: r.querySelector('.sf-src-at').value.trim() })).filter((x) => x.title || x.url),
+    other: { lang: other.lang, problems: lines(otherProblems.value), description: otherDescription.value.trim(), pitfalls: lines(otherPitfalls.value) },
   });
 
   // A new snippet is kept as a draft on this device until it is saved or cancelled.
   if (!editing) {
-    form.addEventListener('input', () => savePref(DRAFT, { ...collect(), from: values.from, fromTitle: values.fromTitle, links: values.links }));
+    form.addEventListener('input', () => savePref(DRAFT, { ...collect(), from: values.from, fromTitle: values.fromTitle }));
   }
 
   const fail = (key, el) => {
@@ -173,6 +243,8 @@ export async function renderSnippetForm(main, { mode, path, go, isCurrent }) {
     const f = collect();
     if (!f.title) return fail('snippet.need.title', title);
     if (!f.code) return fail('snippet.need.code', code);
+    const badUrl = f.sources.find((x) => x.url && !/^https?:\/\/\S+$/i.test(x.url));
+    if (badUrl) return fail('snippet.src.bad', [...srcRows.querySelectorAll('.sf-src-url')].find((i) => i.value.trim() === badUrl.url));
     error.hidden = true;
     save.disabled = true;
     try {
@@ -186,7 +258,7 @@ export async function renderSnippetForm(main, { mode, path, go, isCurrent }) {
         }
       } else {
         target = await freeSnippetPath(f.titleOther && lang === 'de' ? f.titleOther : f.title, (slug) => !!nodeBySlug(slug));
-        await writeNode(target, buildSnippet({ ...f, links: values.links, date: today() }));
+        await writeNode(target, buildSnippet({ ...f, date: today() }));
         await noteChange(target, 'added');
         removePref(DRAFT);
         savePref('snippet.group', f.group);

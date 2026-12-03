@@ -151,7 +151,10 @@ export async function renderNode(main, path, ctx) {
     // Edit (0.15.1): every node opens as it is written, with a preview; works you kept, folders and pages have
     // their own places for that, your own snippets their form
     h('div', { class: 'node-head-actions' }, ...[
-      editable && !SOURCE_ELSEWHERE.has(d.type) && !(own && d.type === 'snippet')
+      // 0.41.3: every snippet (yours and Claude's) opens in the same form; it links to the text for the rest
+      editable && d.type === 'snippet'
+        ? h('a', { class: 'btn small edit-form', href: `#/edit/${path.split('/').map(encodeURIComponent).join('/')}` }, iconEl('edit'), h('span', { text: t('node.edit') })) : null,
+      editable && !SOURCE_ELSEWHERE.has(d.type) && d.type !== 'snippet'
         ? h('a', { class: 'btn small edit-source', href: sourceHref(path) }, iconEl('edit'), h('span', { text: t('node.edit') })) : null,
       // Delete (0.15.2): every node, also one that does not read; a library is deleted in the library (its pages go too)
       !node.conflict && !DELETED_ELSEWHERE.has(d.type)
@@ -228,10 +231,7 @@ export async function renderNode(main, path, ctx) {
       row.append(...run.buttons);
       box.append(run.panel);
     }
-    if (own && editable) {
-      row.append(h('button', { type: 'button', class: 'btn small edit-own', onclick: () => go(`#/edit/${path.split('/').map(encodeURIComponent).join('/')}`) },
-        iconEl('edit'), h('span', { text: t('node.edit') })));
-    }
+    // 0.41.3: the second Edit for your own snippets went; the one at the top opens the form for every snippet
   }
 
   // A kept work reads in the research window (0.14.1): it opens the stored text, or fetches it.

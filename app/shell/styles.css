@@ -4524,3 +4524,20 @@ a.ar-use-tool { color: var(--fg); }
   .talk-aloud { padding: 0 8px; }
   .talk-head > .talk-into { max-width: 120px; }
 }
+
+/* ===== 0.41.3 Ein Formular für alle Snippets (Quellen, Verknüpfungen, Stolperfallen, andere Sprache) ===== */
+.snippet-astext { margin: -6px 0 12px; }
+.sf-more { display: grid; gap: 8px; }
+.sf-label { font-size: 13px; font-weight: 600; }
+.sf-sources { display: grid; gap: 6px; }
+.sf-src { display: grid; grid-template-columns: 1.2fr 1.6fr 1fr auto; gap: 6px; align-items: center; }
+@media (max-width: 640px) { .sf-src { grid-template-columns: 1fr auto; } .sf-src .sf-src-url, .sf-src .sf-src-at { grid-column: 1; } .sf-src .icon-btn { grid-row: 1; grid-column: 2; } }
+.sf-links, .sf-link-hits { display: flex; flex-wrap: wrap; gap: 6px; }
+.sf-links:empty, .sf-link-hits:empty { display: none; }
+.sf-link { display: inline-flex; align-items: center; gap: 4px; }
+.sf-link.missing { opacity: 0.6; font-style: italic; }
+.sf-link .chip-x { border: 0; background: none; color: inherit; padding: 0; width: 16px; height: 16px; cursor: pointer; display: inline-flex; }
+.sf-link .chip-x svg { width: 12px; height: 12px; }
+.sf-other summary { cursor: pointer; font-weight: 600; }
+.sf-other[open] summary { margin-bottom: 8px; }
+.sf-other > label { margin-top: 8px; }

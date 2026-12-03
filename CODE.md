@@ -474,3 +474,21 @@ ENTE (03.12., Bild): „Das editieren von snippet cards geht ueberhaupt nicht!!!
 (alle Shell-Snippets, 28 Knoten) im Text-Editor und ebenso Seiten im Seiten-Editor. Jetzt `new LanguageSupport(…)`.
 Test test-0412.cjs: der Editor öffnet mit einem Block in jeder bekannten Sprache, git-commit lässt sich ändern und
 speichern.
+
+## 0.41.3 Ein Formular für alle Snippets
+
+ENTE (03.12., Bild des Formulars): „wieso habe ich bei meinen karten diese ansicht (hier weiss ich nicht mal wie ich
+quellen einfuegen kann) und bei deinen Karten eine richtige overview … passe dieses Fenster an, dass man alles
+hinzufuegen kann wie bei deinen Karten und mache daraufhin alles einheitlich“.
+
+- **snippet-form.js**: öffnet jedes Snippet (nicht nur `source: you`). Neu: Andere Namen (`aliases`), Stolperfallen
+  (`## Pitfalls` mit `::: <sprache>`-Block), Quellen als Zeilen (Titel, Link nur http(s), wo darin → `sources:` als
+  YAML-Block), verknüpfte Knoten als Chips mit Suche (`links`), die andere Sprache eingeklappt (Hilft bei,
+  Beschreibung, Stolperfallen). Link „Stattdessen als Text bearbeiten“ (#/src/).
+- **nodes.js**: `snippetFields` liefert aliases, links, sources, pitfalls, other; `updateSnippet` schreibt nur Felder,
+  die sich geändert haben (alle 189 Snippets in beiden Sprachen bleiben bei Speichern ohne Änderung Byte für Byte
+  gleich); `buildSnippet` schreibt die neuen Teile; neu `sourcesYaml`, `pitfallsOf`, `setPitfalls`. `setField`
+  schreibt einen Block-Wert ohne Leerzeichen nach dem Doppelpunkt.
+- **node-view.js**: bei Snippets ein Knopf „Bearbeiten“ oben, der das Formular öffnet (für alle); der zweite für
+  eigene Snippets ist weg. Andere Knoten öffnen weiter den Text-Editor.
+- Texte `snippet.*`, CSS „0.41.3“, sw.js 0.41.3. Test test-0413.cjs; test-0412 geht über den Text-Link.

@@ -348,7 +348,7 @@ export function setField(text, key, value, after = ['source']) {
   const bom = text.startsWith('﻿') ? '﻿' : '';
   const body = text.slice(bom.length);
   const nl = body.includes('\r\n') ? '\r\n' : '\n';
-  const line = `${key}: ${value}`;
+  const line = String(value).startsWith('\n') ? `${key}:${value}` : `${key}: ${value}`;   // a block value below the key
   const m = body.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
   if (!m) return `${bom}---${nl}${line}${nl}---${nl}${body}`;
   const head = m[1].split(/\r?\n/);
@@ -400,6 +400,7 @@ export const yamlValue = (v) => (Array.isArray(v) ? `[${v.map((x) => JSON.string
 const PLACE = {
   title_de: ['title'], group: ['title_de', 'title'], problems: ['language', 'group'], problems_de: ['problems', 'language', 'group'],
   tags: ['problems_de', 'problems', 'language'],
+  aliases: ['title_de', 'title'], links: ['tags', 'problems_de', 'problems', 'language'], sources: ['links', 'tags', 'problems_de', 'problems', 'language'],
 };
 const setOrRemove = (text, key, value) => (value == null || value === '' || (Array.isArray(value) && !value.length)
   ? removeField(text, key) : setField(text, key, yamlValue(value), PLACE[key] || ['source']));
@@ -439,15 +440,22 @@ export function buildSnippet(f) {
     t.title_de ? `title_de: ${yamlValue(t.title_de)}` : null,
     `group: ${yamlValue(f.group)}`,
     `language: ${f.language || 'python'}`,
+    f.aliases?.length ? `aliases: ${yamlValue(f.aliases)}` : null,
     f.problems?.length ? `${f.lang === 'de' ? 'problems_de' : 'problems'}: ${yamlValue(f.problems)}` : null,
+    f.other?.problems?.length ? `${f.other.lang === 'de' ? 'problems_de' : 'problems'}: ${yamlValue(f.other.problems)}` : null,
     f.tags?.length ? `tags: ${yamlValue(f.tags)}` : null,
     f.links?.length ? `links: ${yamlValue(f.links)}` : null,
+    f.sources?.length ? `sources:${sourcesYaml(f.sources)}` : null,
     'source: you',
     `created: ${f.date}`,
   ].filter(Boolean);
   const parts = [`---\n${head.join('\n')}\n---\n`];
   if (f.description) parts.push(`::: ${f.lang}\n${f.description.trim()}\n:::\n`);
+  if (f.other?.description) parts.push(`::: ${f.other.lang}\n${f.other.description.trim()}\n:::\n`);
   parts.push(`\`\`\`${f.language && f.language !== 'text' ? f.language : f.language === 'text' ? '' : 'python'}\n${f.code.replace(/\s+$/, '')}\n\`\`\`\n`);
+  // 0.41.3: pitfalls like the snippets from Claude — "## Pitfalls" with one ::: block per language
+  const pit = [[f.lang, f.pitfalls], [f.other?.lang, f.other?.pitfalls]].filter(([l, list]) => l && list?.length);
+  if (pit.length) parts.push(`## Pitfalls\n\n${pit.map(([l, list]) => `::: ${l}\n${list.map((x) => `- ${x}`).join('\n')}\n:::`).join('\n\n')}\n`);
   if (f.check?.trim() && (f.language || 'python') === 'python') parts.push(`## Check\n\n\`\`\`python\n${f.check.replace(/\s+$/, '')}\n\`\`\`\n`);
   return parts.join('\n');
 }
@@ -544,6 +552,50 @@ function setIntroText(text, lang, desc) {
   return `${text.slice(0, end)}::: ${lang}\n${clean}\n:::\n\n${text.slice(end)}`;
 }
 
+// 0.41.3 sources as a YAML block (title, url, where), the way the snippets from Claude write them
+export function sourcesYaml(list) {
+  return list.filter((x) => x && String(x.title || x.url || '').trim()).map((x) => {
+    const url = /^https?:\/\/\S+$/i.test(String(x.url || '').trim()) ? String(x.url).trim() : '';
+    return `\n  - title: ${yamlValue(String(x.title || url).trim())}${url ? `\n    url: ${yamlValue(url)}` : ''}${String(x.at || '').trim() ? `\n    at: ${yamlValue(String(x.at).trim())}` : ''}`;
+  }).join('');
+}
+// The pitfalls of one language: the "- " lines of its ::: block under "## Pitfalls".
+function pitfallSpan(text, lang) {
+  const sec = /^## Pitfalls[ \t]*$/m.exec(text);
+  if (!sec) return { sec: null };
+  const from = sec.index + sec[0].length;
+  const next = /^## /m.exec(text.slice(from));
+  const to = next ? from + next.index : text.length;
+  const part = text.slice(from, to);
+  const m = new RegExp(`^::: ${lang}[ \\t]*\\n([\\s\\S]*?)\\n:::[ \\t]*$`, 'm').exec(part);
+  const plain = !/^::: \w+/m.test(part);   // a section without language blocks belongs to every language
+  return { sec: [sec.index, to], from, part, m, plain };
+}
+export function pitfallsOf(text, lang) {
+  const { sec, m, part, plain } = pitfallSpan(text, lang);
+  if (!sec) return [];
+  const inner = m ? m[1] : plain ? part : '';
+  return inner.split('\n').map((l) => l.replace(/^\s*[-*]\s+/, '').trim()).filter(Boolean);
+}
+export function setPitfalls(text, lang, list) {
+  const items = (list || []).map((x) => String(x).trim()).filter(Boolean);
+  const block = items.length ? `::: ${lang}\n${items.map((x) => `- ${x}`).join('\n')}\n:::` : '';
+  const sp = pitfallSpan(text, lang);
+  if (!sp.sec) {
+    if (!block) return text;
+    const check = /^## Check\b/m.exec(text);
+    const at = check ? check.index : text.length;
+    const before = text.slice(0, at).replace(/\n*$/, '\n\n');
+    return `${before}## Pitfalls\n\n${block}\n${check ? `\n${text.slice(at)}` : ''}`;
+  }
+  let part;
+  if (sp.m) part = block ? sp.part.replace(sp.m[0], block) : sp.part.replace(sp.m[0], '').replace(/\n{3,}/g, '\n\n');
+  else if (sp.plain) part = block ? `\n\n${block}\n` : '';
+  else part = block ? `${sp.part.replace(/\n*$/, '')}\n\n${block}\n` : sp.part;
+  if (!part.trim()) return (text.slice(0, sp.sec[0]).replace(/\n*$/, '\n') + text.slice(sp.sec[1])).replace(/\n*$/, '\n');
+  return text.slice(0, sp.from) + `\n\n${part.trim()}\n\n` + text.slice(sp.sec[1]).replace(/^\n+/, '');
+}
+
 // What the form shows for one of your snippets, in the language you write in.
 export function snippetFields(node, lang) {
   const m = node.meta;
@@ -562,19 +614,43 @@ export function snippetFields(node, lang) {
     tags: list(m.tags),
     code: own,
     check: parts.check,
+    // 0.41.3: everything the snippets from Claude have, so one form serves all of them
+    aliases: list(m.aliases),
+    links: list(m.links),
+    sources: sourcesOf(m),
+    pitfalls: pitfallsOf(node.body, lang),
+    other: { lang: de ? 'en' : 'de', problems: list(de ? m.problems : m.problems_de), description: introText(node.body, de ? 'en' : 'de'), pitfalls: pitfallsOf(node.body, de ? 'en' : 'de') },
   };
 }
 
 // Writes the form back into your snippet: only the fields of the form change, other sections stay.
 export function updateSnippet(text, f) {
+  // 0.41.3: a field that did not change stays as it is written (no new quotes, no reordering)
+  const meta = parseNode(text, 'x/x.md').meta || {};
+  const norm = (v) => JSON.stringify(Array.isArray(v) ? v.map(String) : v == null || v === '' ? null : String(v));
+  const put = (t0, key, value) => (norm(meta[key]) === norm(Array.isArray(value) && !value.length ? null : value) ? t0 : setOrRemove(t0, key, value));
   let next = text;
   const t = titleFields(f.lang, f.title, f.titleOther);
-  next = setOrRemove(next, 'title', t.title);
-  next = setOrRemove(next, 'title_de', t.title_de);
-  next = setOrRemove(next, 'group', f.group);
-  next = setOrRemove(next, f.lang === 'de' ? 'problems_de' : 'problems', f.problems);
-  next = setOrRemove(next, 'tags', f.tags);
+  next = put(next, 'title', t.title);
+  next = put(next, 'title_de', t.title_de);
+  next = put(next, 'group', f.group);
+  next = put(next, f.lang === 'de' ? 'problems_de' : 'problems', f.problems);
+  next = put(next, 'tags', f.tags);
   next = setIntroText(next, f.lang, f.description);
+  // 0.41.3: the fields only a form for every snippet needs (each changes only when the form sends it)
+  if (f.aliases) next = put(next, 'aliases', f.aliases);
+  if (f.links) next = put(next, 'links', f.links);
+  if (f.sources) {
+    const clean = f.sources.filter((x) => String(x.title || x.url || '').trim());
+    const same = JSON.stringify(sourcesOf(meta)) === JSON.stringify(clean.map((x) => ({ title: String(x.title || x.url).trim(), url: /^https?:\/\/\S+$/i.test(String(x.url || '').trim()) ? String(x.url).trim() : '', at: String(x.at || '').trim() })));
+    if (!same) next = clean.length ? setField(next, 'sources', sourcesYaml(clean), PLACE.sources) : removeField(next, 'sources');
+  }
+  if (f.pitfalls && JSON.stringify(pitfallsOf(parseNode(next, 'x/x.md').body, f.lang)) !== JSON.stringify(f.pitfalls)) next = setPitfalls(next, f.lang, f.pitfalls);
+  if (f.other) {
+    next = put(next, f.other.lang === 'de' ? 'problems_de' : 'problems', f.other.problems);
+    next = setIntroText(next, f.other.lang, f.other.description);
+    if (JSON.stringify(pitfallsOf(parseNode(next, 'x/x.md').body, f.other.lang)) !== JSON.stringify(f.other.pitfalls || [])) next = setPitfalls(next, f.other.lang, f.other.pitfalls);
+  }
   next = replaceBlock(next, 'code', f.code) ?? next;
   next = replaceBlock(next, 'check', f.check || '');
   return next;

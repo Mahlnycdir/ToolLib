@@ -3885,5 +3885,22 @@
   "ai.err.helper-restarted": { "en": "The helper was restarted while Claude worked; start again.", "de": "Der Helfer wurde neu gestartet, während Claude arbeitete; bitte neu starten." },
   "ai.err.other": { "en": "Something went wrong with Claude.", "de": "Mit Claude ist etwas schiefgegangen." },
   "ai.err.detail": { "en": "Details are in the helper's folder ~/.toollib-helper/ai.", "de": "Details stehen im Ordner des Helfers ~/.toollib-helper/ai." },
-  "ai.err.helper": { "en": "The Mac helper could not be reached.", "de": "Der Mac-Helfer war nicht erreichbar." }
+  "ai.err.helper": { "en": "The Mac helper could not be reached.", "de": "Der Mac-Helfer war nicht erreichbar." },
+  "snippet.asText": { "en": "Edit as text instead", "de": "Stattdessen als Text bearbeiten" },
+  "snippet.field.aliases": { "en": "Other names (optional, separated by commas)", "de": "Andere Namen (optional, mit Komma getrennt)" },
+  "snippet.field.aliases.hint": { "en": "Words you might search for, e.g. git add, stage.", "de": "Wörter, nach denen du suchen würdest, z. B. git add, vormerken." },
+  "snippet.field.pitfalls": { "en": "Pitfalls (optional)", "de": "Stolperfallen (optional)" },
+  "snippet.field.pitfalls.hint": { "en": "One per line.", "de": "Eine pro Zeile." },
+  "snippet.field.sources": { "en": "Sources", "de": "Quellen" },
+  "snippet.field.links": { "en": "Linked nodes", "de": "Verknüpfte Knoten" },
+  "snippet.src.title": { "en": "Title", "de": "Titel" },
+  "snippet.src.url": { "en": "Link", "de": "Link" },
+  "snippet.src.at": { "en": "Where (optional)", "de": "Wo darin (optional)" },
+  "snippet.src.add": { "en": "Add a source", "de": "Quelle hinzufügen" },
+  "snippet.src.remove": { "en": "Remove", "de": "Entfernen" },
+  "snippet.src.bad": { "en": "A source link must start with https:// or http://.", "de": "Ein Quellen-Link muss mit https:// oder http:// beginnen." },
+  "snippet.links.find": { "en": "Search for a node to link …", "de": "Knoten zum Verknüpfen suchen …" },
+  "snippet.other": { "en": "In {lang} (optional)", "de": "Auf {lang} (optional)" },
+  "snippet.lang.en": { "en": "English", "de": "Englisch" },
+  "snippet.lang.de": { "en": "German", "de": "Deutsch" }
 }
