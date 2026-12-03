@@ -4541,3 +4541,17 @@ a.ar-use-tool { color: var(--fg); }
 .sf-other summary { cursor: pointer; font-weight: 600; }
 .sf-other[open] summary { margin-bottom: 8px; }
 .sf-other > label { margin-top: 8px; }
+
+/* ===== 0.42 Claude macht diesen Schritt ===== */
+.step-ai { opacity: .45; }
+.step-main:hover .step-ai, .step-ai:focus-visible { opacity: 1; }
+.step-ai.on { opacity: 1; color: var(--accent, #e8b26a); animation: ai-glow 2.4s ease-in-out infinite; }
+@keyframes ai-glow { 50% { filter: drop-shadow(0 0 4px var(--accent, #e8b26a)); } }
+@media (prefers-reduced-motion: reduce) { .step-ai.on { animation: none; } }
+@media (hover: none) { .step-ai { opacity: .8; } }
+.ai-step-name { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; }
+.ai-folder { display: grid; gap: 4px; margin: -4px 0 0 28px; }
+.ai-grow { flex: 1; min-width: 0; }
+.ai-result { max-height: 320px; }
+.ai-changes { margin: 0; padding-left: 1.2em; display: grid; gap: 2px; }
+.ai-change code { font-size: 12px; }

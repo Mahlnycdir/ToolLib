@@ -51,7 +51,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
-VERSION = '0.41.0'
+VERSION = '0.42.0'
 HOME = Path(os.environ.get('TOOLLIB_HELPER_HOME') or '~/.toollib-helper').expanduser()
 CONFIG = HOME / 'config.json'
 STATE = HOME / 'files.json'
@@ -834,7 +834,7 @@ class Background:
 # change and accept it, and Loom writes the project — Claude itself writes nothing into your knowledge.
 # Safety: only these tasks (no free prompts), Claude may read only inside the job folder (Read(./**)), search the web
 # if you allow it (WebSearch, no WebFetch), and nothing else: no shell, no editing, no MCP servers. One job at a time.
-AI_TASKS = ('project-from-file',)
+AI_TASKS = ('project-from-file', 'step-work')
 AI_FILE_EXT = ('.md', '.txt', '.tex', '.pdf', '.docx', '.csv', '.json', '.png', '.jpg', '.jpeg')
 PROPOSAL_SCHEMA = {
     'type': 'object', 'required': ['status'],
@@ -874,6 +874,82 @@ helps. Ask only what changes the plan; do not ask when the file already says it.
 - summary: two sentences on what you made of the file.
 Write all text in {lang}. Keep it lean: what really helps, not everything possible. {note}
 Answer with the JSON object only (it is checked against this schema): {schema}"""
+
+# 0.42 "Claude macht diesen Schritt": Claude works on one step of a project — reads the project, its notes and linked
+# nodes (sent by Loom), searches the web if allowed, edits files in the project's repo on the Mac if allowed (never
+# commits: you check with git diff) — and answers with questions or a result that Loom shows; you accept or answer.
+STEP_SCHEMA = {
+    'type': 'object', 'required': ['status'],
+    'properties': {
+        'status': {'type': 'string', 'enum': ['questions', 'result']},
+        'questions': PROPOSAL_SCHEMA['properties']['questions'],
+        'summary': {'type': 'string'},
+        'result': {'type': 'object', 'properties': {'title': {'type': 'string'}, 'body': {'type': 'string'}}},
+        'subs': {'type': 'array', 'maxItems': 12, 'items': {'type': 'string'}},
+        'cards': PROPOSAL_SCHEMA['properties']['cards'],
+        'sources': PROPOSAL_SCHEMA['properties']['sources'],
+        'done': {'type': 'boolean'},
+        'next': {'type': 'string'},
+    },
+}
+STEP_PROMPT = """You work together with the user on one step of his project in Loom, his personal knowledge and project tool.
+./input/project.md is the project (goal, all steps with their status, links), ./input/notes.md its notes, ./input/linked/
+some nodes that belong to it, ./context.json the collections cards can go into.
+The step to work on now: "{step}"{subs}
+{note}
+What you may do: read those files{web}{repo}{subs_ok}. You cannot write into his knowledge yourself: what you produce
+goes into your answer and Loom writes it after he accepts.
+
+Work like a careful colleague. If something important is unclear (what exactly he wants, a choice only he can make),
+answer with status "questions": at most 3 short, concrete questions, with options when that helps. Otherwise do the
+work and answer with status "result":
+- result: what came out of this step as a page of the project (title and Markdown body): the answer, the text, the
+  plan, the findings — concrete and usable, with formulas in $…$ and code in fenced blocks.
+- summary: two sentences on what you did{repo_summary}.
+- subs: only if the step should be split into parts that remain to be done (otherwise empty).
+- cards: small atomic knowledge cards worth keeping (one idea each), collection = an id from context.json; often none.
+- sources: what you used, with a URL only when you are sure it is real.
+- done: true when the step is fully done, false when something remains (say what in "next").
+- next: one line on what comes next.
+Write all text in {lang}. Answer with the JSON object only (it is checked against this schema): {schema}"""
+
+PROTECTED_DIRS = ('Library', '.ssh', '.gnupg', '.aws', '.config', '.toollib-helper', '.Trash', 'Applications')
+
+
+def safe_repo(raw):
+    """A project folder Claude may edit: an existing git repo inside your home folder, not a system or key folder."""
+    if not raw:
+        return ''
+    try:
+        p = Path(str(raw)).expanduser().resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise ValueError('repo-missing')
+    home = Path.home().resolve()
+    if p == home or home not in p.parents:
+        raise ValueError('repo-outside')
+    if p.relative_to(home).parts[0] in PROTECTED_DIRS:
+        raise ValueError('repo-outside')
+    if not (p / '.git').exists():
+        raise ValueError('repo-not-git')
+    return str(p)
+
+
+def git_state(repo):
+    """What is changed in a repo right now: {path: (status, size, mtime)} — to see what Claude changed."""
+    import subprocess
+    try:
+        out = subprocess.run(['git', '-C', repo, 'status', '--porcelain=v1', '-z', '--untracked-files=all'], capture_output=True, timeout=30).stdout.decode('utf-8', 'replace')
+    except Exception:   # noqa: BLE001
+        return {}
+    state = {}
+    for item in [x for x in out.split('\0') if x]:
+        code, path = item[:2], item[3:]
+        f = Path(repo) / path
+        try:
+            st = f.stat(); state[path] = (code.strip(), st.st_size, st.st_mtime_ns)
+        except OSError:
+            state[path] = (code.strip(), -1, 0)
+    return state
 
 
 def find_claude(cfg):
@@ -933,7 +1009,7 @@ class ClaudeWork:
         return {'installed': bool(b), 'version': self.version or '', 'busy': any(j['state'] == 'running' for j in self.jobs.values()), 'tasks': list(AI_TASKS)}
 
     def public(self, job):
-        keep = ('id', 'task', 'state', 'file', 'created', 'updated', 'questions', 'proposal', 'error', 'turns', 'cost', 'round', 'web')
+        keep = ('id', 'task', 'state', 'file', 'created', 'updated', 'questions', 'proposal', 'error', 'turns', 'cost', 'round', 'web', 'repo', 'changes', 'step', 'path')
         return {k: job.get(k) for k in keep}
 
     def save(self, job):
@@ -944,7 +1020,7 @@ class ClaudeWork:
 
     def start(self, body):
         task = body.get('task')
-        if task not in AI_TASKS:
+        if task != 'project-from-file':
             raise ValueError('unknown-task')
         name = Path(str(body.get('name') or 'file.txt')).name[:120] or 'file.txt'
         if not name.lower().endswith(AI_FILE_EXT):
@@ -974,6 +1050,44 @@ class ClaudeWork:
         prompt = AI_PROMPT.format(web=' (you may search the web for them)' if web else ' (from the file only; no web search)', lang=lang,
                                   note=f'His note on what the project should be: "{note}"' if note else '',
                                   schema=json.dumps(PROPOSAL_SCHEMA, separators=(',', ':')))
+        asyncio.create_task(self.run(job, prompt))
+        return job
+
+    def start_step(self, body):
+        step = body.get('step') if isinstance(body.get('step'), dict) else {}
+        text = str(step.get('text') or '').strip()[:300]
+        if not text:
+            raise ValueError('no-step')
+        repo = safe_repo(body.get('repo')) if body.get('repo') else ''
+        jid = datetime.now().strftime('%Y%m%d-%H%M%S-') + secrets.token_hex(3)
+        d = AI_DIR / jid
+        (d / 'input' / 'linked').mkdir(parents=True)
+        (d / 'input' / 'project.md').write_text(str(body.get('project') or '')[:200_000], 'utf-8')
+        (d / 'input' / 'notes.md').write_text(str(body.get('notes') or '')[:200_000], 'utf-8')
+        for i, n in enumerate((body.get('linked') or [])[:30]):
+            if isinstance(n, dict):
+                name = re.sub(r'[^\w.-]', '_', str(n.get('slug') or f'node-{i}')).lstrip('.')[:60] + '.md'
+                (d / 'input' / 'linked' / name).write_text(str(n.get('text') or '')[:60_000], 'utf-8')
+        ctx = body.get('context') if isinstance(body.get('context'), dict) else {}
+        (d / 'context.json').write_text(json.dumps(ctx, ensure_ascii=False)[:400_000], 'utf-8')
+        lang = 'German' if str(body.get('lang')) == 'de' else 'English'
+        note = str(body.get('note') or '').strip()[:1500]
+        web = bool(body.get('web'))
+        allow_subs = body.get('subs') is not False
+        subs = [str(x)[:200] for x in (step.get('subs') or [])][:12]
+        job = {'id': jid, 'task': 'step-work', 'state': 'queued', 'file': text, 'created': int(time.time() * 1000), 'lang': lang, 'note': note,
+               'web': web, 'repo': repo, 'session': '', 'round': 0, 'questions': [], 'proposal': None, 'changes': [], 'error': '', 'turns': 0, 'cost': 0,
+               'step': {'index': int(step.get('index') or 0), 'text': text}, 'path': str(body.get('path') or '')[:300]}
+        self.jobs[jid] = job
+        self.save(job)
+        prompt = STEP_PROMPT.format(
+            step=text, subs=('\nIts sub-steps: ' + '; '.join(subs)) if subs else '',
+            note=f'His wish for this step: "{note}"' if note else '',
+            web=', search the web and read pages' if web and not repo else ', search the web' if web else '',
+            repo=f', and read and edit files in the project folder {repo} (git status/diff/log allowed; never commit, never push; he checks your changes with git diff)' if repo else '',
+            subs_ok=', propose sub-steps' if allow_subs else '',
+            repo_summary=' and which files you changed and why' if repo else '',
+            lang=lang, schema=json.dumps(STEP_SCHEMA, separators=(',', ':')))
         asyncio.create_task(self.run(job, prompt))
         return job
 
@@ -1009,11 +1123,22 @@ class ClaudeWork:
         return job
 
     def args(self, job, prompt, resume, schema=True):
-        tools = ['Read(./**)'] + (['WebSearch'] if job.get('web') else [])
+        repo = job.get('repo') or ''
+        step = job.get('task') == 'step-work'
+        tools = ['Read(./**)']
+        if step:
+            tools += ['Glob', 'Grep']
+        if job.get('web'):
+            tools += ['WebSearch'] + (['WebFetch'] if step and not repo else [])   # with your repo open: no page fetching
+        if repo:
+            tools += [f'Read(/{repo}/**)', f'Edit(/{repo}/**)', f'Write(/{repo}/**)', 'Bash(git status:*)', 'Bash(git diff:*)', 'Bash(git log:*)']
+        deny = 'NotebookEdit,Task' if repo else 'Bash,Edit,Write,NotebookEdit,Task' + ('' if step and job.get('web') else ',WebFetch')
         a = [self.bin, '-p', prompt, '--output-format', 'json', '--allowedTools', ','.join(tools),
-             '--disallowedTools', 'Bash,Edit,Write,NotebookEdit,WebFetch,Task', '--max-turns', '40', '--strict-mcp-config']
+             '--disallowedTools', deny, '--max-turns', '60' if step else '40', '--strict-mcp-config']
+        if repo:
+            a += ['--add-dir', repo]
         if schema:
-            a += ['--json-schema', json.dumps(PROPOSAL_SCHEMA, separators=(',', ':'))]
+            a += ['--json-schema', json.dumps(STEP_SCHEMA if step else PROPOSAL_SCHEMA, separators=(',', ':'))]
         if resume:
             a += ['--resume', job['session']]
         return a
@@ -1027,6 +1152,7 @@ class ClaudeWork:
             if not self.bin:
                 job['state'] = 'error'; job['error'] = 'claude-not-installed'; self.save(job); return
             d = AI_DIR / job['id']
+            before = git_state(job['repo']) if job.get('repo') else {}
             out = err = b''
             code = -1
             for schema in (True, False):
@@ -1068,6 +1194,15 @@ class ClaudeWork:
                 job['state'] = 'asking'; job['questions'] = data['questions'][:6]
             else:
                 job['state'] = 'ready'; job['proposal'] = data
+            if job.get('repo'):
+                after = git_state(job['repo'])
+                seen = {c['path'] for c in job.get('changes') or []}
+                for path, st in after.items():
+                    if before.get(path) != st and path not in seen:
+                        job.setdefault('changes', []).append({'path': path, 'status': st[0]})
+                for path in before:
+                    if path not in after and path not in seen:
+                        job.setdefault('changes', []).append({'path': path, 'status': 'reverted'})
             self.save(job)
 
 
@@ -1775,7 +1910,8 @@ def make_app(cfg):
     async def ai_start(request):
         try:
             body = await request.json()
-            job = claude.start(body if isinstance(body, dict) else {})
+            body = body if isinstance(body, dict) else {}
+            job = claude.start_step(body) if body.get('task') == 'step-work' else claude.start(body)
         except ValueError as e:
             return jerr(str(e) if re.fullmatch(r'[a-z-]+', str(e)) else 'bad-request', 400)
         return web.json_response({'ok': True, 'job': claude.public(job)}, headers={'Cache-Control': 'no-store'})

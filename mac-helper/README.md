@@ -143,3 +143,17 @@ suchen, wenn du es im Blatt erlaubst, sonst nichts — keine Befehle, keine Änd
 Es läuft immer nur ein Auftrag; einer darf höchstens `claude_timeout` Sekunden (Standard 900) je Runde dauern.
 In `~/.toollib-helper/ai/<auftrag>/` liegen die Datei, der Kontext (nur Titel aus Loom), `job.json` und die Antworten
 von Claude (`round-*.json`); löschen kannst du den Ordner jederzeit.
+
+### Claude macht einen Schritt (Loom 0.42)
+
+Am Schritt eines Projekts tippst du auf das Funkeln. Claude liest das Projekt, seine Notizen und bis zu 20 verknüpfte
+Knoten (Loom schickt sie mit), fragt nach, wenn etwas unklar ist, und bringt ein Ergebnis: eine Seite, Unterschritte,
+Karten, Quellen. Mit „Im Projektordner arbeiten“ darf Claude Dateien in einem Ordner auf diesem Mac ändern:
+
+- nur ein git-Repo in deinem Benutzerordner, nicht in Library, .ssh, .gnupg, .aws, .config, .toollib-helper, .Trash,
+  Applications (`safe_repo`);
+- lesen, ändern und anlegen nur in diesem Ordner (`Read/Edit/Write(//<ordner>/**)`), dazu `git status`, `git diff`,
+  `git log` — keine anderen Befehle, nie `commit` oder `push`;
+- mit offenem Ordner nur Websuche, keine Seiten öffnen (nichts aus dem Repo soll über eine Adresse hinausgehen);
+- der Helfer merkt sich vorher, was schon geändert war, und zeigt danach, welche Dateien Claude geändert hat. Prüfe
+  mit `git diff`, committe selbst.

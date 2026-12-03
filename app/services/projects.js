@@ -201,6 +201,7 @@ export async function loadProject(path) {
     path, slug: node.slug, title: String(node.meta.title || node.slug), goal: String(node.meta.goal || ''),
     state: STATES.includes(node.meta.state) ? node.meta.state : 'active', links: asList(node.meta.links), steps, notes,
     repo: repoUrl(node.meta.repo),
+    mac_repo: typeof node.meta.mac_repo === 'string' ? node.meta.mac_repo : '',   // 0.42
     ...boardParts(node.meta, text),
   };
 }
@@ -653,6 +654,8 @@ export const setProjectField = (path, key, value) => change(path, (text) => {
   }
   // 0.41: a project Claude helped to set up says so (AI is always recognisable as AI), and from which file
   if (key === 'ai') return v === 'claude' ? setField(text, 'ai', 'claude', ['source']) : removeField(text, 'ai');
+  // 0.42: the project's folder on the Mac, where Claude may edit files for a step (the helper checks it again)
+  if (key === 'mac_repo') return v && /^(~|\/Users\/)[^\n"]{0,300}$/.test(v) ? setField(text, 'mac_repo', q(v), ['repo', 'goal', 'title']) : v ? null : removeField(text, 'mac_repo');
   if (key === 'from_file') return v ? setField(text, 'from_file', q(v.slice(0, 120)), ['ai', 'source']) : removeField(text, 'from_file');
   return null;
 });

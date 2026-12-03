@@ -9,12 +9,17 @@
 //   pendingJob() / setPending(id)   the job you are in, so a reload or another page finds it again (this device)
 //   cleanProposal(raw)              what Claude proposed, checked: lengths, only http(s) links, only existing nodes
 //                                   and collections; every item gets `on: true` so you can leave it out
+// 0.42 "Claude macht diesen Schritt":
+//   startStep(p, index, { note, web, repo, subs, collections }) → job   the project, its notes and linked nodes go along
+//   stepJob(path, text) / setStepJob(path, text, id)   the job of a step on this device (found again by the step's text)
+//   cleanStepResult(raw, collections)   the result checked like a proposal
 //
 // For Python readers: a thin client over the helper's HTTP API (helperFetch) plus one validation function.
 import { helperFetch, helperReady, hasHelper } from './research.js';
 import { loadPref, savePref } from './prefs.js';
 import { allNodes, nodeByPath } from './search.js';
-import { projects } from './projects.js';
+import { projects, projectNodes } from './projects.js';
+import { readNodeText } from './nodes.js';
 import { getLang } from '../i18n/i18n.js';
 
 export const AI_ACCEPT = '.md,.txt,.tex,.pdf,.docx,.csv,.json,.png,.jpg,.jpeg';
@@ -90,5 +95,50 @@ export function cleanProposal(raw, collections = []) {
     cards: arr(p.cards, 30).map((x) => ({ on: true, title: line(x?.title, 120), collection: ids.has(x?.collection) ? x.collection : fallback, text: str(x?.text, 4000), formula: str(x?.formula, 2000), code: str(x?.code, 8000) })).filter((x) => x.title && x.collection),
     sources: arr(p.sources, 20).map((x) => ({ on: true, title: line(x?.title, 200), url: safeUrl(x?.url), why: line(x?.why, 200) })).filter((x) => x.title && x.url),
     links: [...new Set(arr(p.links, 30).map((x) => str(x, 300)))].filter((x) => nodeByPath(x)).map((path) => ({ on: true, path })),
+  };
+}
+
+// ------------------------------------------------------------------ 0.42 a step
+const STEPS = 'ai.steps';
+const stepKey = (path, text) => `${path}#${String(text).trim().toLowerCase()}`;
+export function stepJob(path, text) {
+  const m = loadPref(STEPS, {}) || {};
+  const x = m[stepKey(path, text)];
+  return x && /^[0-9a-f-]{10,40}$/.test(x.id) && Date.now() - x.at < 14 * 864e5 ? x.id : '';
+}
+export function setStepJob(path, text, id) {
+  const m = { ...(loadPref(STEPS, {}) || {}) };
+  if (id) m[stepKey(path, text)] = { id, at: Date.now() }; else delete m[stepKey(path, text)];
+  savePref(STEPS, m);
+}
+
+export async function startStep(p, index, { note = '', web = true, repo = '', subs = true, collections = [] } = {}) {
+  const s = p.steps[index];
+  if (!s) throw new Error('no-step');
+  const project = await readNodeText(p.path);
+  const linked = [];
+  for (const d of projectNodes(p.links).slice(0, 20)) {
+    try { linked.push({ slug: d.slug, text: (await readNodeText(d.path)).slice(0, 20000) }); } catch { /* a node that cannot be read is left out */ }
+  }
+  const res = await helperFetch('/ai/start', { method: 'POST', json: {
+    task: 'step-work', path: p.path, step: { index, text: s.text, subs: (s.subs || []).map((x) => x.text) }, project, notes: p.notes || '', linked,
+    note: String(note).slice(0, 1500), web: !!web, repo: repo || '', subs: !!subs, lang: getLang(), context: { collections: collections.map((c) => ({ id: c.id, title: c.title })) },
+  } });
+  const { job } = await res.json();
+  setStepJob(p.path, s.text, job.id);
+  return job;
+}
+
+export function cleanStepResult(raw, collections = []) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const base = cleanProposal({ cards: r.cards, sources: r.sources }, collections);
+  return {
+    summary: str(r.summary, 800),
+    result: { on: true, title: line(r.result?.title, 120), body: str(r.result?.body, 60000) },
+    subs: (Array.isArray(r.subs) ? r.subs.slice(0, 12) : []).map((x) => ({ on: true, text: line(x, 200) })).filter((x) => x.text),
+    cards: base.cards,
+    sources: base.sources,
+    done: r.done !== false,
+    next: line(r.next, 200),
   };
 }

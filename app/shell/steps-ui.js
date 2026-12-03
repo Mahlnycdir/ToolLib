@@ -16,6 +16,7 @@
 // functions only change one line of the file (projects.js setStepStatus, toggleStep).
 import { h, toast, actionSheet } from '../services/ui.js';
 import { icon } from '../services/icons.js';
+import { stepJob } from '../services/ai.js';
 import { t } from '../i18n/i18n.js';
 import { addStep, loadProject, moveStep, nextUp, removeStep, setStepStatus, toggleStep, addSubStep, toggleSubStep, setSubStepStatus, removeSubStep, moveSubStep } from '../services/projects.js';
 import { draggable, dropZone, half } from './drag.js';
@@ -118,7 +119,11 @@ export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {}
       const count = subs.length ? h('button', { type: 'button', class: 'chip small step-subcount no-drag', 'aria-expanded': String(!fold), title: t(fold ? 'steps.sub.show' : 'steps.sub.hide'), text: `${doneSubs}/${subs.length}` }) : null;
       count?.addEventListener('click', () => { const k = foldKey(path, s); if (isFolded(path, s)) { folded.delete(k); unfolded.add(k); } else { folded.add(k); unfolded.delete(k); } draw(); });
       const addSub = h('button', { type: 'button', class: 'icon-btn small step-addsub no-drag', title: t('steps.sub.add'), 'aria-label': t('steps.sub.addTo', { step: s.text }), html: icon('plus') });
-      const row = h('li', { class: `step-main s-${s.status}${s.status === 'done' ? ' done' : ''}${subs.length ? ' has-subs' : ''}`, dataset: { step: String(i) } }, grip, dot, h('label', {}, box, h('span', { text: s.text })), count, addSub, del);
+      // 0.42 "Claude macht diesen Schritt": a sparkle on open steps; it glows while a job of Claude waits for this step
+      const aiBusy = s.status !== 'done' && !!stepJob(path, s.text);
+      const ai = s.status === 'done' ? null : h('button', { type: 'button', class: `icon-btn small step-ai no-drag${aiBusy ? ' on' : ''}`, title: t(aiBusy ? 'ai.step.pending' : 'ai.step.btn'), 'aria-label': `${t('ai.step.btn')}: ${s.text}`, html: icon('sparkle') });
+      ai?.addEventListener('click', async () => { (await import('./ai-ui.js')).openStepWork({ path, index: i, go: (x) => { location.hash = x; }, redraw }); });
+      const row = h('li', { class: `step-main s-${s.status}${s.status === 'done' ? ' done' : ''}${subs.length ? ' has-subs' : ''}`, dataset: { step: String(i) } }, grip, dot, h('label', {}, box, h('span', { text: s.text })), count, ai, addSub, del);
       // drag a step onto another: it goes in front of or behind it (the upper or lower half)
       draggable(row, { data: { kind: 'step', path, i }, label: s.text });
       dropZone(row, {

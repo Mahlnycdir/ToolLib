@@ -492,3 +492,25 @@ hinzufuegen kann wie bei deinen Karten und mache daraufhin alles einheitlich“.
 - **node-view.js**: bei Snippets ein Knopf „Bearbeiten“ oben, der das Formular öffnet (für alle); der zweite für
   eigene Snippets ist weg. Andere Knoten öffnen weiter den Text-Editor.
 - Texte `snippet.*`, CSS „0.41.3“, sw.js 0.41.3. Test test-0413.cjs; test-0412 geht über den Text-Link.
+
+## 0.42 Claude macht diesen Schritt
+
+ENTE (02.12.): „Ki soll auch Projekte abarbeiten koennen, wenn ich einen step up plan erstellt habe und mit mir
+zusammen (fragen stellt etc.)“; 03.12. gewählt: Repos direkt, nie committen; Annehmen = grün.
+
+- **Helfer 0.42.0** (`ClaudeWork.start_step`, Aufgabe `step-work`): Auftragsordner mit `input/project.md`,
+  `input/notes.md`, `input/linked/*.md`, `context.json`; `STEP_PROMPT`/`STEP_SCHEMA` (questions | result mit Seite,
+  summary, subs, cards, sources, done, next). Projektordner über `safe_repo` (git-Repo im Benutzerordner, keine
+  System-/Schlüsselordner), dann `--add-dir` und `Read/Edit/Write(//<ordner>/**)`, `Bash(git status|diff|log:*)`;
+  mit Ordner kein WebFetch. `git_state` vor und nach jeder Runde → `changes` (was Claude geändert hat).
+  `start()` nimmt nur noch `project-from-file`. Test test_ai.py (29).
+- **ai.js**: `startStep(p, index, …)` (Projekt, Notizen, 20 verknüpfte Knoten), `stepJob`/`setStepJob` (Pref
+  `ai.steps`, je Schritt über seinen Text), `cleanStepResult`.
+- **ai-ui.js**: `openStepWork` — Blatt (Wunsch, Web, Unterschritte, Projektordner, gemerkt als `mac_repo` im
+  Projekt), Warten/Fragen wie bei 0.41, Ergebnis (Seite mit Titel, geänderte Dateien mit git-diff-Hinweis,
+  Unterschritte, Karten, Quellen, „als erledigt markieren“, „Seite öffnen“, Rückmeldung), `applyStep` (Seite im
+  Projekt mit `ai: claude`, `verified: false`, Quellen, Karten, Unterschritte, Schritt grün; Schritt über seinen Text
+  wiedergefunden).
+- **steps-ui.js**: Funkeln `.step-ai` an offenen Schritten; leuchtet, solange ein Auftrag wartet.
+- **projects.js**: `mac_repo` in `setProjectField` und `loadProject`.
+- Texte `ai.step.*`, `ai.err.repo-*`; CSS „0.42“; sw.js 0.42.0. Test test-042.cjs (18).
