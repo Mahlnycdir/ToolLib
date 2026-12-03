@@ -19,6 +19,10 @@ checks it in Loom.
 | A Claude chat with his Mac folders connected (device bash) | `python3 $HOME/mnt/ToolLib/tools/loom/loom.py` | `$HOME/mnt/Knowledge` (found by itself) |
 
 If neither exists, ask him to connect the folders `ToolLib` and `Knowledge` (or pass `--knowledge PATH`).
+In a chat, git in a connected folder can only clean up its own `.lock` files when deletion is allowed there: before
+`loom commit`, ask for delete permission on the Knowledge folder once (`device_request_delete_permission`). If he
+declines, leave the commit to him (`loom commit "…"` in his terminal). `git pull` does not work from a chat (no
+GitHub login there); ask him to pull first when Loom changed since.
 Below, `loom` means `python3 <path>/loom.py`.
 
 ## Every time
@@ -41,7 +45,7 @@ loom card <spec.json | - | 'JSON'>    one card or a list of cards (see below)
 loom note <project|-> --title T --body FILE|-            progress, research notes, ideas
 loom page <project> --title T --body FILE|- [--chapter "1. The model"]   a page of the project's book
 loom edit <slug> --body FILE|- [--mark]                  replace a node's text (front matter stays)
-loom step <project> add TEXT [--sub N] [--status open|next|wait|done]
+loom step <project> add TEXT [--sub N | --before N] [--status open|next|wait|done]
 loom step <project> set N[.M] open|next|wait|done        loom step <project> rename N[.M] TEXT
 loom link <project> <slug>... [--section <board id>]     loom source <project> TITLE URL
 loom check            loom commit "message"

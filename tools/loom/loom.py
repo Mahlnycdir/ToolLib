@@ -13,7 +13,7 @@ Only the Python standard library. Usage (python3 loom.py --help for all):
   note <project> --title T --body FILE|-
   page <project> --title T --body FILE|- [--chapter TITLE]       a page in the project's book
   edit <slug> --body FILE|-      replace the text of a node (front matter stays)
-  step <project> add TEXT [--sub N] [--status open|next|wait|done]
+  step <project> add TEXT [--sub N | --before N] [--status open|next|wait|done]
   step <project> set N[.M] STATUS        step <project> rename N[.M] TEXT
   link <project> <slug>... [--section ID]        source <project> TITLE URL
   check [paths…]                 checks what changed (or the given files)
@@ -65,8 +65,14 @@ def qlist(v):
     return '[' + ', '.join(q(x) for x in v) + ']'
 
 
+GREEK = {'α': 'alpha', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta', 'ε': 'epsilon', 'ζ': 'zeta', 'η': 'eta', 'θ': 'theta',
+         'ι': 'iota', 'κ': 'kappa', 'λ': 'lambda', 'μ': 'mu', 'ν': 'nu', 'ξ': 'xi', 'π': 'pi', 'ρ': 'rho', 'σ': 'sigma',
+         'τ': 'tau', 'υ': 'upsilon', 'φ': 'phi', 'χ': 'chi', 'ψ': 'psi', 'ω': 'omega'}
+
+
 def slugify(title):
     s = str(title).lower().replace('ä', 'ae').replace('ö', 'oe').replace('ü', 'ue').replace('ß', 'ss')
+    s = ''.join(f' {GREEK[c]} ' if c in GREEK else c for c in s)   # θ-term → theta-term (Loom's own slugify drops them)
     s = unicodedata.normalize('NFKD', s)
     s = ''.join(c for c in s if not unicodedata.combining(c))
     s = re.sub(r'[^a-z0-9]+', '-', s).strip('-')[:48].rstrip('-')
@@ -553,6 +559,10 @@ def cmd_step(a):
             s = steps[a.sub]
             at = (s['subs'][-1]['line'] if s['subs'] else s['line']) + 1
             lines.insert(at, f'  - [{mark}] {txt}')
+        elif a.before is not None:
+            if a.before >= len(steps):
+                raise LoomError(f'no step {a.before}')
+            lines.insert(steps[a.before]['line'], f'- [{mark}] {txt}')
         elif steps:
             lines.insert(steps[-1]['subs'][-1]['line'] + 1 if steps[-1]['subs'] else steps[-1]['line'] + 1, f'- [{mark}] {txt}')
         else:
@@ -693,7 +703,14 @@ def cmd_commit(a):
         raise LoomError('fix these first (loom.py check)')
     git(k, 'add', '--', *files)
     msg = f'{a.message.strip()}\n\nLoom-Update: {a.message.strip()}\nLoom-Source: {a.source}'
-    git(k, 'commit', '-q', '-m', msg, '--', *files)
+    who = []
+    if not git(k, 'config', 'user.email', check=False).strip():
+        # a machine without a git identity (e.g. the VM of a Claude chat): commit as the repo's last author
+        name, mail = (git(k, 'log', '-1', '--format=%an%n%ae', check=False).strip().split('\n') + ['Loom', 'loom@localhost'])[:2]
+        who = ['-c', f'user.name={name or "Loom"}', '-c', f'user.email={mail or "loom@localhost"}']
+    r = subprocess.run(['git', '-C', str(k), *who, 'commit', '-q', '-m', msg, '--', *files], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise LoomError(f'git commit: {r.stderr.strip()[:400]}')
     t = touched_file(k)
     if t and t.exists():
         t.unlink()
@@ -718,7 +735,7 @@ def main(argv=None):
     p = sub.add_parser('page'); p.add_argument('project'); p.add_argument('--title', required=True); p.add_argument('--body', default=''); p.add_argument('--chapter'); p.set_defaults(fn=cmd_page)
     p = sub.add_parser('edit'); p.add_argument('slug'); p.add_argument('--body', required=True); p.add_argument('--mark', action='store_true', help='also mark it ai: claude'); p.set_defaults(fn=cmd_edit)
     p = sub.add_parser('step'); p.add_argument('project'); p.add_argument('action', choices=['add', 'set', 'rename']); p.add_argument('args', nargs='*')
-    p.add_argument('--sub', type=int, help='add as a sub-step of step N'); p.add_argument('--status', default='open', choices=list(STATUS_MARK)); p.set_defaults(fn=cmd_step)
+    p.add_argument('--sub', type=int, help='add as a sub-step of step N'); p.add_argument('--before', type=int, help='add in front of step N'); p.add_argument('--status', default='open', choices=list(STATUS_MARK)); p.set_defaults(fn=cmd_step)
     p = sub.add_parser('link'); p.add_argument('project'); p.add_argument('slugs', nargs='+'); p.add_argument('--section'); p.set_defaults(fn=cmd_link)
     p = sub.add_parser('source'); p.add_argument('project'); p.add_argument('title'); p.add_argument('url'); p.set_defaults(fn=cmd_source)
     p = sub.add_parser('check'); p.add_argument('paths', nargs='*'); p.set_defaults(fn=cmd_check)
