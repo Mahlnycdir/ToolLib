@@ -1,0 +1,103 @@
+---
+name: loom
+description: Work with ENTE's Loom knowledge (cards, notes, book pages, project steps) through loom.py — use when he mentions Loom, his cards or a Loom project (e.g. Master Thesis), or asks to add or update cards, notes, pages or steps.
+---
+
+# Loom: cards, notes, pages and steps from Claude
+
+Loom is ENTE's own knowledge and project tool. Its knowledge is a git repo of Markdown files (a clone, usually
+`~/Knowledge`); Loom on his devices syncs it with GitHub. `loom.py` (in his ToolLib repo) reads that clone and writes
+into it in exactly Loom's format, checks what it wrote and commits it. **It never pushes**: ENTE pushes, then Loom
+pulls it with Sync. Everything you write is marked as yours (`source: claude`, `verified: false`, `ai: claude`); he
+checks it in Loom.
+
+## Where things are
+
+| You run in | loom.py | Knowledge |
+| --- | --- | --- |
+| Claude Code on his Mac | `python3 ~/ToolLib/tools/loom/loom.py` | `~/Knowledge` (found by itself) |
+| A Claude chat with his Mac folders connected (device bash) | `python3 $HOME/mnt/ToolLib/tools/loom/loom.py` | `$HOME/mnt/Knowledge` (found by itself) |
+
+If neither exists, ask him to connect the folders `ToolLib` and `Knowledge` (or pass `--knowledge PATH`).
+Below, `loom` means `python3 <path>/loom.py`.
+
+## Every time
+
+1. `loom status` — where the knowledge is and whether it is clean. In Claude Code run `loom pull` too (fast-forward
+   only). If pull fails or you run in a chat, tell him in one line to pull the Knowledge repo if Loom changed since.
+2. Look before you write: `loom project master-thesis` (steps with their index, board sections, linked nodes, the
+   book's chapters), `loom find <words>` (existing cards: do not make a second one), `loom show <slug>`.
+3. Write with the commands below; `loom check`; then `loom commit "<what you did, short>"`. The commit takes only
+   what loom.py wrote; other changes in his folder stay untouched (it names them).
+4. Tell him in plain words what you added (titles), that it is committed and not pushed: "push the Knowledge repo,
+   then Sync in Loom".
+
+## Commands
+
+```
+loom projects                         loom project <slug>
+loom find <words> [--type formula]    loom show <slug>       loom topics      loom collections
+loom card <spec.json | - | 'JSON'>    one card or a list of cards (see below)
+loom note <project|-> --title T --body FILE|-            progress, research notes, ideas
+loom page <project> --title T --body FILE|- [--chapter "1. The model"]   a page of the project's book
+loom edit <slug> --body FILE|- [--mark]                  replace a node's text (front matter stays)
+loom step <project> add TEXT [--sub N] [--status open|next|wait|done]
+loom step <project> set N[.M] open|next|wait|done        loom step <project> rename N[.M] TEXT
+loom link <project> <slug>... [--section <board id>]     loom source <project> TITLE URL
+loom check            loom commit "message"
+```
+
+Pass longer text through stdin (`--body -` with a heredoc) so nothing gets lost in quoting.
+
+## Cards
+
+A card holds **one** thing: one formula, one definition, one theorem, one term. A derivation is a link
+(`derived_from`), not a longer card. Cards go into collections: formulary (`formula`, `definition`, `theorem`,
+`convention`, `topic`), terms (`term`), cheatsheet (`snippet`, `recipe`).
+
+- **His conventions.** Before writing physics cards read the conventions (`loom topics`, then e.g. `loom show model-3450`,
+  `gamma-matrices-2d`, `metric`, `chirality-2d`) and write in them. Name the ones a card relies on in `conventions`.
+- **Both languages**, short: a `::: en` and a `::: de` block around one or two sentences; the formulas themselves in
+  `$$ … $$` between the blocks (inline `$…$` in text). `title` English, `title_de` German.
+- **Findable:** `aliases` (other names, symbols), `problems` / `problems_de` (what he would search for).
+- **Placed:** `topic` = an existing topic card (`loom topics`), `links` = related cards, `derived_from` = what it
+  follows from. Unknown slugs are refused — find them first.
+- **Sources** only real ones; a `url` only when you are sure it exists; `at` = where in it (section, equation).
+- Optional `## Check` with a Python block that verifies the formula numerically (`# needs: py-gamma-2d` brings the
+  gamma matrices etc.), like the existing cards. Only when you ran it.
+- Never set `verified: true`; he checks cards himself.
+- `"project": "master-thesis"` links the card to the project, `"section": "<board id>"` also puts it on that part of
+  the board (ids from `loom project`).
+
+```json
+{"type": "formula", "title": "Chiral projectors", "title_de": "Chirale Projektoren", "area": ["physics"],
+ "topic": ["dirac-2d"], "aliases": ["P plus", "P minus"], "problems": ["project a spinor onto one chirality"],
+ "problems_de": ["Spinor auf eine Chiralität projizieren"], "conventions": ["gamma-matrices-2d"],
+ "derived_from": ["gamma-ch-from-eps"], "links": ["chirality-2d"],
+ "sources": [{"title": "Paper draft (2026-10-20)", "at": "Sec. II B"}],
+ "body": "::: en\nP± project onto γ^ch = ±1.\n:::\n\n::: de\nP± projizieren auf γ^ch = ±1.\n:::\n\n$$P_\\pm = \\tfrac12(\\mathbb 1 \\pm \\gamma^{\\mathrm{ch}})$$",
+ "project": "master-thesis", "section": "clifford-algebra-weyl-algebra-2"}
+```
+
+## Notes, pages, steps
+
+- **Notes** (`loom note`): progress, what was decided, research findings, open questions — dated, linked to the
+  project. Good after a working session.
+- **Pages** (`loom page`): text that belongs in the project's book, e.g. a draft section of the thesis. Markdown with
+  LaTeX math (`$…$`, `$$…$$`, `\label`, `\parencite{…}` may stay raw). `--chapter` picks the chapter by its title.
+- **Steps** (`loom step`): the project's plan. Indices come from `loom project`. Set a step `done` when he says so or
+  the work is clearly finished; `next` for what comes next; add sub-steps where a step has parts.
+
+## The master's thesis
+
+The thesis text lives in his thesis repo (`~/chiral-gauge-theories-in-2d/Master Thesis/`, LaTeX); that stays the
+source of the thesis. Loom is around it: when a part is written or a result is reached, update the project — the
+step, a card per key result (formula, definition, theorem), a short note of what was done and what is open. A full
+two-way match of book pages and .tex files comes later; until then do not mirror whole chapters into pages unless he
+asks.
+
+## Don't
+
+- Don't push, don't delete files, don't write outside `nodes/`, `notes/`, `libraries/`, `projects/` (loom.py refuses).
+- Don't change what a card of his (`source: you`) says without asking; add a new card or a note instead.
+- Don't touch other projects than the one at hand unless he asks.

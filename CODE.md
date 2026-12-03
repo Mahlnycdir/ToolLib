@@ -514,3 +514,25 @@ zusammen (fragen stellt etc.)“; 03.12. gewählt: Repos direkt, nie committen; 
 - **steps-ui.js**: Funkeln `.step-ai` an offenen Schritten; leuchtet, solange ein Auftrag wartet.
 - **projects.js**: `mac_repo` in `setProjectField` und `loadProject`.
 - Texte `ai.step.*`, `ai.err.repo-*`; CSS „0.42“; sw.js 0.42.0. Test test-042.cjs (18).
+
+## 0.43 Loom-Brücke (Claude ↔ Wissen)
+
+ENTE (03.12.): „ich will halt endlich meine Masterarbeit weiterschreiben, neue Karten erstellen und dementsprechend
+Loom und Claude frei interagieren lassen“. Er schreibt die Thesis in Claude Code im Thesis-Repo und Fortschritt und
+Research in einem Claude-Chat-Projekt („Advanced Quantum Field Theory“). Gewählt: Claude committet, er pusht; erst
+Karten, Seiten, Schritte, der Abgleich Buch ⇄ .tex später (0.43.1). Plan: claude/loom-bruecke.md.
+
+- **tools/loom/loom.py** (nur Python-Standardbibliothek, ohne Loom-App): findet das Wissen (`--knowledge`,
+  `$LOOM_KNOWLEDGE`, `~/Knowledge`, `~/mnt/Knowledge`). Befehle `status`, `pull` (ff-only), `find`, `show`,
+  `projects`, `project`, `topics`, `collections`, `card` (JSON, eine oder viele; Ordner je Typ wie Loom; unbekannte
+  topic/links/derived_from/conventions und doppelte Slugs werden abgelehnt; `source: claude`, `verified: false`;
+  `project`/`section` verknüpft und legt auf den Abschnitt des Boards), `note`, `page` (ins Buch des Projekts, Kapitel
+  per Titel, chapters wie Loom als JSON je Zeile), `edit`, `step add|set|rename` (Zeilen wie `STEP_LINE`/`SUB_LINE`,
+  Marken ` `/`!`/`>`/`x`), `link`, `source` (Teil „## Links“ wie `addLink`), `check`, `commit` (nur was loom.py
+  geschrieben hat, gemerkt in `.git/loom-touched`; seine eigenen Änderungen bleiben unberührt; Trailer `Loom-Update:`, `Loom-Source: claude`; nie push).
+- **tools/loom/skill/SKILL.md**: die Anleitung für Claude (wo loom.py liegt, Ablauf, Kartenregeln in seinen
+  Konventionen, zweisprachig, nie verified, nie push). Für Claude Code als Link nach ~/.claude/skills/loom, für Chats
+  als Konto-Skill.
+- **tools/loom/README.md**: Einrichtung.
+- Test test-043.sh/.cjs: loom.py schreibt in eine Kopie des Wissens, Loom liest alles richtig (Karte, Begriff, Notiz,
+  Seite im Kapitel, Schritte, Quelle, Verknüpfungen, Board), Ablehnungen (doppelt, unbekanntes Thema, schlechte URL).
