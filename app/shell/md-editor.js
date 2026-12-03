@@ -11,7 +11,7 @@ import {
   syntaxHighlighting, HighlightStyle, bracketMatching, StreamLanguage, LanguageDescription, autocompletion, completionKeymap,
   closeBrackets, closeBracketsKeymap, snippet, startCompletion, acceptCompletion, completionStatus, searchKeymap,
   highlightSelectionMatches, markdown, markdownLanguage, python, javascript, yaml, shell, stex, tags,
-  insertNewlineContinueMarkup, deleteMarkupBackward, StateField, StateEffect, Transaction, WidgetType,
+  insertNewlineContinueMarkup, deleteMarkupBackward, StateField, StateEffect, Transaction, WidgetType, LanguageSupport,
 } from '../../vendor/editor/editor.js';
 import { h } from '../services/ui.js';
 import { loadPref } from '../services/prefs.js';
@@ -128,12 +128,15 @@ const style = HighlightStyle.define([
   { tag: tags.invalid, class: 'tk-bad' },
 ]);
 
-const tex = StreamLanguage.define(stex);
+// 0.41.2 (ENTE: "Das editieren von snippet cards geht ueberhaupt nicht!!!!"): a code block's language needs a
+// LanguageSupport, not a bare Language — with StreamLanguage alone CodeMirror crashed on the first ```bash or ```latex
+// block (reading `.language.parser` of undefined), and the editor page stayed empty (every shell snippet, 28 nodes).
+const tex = new LanguageSupport(StreamLanguage.define(stex));
 const CODE = [
   LanguageDescription.of({ name: 'python', alias: ['py', 'python3'], support: python() }),
   LanguageDescription.of({ name: 'javascript', alias: ['js', 'ts', 'typescript', 'json'], support: javascript() }),
   LanguageDescription.of({ name: 'yaml', alias: ['yml'], support: yaml() }),
-  LanguageDescription.of({ name: 'shell', alias: ['bash', 'sh', 'zsh', 'console'], support: StreamLanguage.define(shell) }),
+  LanguageDescription.of({ name: 'shell', alias: ['bash', 'sh', 'zsh', 'console'], support: new LanguageSupport(StreamLanguage.define(shell)) }),
   LanguageDescription.of({ name: 'latex', alias: ['tex'], support: tex }),
   LanguageDescription.of({ name: 'rust', alias: ['rs'], load: () => import('../../vendor/editor/editor-langs.js').then((m) => m.rust()) }),
   LanguageDescription.of({ name: 'cpp', alias: ['c', 'c++', 'arduino', 'ino'], load: () => import('../../vendor/editor/editor-langs.js').then((m) => m.cpp()) }),

@@ -464,3 +464,13 @@ ENTE (02.12., Bild): „Ueberlapp im Projekt gefunden“. Im Projekt drückte de
 Name Platz (`flex: 1 1 auto; min-width: 7ch`), der Chip kürzt seinen Namen (`min-width: 0`, höchstens 150 px), und in
 einem Kopf unter 460 px (Container-Abfrage auf `.talk-head`) zeigt „Laut denken“ nur die Welle; sein Name bleibt als
 `aria-label`. loom-talk.js: eine Klasse am Text, ein aria-label. Test test-0411.cjs.
+
+## 0.41.2 Editor leer bei Shell- und LaTeX-Blöcken
+
+ENTE (03.12., Bild): „Das editieren von snippet cards geht ueberhaupt nicht!!!!“ — Edit auf „Save changes as a commit“
+öffnete eine leere Seite. Ursache in md-editor.js: die Sprachen der Codeblöcke `shell` und `latex` wurden als bloße
+`StreamLanguage` übergeben; `LanguageDescription` braucht eine `LanguageSupport`. CodeMirror stürzte beim ersten
+```` ```bash ````/```` ```latex ````-Block ab (`.language.parser` von undefined), betroffen jeder Knoten mit so einem Block
+(alle Shell-Snippets, 28 Knoten) im Text-Editor und ebenso Seiten im Seiten-Editor. Jetzt `new LanguageSupport(…)`.
+Test test-0412.cjs: der Editor öffnet mit einem Block in jeder bekannten Sprache, git-commit lässt sich ändern und
+speichern.
