@@ -32,7 +32,10 @@ Below, `loom` means `python3 <path>/loom.py`.
 2. Look before you write: `loom project master-thesis` (steps with their index, board sections, linked nodes, the
    book's chapters), `loom find <words>` (existing cards: do not make a second one), `loom show <slug>`.
 3. Write with the commands below; `loom check`; then `loom commit "<what you did, short>"`. The commit takes only
-   what loom.py wrote; other changes in his folder stay untouched (it names them).
+   what loom.py wrote **in this session** and only while the file still holds what loom.py wrote; everything else
+   stays untouched and is named (other sessions' files, files changed afterwards, his own changes). Another Claude
+   session may work in the same folder at the same time: never commit its files (`--all` only when he asks).
+   If loom.py refuses because git cannot remove its lock files, ask for delete permission (see above).
 4. Tell him in plain words what you added (titles), that it is committed and not pushed: "push the Knowledge repo,
    then Sync in Loom".
 
@@ -101,6 +104,9 @@ two-way match of book pages and .tex files comes later; until then do not mirror
 asks.
 
 ## Don't
+
+- Don't rewrite git history (`reset`, `rebase`, `commit --amend`) in his Knowledge folder: another session or Loom
+  may have committed or pulled meanwhile. A wrong commit is undone with `git revert`, if he wants that.
 
 - Don't push, don't delete files, don't write outside `nodes/`, `notes/`, `libraries/`, `projects/` (loom.py refuses).
 - Don't change what a card of his (`source: you`) says without asking; add a new card or a note instead.

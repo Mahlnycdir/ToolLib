@@ -26,6 +26,8 @@ Claude führt `status` aus (und in Claude Code `pull`), sieht nach (`project`, `
 `page`, `step`, `link`, `source`), dann `check` und `commit`. Danach machst du `cd ~/Knowledge && git push` und in Loom
 „Sync“. Zurücknehmen geht über git: `git revert <commit>` macht einen Commit rückgängig, ohne Verlauf zu löschen.
 
+**Mehrere Sitzungen zugleich (seit 0.43.2):** loom.py merkt sich zu jeder geschriebenen Datei, welche Sitzung sie mit welchem Inhalt geschrieben hat. `commit` nimmt nur die Dateien der eigenen Sitzung, die noch genau diesen Inhalt haben; alles andere bleibt liegen und wird genannt (`--all` nimmt auch die anderer Sitzungen). In Claude Code unterscheidet loom.py parallele Sitzungen nicht von selbst; wer dort zwei Sitzungen zugleich schreiben lässt, setzt je eine eigene `LOOM_SESSION`. Darf git im Ordner seine Sperrdateien nicht löschen (Chat ohne Löschrecht), committet loom.py gar nicht erst, statt das Repo blockiert zu hinterlassen.
+
 ## Befehle
 
 `python3 ~/ToolLib/tools/loom/loom.py --help` zeigt alle Befehle.

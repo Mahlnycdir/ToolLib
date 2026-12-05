@@ -17,12 +17,12 @@ Only the Python standard library. Usage (python3 loom.py --help for all):
   step <project> set N[.M] STATUS        step <project> rename N[.M] TEXT
   link <project> <slug>... [--section ID]        source <project> TITLE URL
   check [paths…]                 checks what changed (or the given files)
-  commit MESSAGE                 commits the changed knowledge files with Loom-Update trailers (no push)
+  commit MESSAGE [--all]         commits what this session's loom.py wrote, with Loom-Update trailers (no push)
 """
-import argparse, datetime, json, os, re, subprocess, sys, unicodedata
+import argparse, datetime, hashlib, json, os, re, socket, subprocess, sys, unicodedata
 from pathlib import Path
 
-VERSION = '0.43.0'
+VERSION = '0.43.2'
 CARD_DIRS = {'formula': 'formulas', 'definition': 'formulas', 'theorem': 'formulas', 'convention': 'conventions',
              'topic': 'topics', 'term': 'terms', 'snippet': 'snippets', 'recipe': 'recipes'}
 COLLECTION_OF = {'formula': 'formulary', 'definition': 'formulary', 'theorem': 'formulary', 'convention': 'formulary',
@@ -233,12 +233,11 @@ def write(k, rel, text):
     p = k / rel
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(text if text.endswith('\n') else text + '\n', 'utf-8')
-    touched = touched_file(k)
-    if touched:
-        have = set(touched.read_text('utf-8').split('\n')) if touched.exists() else set()
-        if rel not in have:
-            with touched.open('a', encoding='utf-8') as f:
-                f.write(rel + '\n')
+    t = touched_file(k)
+    if t:
+        rest = [e for e in touched_entries(k) if not (e['rel'] == rel and e['session'] == SESSION)]
+        rest.append({'rel': rel, 'sha': file_sha(p), 'session': SESSION})
+        save_touched(k, rest)
     return rel
 
 
@@ -248,9 +247,49 @@ def touched_file(k):
     return g / 'loom-touched' if g.is_dir() else None
 
 
-def touched(k):
+# 0.43.2 (05.12.): every entry names the session that wrote it and the content it wrote. A commit takes only
+# this session's files that still hold exactly that content, so a second Claude session working in the same
+# folder (or an earlier one whose list was never cleared) cannot slip its files into this commit. The list is
+# rewritten in place, never deleted: a Claude chat may not be allowed to delete files.
+SESSION = os.environ.get('LOOM_SESSION') or f"{socket.gethostname()}:{Path.home()}"
+
+
+def file_sha(p):
+    return hashlib.sha1(p.read_bytes()).hexdigest() if p.exists() else ''
+
+
+def touched_entries(k):
+    """[{rel, sha, session}]; a line from before 0.43.2 (path only) belongs to no known session."""
     t = touched_file(k)
-    return [x for x in (t.read_text('utf-8').split('\n') if t and t.exists() else []) if x]
+    out = []
+    for line in (t.read_text('utf-8').splitlines() if t and t.exists() else []):
+        if not line.strip():
+            continue
+        rel, sha, session = (line.split('\t') + ['', ''])[:3]
+        out.append({'rel': rel, 'sha': sha, 'session': session or '(before 0.43.2)'})
+    return out
+
+
+def save_touched(k, entries):
+    t = touched_file(k)
+    if t:
+        t.write_text(''.join(f"{e['rel']}\t{e['sha']}\t{e['session']}\n" for e in entries), 'utf-8')
+
+
+def touched(k):
+    return list(dict.fromkeys(e['rel'] for e in touched_entries(k)))
+
+
+def can_delete_in_git(k):
+    """git removes its own .lock files; where deleting is not allowed (a Claude chat without delete permission)
+    a commit leaves HEAD.lock / index.lock behind and blocks the repo. Probe once with a harmless file."""
+    probe = k / '.git' / 'loom-probe'
+    try:
+        probe.write_text('', 'utf-8')
+        probe.unlink()
+        return True
+    except OSError:
+        return False
 
 
 def free_slug(idx, k, base):
@@ -689,13 +728,31 @@ def cmd_commit(a):
     k = knowledge_dir(a.knowledge)
     idx = Index(k)
     changed = set(changed_files(k))
-    files = [f for f in touched(k) if f in changed]
-    others = sorted(changed - set(files))
+    entries = [e for e in touched_entries(k) if e['rel'] in changed]
+    files, foreign, edited = [], [], []
+    for e in entries:
+        if e['session'] != SESSION and not a.all:
+            foreign.append(e['rel'])
+        elif e['sha'] and e['sha'] != file_sha(k / e['rel']):
+            edited.append(e['rel'])
+        else:
+            files.append(e['rel'])
+    files = list(dict.fromkeys(files))
+    foreign = sorted(set(foreign) - set(files))
+    edited = sorted(set(edited) - set(files))
+    others = sorted(changed - set(files) - set(foreign) - set(edited))
+    if foreign:
+        print('not included (written by another loom.py session; commit there, or here with --all): ' + ', '.join(foreign))
+    if edited:
+        print('not included (changed after loom.py wrote it): ' + ', '.join(edited))
     if others:
         print('not included (changed before, not by loom.py): ' + ', '.join(others))
     if not files:
         print('nothing of loom.py to commit')
         return
+    if not can_delete_in_git(k):
+        raise LoomError('git could not remove its lock files in this folder and would block the repo. '
+                        'In a Claude chat: allow deleting files in the Knowledge folder, then commit again.')
     problems = [p for f in files for p in check_file(k, idx, f)]
     if problems:
         for p in problems:
@@ -711,9 +768,8 @@ def cmd_commit(a):
     r = subprocess.run(['git', '-C', str(k), *who, 'commit', '-q', '-m', msg, '--', *files], capture_output=True, text=True)
     if r.returncode != 0:
         raise LoomError(f'git commit: {r.stderr.strip()[:400]}')
-    t = touched_file(k)
-    if t and t.exists():
-        t.unlink()
+    still = set(changed_files(k))
+    save_touched(k, [e for e in touched_entries(k) if e['rel'] not in files and e['rel'] in still])
     print(git(k, 'log', '-1', '--stat', '--format=%h %s').rstrip())
     print('\nnot pushed: push the Knowledge repo yourself (git -C', str(k), 'push), then Sync in Loom.')
 
@@ -739,7 +795,8 @@ def main(argv=None):
     p = sub.add_parser('link'); p.add_argument('project'); p.add_argument('slugs', nargs='+'); p.add_argument('--section'); p.set_defaults(fn=cmd_link)
     p = sub.add_parser('source'); p.add_argument('project'); p.add_argument('title'); p.add_argument('url'); p.set_defaults(fn=cmd_source)
     p = sub.add_parser('check'); p.add_argument('paths', nargs='*'); p.set_defaults(fn=cmd_check)
-    p = sub.add_parser('commit'); p.add_argument('message'); p.add_argument('--source', default='claude'); p.set_defaults(fn=cmd_commit)
+    p = sub.add_parser('commit'); p.add_argument('message'); p.add_argument('--source', default='claude')
+    p.add_argument('--all', action='store_true', help="also what other loom.py sessions wrote (still only loom.py's files)"); p.set_defaults(fn=cmd_commit)
     a = ap.parse_args(argv)
     try:
         a.fn(a)
