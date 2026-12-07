@@ -6,7 +6,8 @@ import { loadPref, savePref } from '../services/prefs.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { getNode, isOwn, languageName, localize, readNodeText, replaceBlock, runParts, setVerified, sourcesOf, summary, titleOf, writeNode } from '../services/nodes.js';
-import { allNodes, bestProblem, indexState, nodeByPath, nodeBySlug, onIndexChange, refreshNode, searchNodes, searchDetailed, rememberPick } from '../services/search.js';
+import { allNodes, bestProblem, indexState, nodeByPath, nodeBySlug, onIndexChange, refreshNode, searchNodes, searchDetailed, searchScope, rememberPick } from '../services/search.js';
+import { scopeChips } from './scope-chips.js';
 import { searchNote } from './search-note.js';
 import { githubRepo, isConfigured, noteChange, repoUrl } from '../services/sync.js';
 import { moduleOfType, paintAccent } from './modules.js';
@@ -473,7 +474,8 @@ export function renderCheatsheet(main, mod, { go }) {
     }
     const q = input.value.trim();
     if (q) {
-      const { hits, note } = searchDetailed(q, { limit: 200, filter: (d) => inCheatsheet(d) && wanted(d) && inLang(d) });
+      const { hits, note } = searchDetailed(q, { limit: 200, scope: searchScope(), filter: (d) => inCheatsheet(d) && wanted(d) && inLang(d) });
+      list.append(scopeChips(() => draw(), 'cs-scope'));   // 0.44.2
       const how = searchNote(note);
       if (how) list.append(how);
       list.append(hits.length ? h('div', { class: 'card snip-card' }, hits.map(row)) : h('p', { class: 'muted', text: t('cheatsheet.none') }));

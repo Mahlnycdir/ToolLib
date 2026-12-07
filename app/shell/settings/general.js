@@ -1,9 +1,9 @@
 // Settings › General: language, what the search learned, version and update, and the build plan.
-import { h, confirmDialog } from '../../services/ui.js';
+import { h, confirmDialog, toast } from '../../services/ui.js';
 import { icon } from '../../services/icons.js';
 import { t, getLang, setLang } from '../../i18n/i18n.js';
 import { pwaState } from '../../services/pwa.js';
-import { loadPref } from '../../services/prefs.js';
+import { loadPref, changedDefaults, resetDefault, resetAllDefaults } from '../../services/prefs.js';
 import { forgetPicks } from '../../services/search.js';
 import { card, iconEl } from './parts.js';
 
@@ -44,6 +44,28 @@ export function searchCard() {
   });
   draw();
   return card(t('settings.finding'), h('p', { class: 'muted small', text: t('settings.finding.hint') }), line, h('div', { class: 'btn-row' }, forget));
+}
+
+// 0.44.2: what you switched in views, and the way back to how it came
+export function defaultsCard() {
+  const body = h('div', { class: 'defaults-list' });
+  const all = h('button', { type: 'button', class: 'btn small', text: t('settings.defaults.resetAll') });
+  const draw = () => {
+    const list = changedDefaults();
+    all.hidden = !list.length;
+    body.replaceChildren(h('p', { class: 'muted small', text: list.length ? t('settings.defaults.count', { n: list.length }) : t('settings.defaults.none') }),
+      ...list.map((x) => h('div', { class: 'defaults-row' },
+        h('span', { class: 'defaults-name' }, h('span', { class: 'muted small', text: `${t(`settings.defaults.group.${x.group}`)} · ` }), h('span', { text: t(`settings.defaults.key.${x.key}`) })),
+        h('button', { type: 'button', class: 'btn small', text: t('settings.defaults.reset'), onclick: () => { resetDefault(x.key); toast(t('settings.defaults.done'), 'ok'); draw(); } }))));
+  };
+  all.addEventListener('click', async () => {
+    if (!(await confirmDialog(t('settings.defaults.resetAll'), t('settings.defaults.resetAll.confirm'), { okLabel: t('settings.defaults.resetAll') }))) return;
+    resetAllDefaults();
+    toast(t('settings.defaults.done'), 'ok');
+    draw();
+  });
+  draw();
+  return card(t('settings.defaults'), h('p', { class: 'muted small', text: t('settings.defaults.hint') }), body, h('div', { class: 'btn-row' }, all));
 }
 
 export function aboutCard(onCheckUpdate) {

@@ -41,6 +41,9 @@ export const SYNONYMS = [
   ['integral', 'integrieren', 'integrate', 'integration', 'quad', 'quadratur', 'quadrature', 'stammfunktion', 'trapz', 'trapezoid', 'simpson'],
   ['ode', 'dgl', 'differentialgleichung', 'differential equation', 'solve_ivp', 'odeint', 'anfangswertproblem', 'initial value problem', 'runge-kutta', 'runge kutta', 'rk4', 'euler'],
   ['eigenwert', 'eigenwerte', 'eigenvalue', 'eigenvalues', 'eigenvektor', 'eigenvector', 'eigh', 'eig', 'diagonalisieren', 'diagonalize', 'spektrum', 'spectrum', 'eigsh'],
+  // 0.44.2: "Trafo" is the usual short form in physics ("Legendre-Trafo", "Fourier-Trafo")
+  ['trafo', 'transformation', 'transform', 'transformieren', 'transformationen', 'transforms'],
+  ['legendre', 'legendre-transformation', 'legendre transform', 'legendre-trafo', 'legendretransformation'],
   ['fourier', 'fft', 'fouriertransformation', 'fourier transform', 'frequenz', 'frequenzen', 'frequency', 'spektralanalyse', 'power spectrum', 'leistungsspektrum', 'rfft'],
   ['minimieren', 'minimize', 'minimum', 'optimieren', 'optimize', 'optimization', 'optimierung', 'nullstelle', 'root', 'brentq', 'fsolve'],
   ['interpolieren', 'interpolation', 'interpolate', 'interp', 'zwischenwerte', 'spline', 'np.interp'],

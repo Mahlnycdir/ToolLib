@@ -572,3 +572,13 @@ Plan aller Etappen: claude/etappen-0712.md im Projekt „Tool“.
 - **Zahnrad** statt Sonne für die Einstellungen (`icons.js`, auch in Kobra).
 - **Karte aus der Leseansicht** (`reader-marks.js` `fragMarkdown`, `guessCodeLang`): die Auswahl kommt als Markdown, Code- und Shell-Blöcke als eingezäunte Blöcke mit Sprache, Inline-Code als `code`, Absätze und Listen getrennt. `markdown.js` `codeBlock` merkt die Sprache am `<pre>` (`data-lang`).
 - sw.js 0.44.1. Test test-0441.cjs (19).
+
+## 0.44.2 Suche
+
+- **Endungen** (`search.js` `groupsOf`, `ENDING`): ein Wort bekommt die Synonyme eines anderen nur, wenn sich beide bloß in einer Endung unterscheiden (fittest/fitten). Vorher landete „legendre“ in der Gruppe von „legende“ (Matplotlib) und die Legendre-Karte verschwand hinter den Plots.
+- **Eigenes Wort zuerst**: Treffer, die dein Wort selbst (oder seinen Anfang) enthalten, zählen dreifach vor Treffern nur über andere Namen.
+- **Zusammengeschrieben** (`correct`): „legendretrafo“ wird in zwei bekannte Namen geteilt, bevor korrigiert wird; `searchDetailed` ersetzt dann eine Einheit durch zwei.
+- **Synonyme**: „Trafo“ = Transformation; eine Gruppe für Legendre.
+- **Wo gesucht wird** (`scope`, `SCOPE_FIELDS`, `searchScope`; `app/shell/scope-chips.js`): Chips „Namen“ und „Probleme“ in der Befehlszeile und im Spickzettel, beide an; nie beide aus; gespeichert in `search.scope`.
+- **Voreinstellungen** (`prefs.js` `DEFAULTS`, `changedDefaults`, `resetDefault`, `resetAllDefaults`; `settings/general.js` `defaultsCard`): Einstellungen › Allgemein zeigt, welche Ansichts- und Verhaltenseinstellungen du geändert hast, und setzt sie einzeln oder alle zurück (nie Tokens oder Daten). Neue umschaltbare Einstellungen gehören in `DEFAULTS` mit einem Text `settings.defaults.key.<key>`.
+- sw.js 0.44.2 (neue Datei scope-chips.js in FILES). Test test-0442.cjs (20).

@@ -19,7 +19,7 @@ import { hasKeyboard } from '../../services/keys.js';
 import { normalize } from '../../services/search.js';
 import { colourVar } from '../colors.js';
 import { connectionsMap } from './status.js';
-import { languageCard, searchCard, aboutCard, planCard } from './general.js';
+import { languageCard, searchCard, defaultsCard, aboutCard, planCard } from './general.js';
 import { appearanceCard, accentsCard } from './look.js';
 import { loomTalkCard, loomSpeechCard, loomModelCard } from './loom.js';
 import { editorCard, commandsCard, macrosCard } from './write.js';
@@ -36,7 +36,7 @@ import { backupCard } from './backup.js';
 // anchors: older section names that now live on this page
 export const PAGES = [
   { id: 'loom', icon: 'sparkle', group: 'app', colour: 'yellow', cards: () => [loomTalkCard(), loomSpeechCard(), loomModelCard()] },   // 0.32.0
-  { id: 'general', icon: 'settings', group: 'app', colour: 'blue', cards: (o) => [languageCard(), searchCard(), aboutCard(o.onCheckUpdate)] },
+  { id: 'general', icon: 'settings', group: 'app', colour: 'blue', cards: (o) => [languageCard(), searchCard(), defaultsCard(), aboutCard(o.onCheckUpdate)] },
   { id: 'look', icon: 'palette', group: 'app', colour: 'rose', cards: (o) => [appearanceCard(), accentsCard(o.onChange)] },
   { id: 'write', icon: 'pen', group: 'app', colour: 'violet', cards: () => [editorCard(), commandsCard(), macrosCard()] },
   { id: 'keys', icon: 'keyboard', group: 'app', colour: 'teal', keyboard: true, cards: () => [keysCard()] },

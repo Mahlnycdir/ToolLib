@@ -147,6 +147,7 @@ function addNames(d) {
   }
 }
 
+const ENDING = new Set(['', 'e', 'en', 'er', 'es', 'et', 'em', 'ern', 'n', 's', 't', 'st', 'te', 'ten', 'tet', 'test', 'est', 'ed', 'ing', 'ung', 'ungen', 'd']);
 function groupsOf(key) {
   const exact = SYN_KEYS.get(key);
   if (exact) return exact;
@@ -155,7 +156,12 @@ function groupsOf(key) {
   const out = new Set();
   for (const k of SYN_ONE) {
     const n = Math.min(k.length, key.length);
-    if (n >= 5 && Math.abs(k.length - key.length) <= 3 && k.slice(0, n - 1) === key.slice(0, n - 1)) for (const g of SYN_KEYS.get(k)) out.add(g);
+    if (n < 5 || Math.abs(k.length - key.length) > 3 || k.slice(0, n - 1) !== key.slice(0, n - 1)) continue;
+    // 0.44.2: what differs must be an ending on both sides; before, "legendre" went to the group of "legende"
+    // (matplotlib legends) and the Legendre card was lost behind the plots
+    let c = n - 1;
+    while (c < n && k[c] === key[c]) c++;
+    if (ENDING.has(k.slice(c)) && ENDING.has(key.slice(c))) for (const g of SYN_KEYS.get(k)) out.add(g);
   }
   return out.size ? out : null;
 }
@@ -203,6 +209,11 @@ function distance(a, b, max) {
 function correct(u) {
   if (u.key.includes(' ') || u.key.length < 3 || SYN_KEYS.has(u.key) || names.has(u.key)) return null;
   if (mini.search(u.key, { prefix: true, fuzzy: false, combineWith: 'AND' }).length) return null;
+  // 0.44.2: two names written together ("legendretrafo") are split before anything is corrected
+  for (let i = 3; i <= u.key.length - 3; i++) {
+    const a = u.key.slice(0, i); const b = u.key.slice(i);
+    if ((names.has(a) || SYN_KEYS.has(a)) && (names.has(b) || SYN_KEYS.has(b))) return `${a} ${b}`;
+  }
   const max = u.key.length <= 4 ? 1 : u.key.length <= 8 ? 2 : 3;
   let best = null;
   for (const [w, n] of names) {
@@ -250,15 +261,25 @@ function learnedFor(query) {
 export function searchNodes(query, opts) { return searchDetailed(query, opts).hits; }
 
 // Hits plus how they were found: { hits, note: { corrected: [{ from, to }], via: [names], learned } }.
-export function searchDetailed(query, { limit = 8, filter } = {}) {
+// scope (0.44.2): { names, problems } — names: title, other names, tags, slug; problems: the problems a node solves
+// and its text. Both on (or both off) = everything. The command bar and the cheat sheet pass the setting search.scope.
+export const SCOPE_FIELDS = { names: ['title', 'title_de', 'aliases', 'tags', 'slug', 'group', 'language'], problems: ['problems', 'problems_de', 'text'] };
+export const searchScope = () => { const v = loadPref('search.scope', null); return { names: v?.names !== false, problems: v?.problems !== false }; };
+export function searchDetailed(query, { limit = 8, filter, scope = null } = {}) {
   const note = { corrected: [], via: [], learned: false };
   if (!mini || !String(query).trim()) return { hits: [], note };
   let units = unitsOf(query);
-  for (const [i, u] of units.entries()) {
+  for (let i = units.length - 1; i >= 0; i--) {
+    const u = units[i];
     const to = correct(u);
-    if (to) { note.corrected.push({ from: u.text, to }); units[i] = unit(to, to); }
+    if (!to) continue;
+    note.corrected.push({ from: u.text, to });
+    units.splice(i, 1, ...to.split(' ').map((w) => unit(w, w)));
   }
+  note.corrected.reverse();
+  const fields = scope && scope.names !== scope.problems ? SCOPE_FIELDS[scope.names ? 'names' : 'problems'] : null;
   const opts = {
+    ...(fields ? { fields } : {}),
     boost: BOOST,
     prefix: true,
     fuzzy: (term) => (term.length > 3 ? 0.2 : false),
@@ -276,6 +297,9 @@ export function searchDetailed(query, { limit = 8, filter } = {}) {
     if (!hits.length && units.length > 1) hits = mini.search({ combineWith: 'OR', queries: units.map(withSyn) }, opts);
     if (!hits.length) hits = mini.search({ combineWith: 'OR', queries: units.map(own) }, { ...opts, fuzzy: (term) => (term.length > 2 ? 0.34 : false) });
   }
+  // 0.44.2: a node that has your own word (as written or as its beginning) beats one found only through other names
+  const typed = units.map((u) => u.key).filter((k) => k && !k.includes(' ') && k.length >= 3);
+  if (typed.length) hits = hits.map((r) => ((r.terms || []).some((w) => typed.some((k) => w.startsWith(k))) ? { ...r, score: r.score * 3 } : r));
   // A node with one problem phrase that covers the whole question beats a node that has the words scattered
   // over several phrases: "Fehlerbalken für Monte-Carlo-Daten" finds the jackknife before the errorbar plot.
   const fixed = note.corrected.length ? units.map((u) => u.text).join(' ') : query;

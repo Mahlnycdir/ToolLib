@@ -21,7 +21,7 @@ import { appearance, onThemeChange, setAppearance, shownTheme } from '../service
 import { applyUpdate, checkForUpdate, onPwaChange, pwaState } from '../services/pwa.js';
 import { isConfigured, onSyncChange, phaseText, refreshPending, syncKnowledge, syncState } from '../services/sync.js';
 import { bind, matches, keyTitle, withKeys, formatKeys, helpRows, onKeysChange, hasKeyboard } from '../services/keys.js';
-import { bestProblem, buildIndex, updateIndex, indexState, nodeByPath, onIndexChange, refreshNode, searchDetailed, searchNodes, rememberPick } from '../services/search.js';
+import { bestProblem, buildIndex, updateIndex, searchScope, indexState, nodeByPath, onIndexChange, refreshNode, searchDetailed, searchNodes, rememberPick } from '../services/search.js';
 import { searchNote } from './search-note.js';
 import { renderFormulary } from './formulary.js';
 import { copyWithToast, nodeHref, nodeLead, nodeTitle, recentPaths, renderCheatsheet, renderNode, typeAccent, typeIcon, typeLabel } from './node-view.js';
@@ -29,6 +29,7 @@ import { renderSnippetForm } from './snippet-form.js';
 import { queueSearch, renderResearch } from './research-view.js';
 import { parseQuery } from '../services/research-merge.js';
 import { onAnnounce } from '../services/channel.js';
+import { scopeChips } from './scope-chips.js';
 import { startAutoSync } from '../services/autosync.js';
 import { parseStart, resumeInterrupted } from '../services/crawl.js';
 import { watchInbox } from '../services/pdf-inbox.js';
@@ -599,7 +600,7 @@ export function startShell(root) {
       ];
     }
     // A hit found through one of its problems shows that problem instead of the first sentence.
-    const found = q ? searchDetailed(q, { limit: 8 }) : null;
+    const found = q ? searchDetailed(q, { limit: 8, scope: searchScope() }) : null;
     lastNote = found?.note || null;
     // 0.30.0, "Problem zuerst": a path whose problems fit what you typed comes first, also when the search ranked it lower
     if (found && q.length >= 3) {
@@ -660,6 +661,7 @@ export function startShell(root) {
         section = kind;
         results.append(h('div', { class: 'cmd-sec', text: t(`commandbar.${kind}`) }));
         // how the hits were found (0.19.0): a corrected word, other names, what you opened before
+        if (kind === 'hits') results.append(scopeChips(() => showResults()));   // 0.44.2: in names, in problems
         if (kind === 'hits' && lastNote) { const n = searchNote(lastNote, 'cmd-note'); if (n) results.append(n); }
         if (kind === 'jump') { tiles = h('div', { class: 'cmd-jumps' }); results.append(tiles); }
       }

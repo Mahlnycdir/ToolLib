@@ -4572,3 +4572,11 @@ a.ar-use-tool { color: var(--fg); }
 .talk-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; }
 .talk-tools-l, .talk-tools-r { display: flex; align-items: center; gap: 8px; flex: none; }
 .talk-tools .photo-btn, .talk-tools .talk-lang, .talk-tools .talk-send, .talk-tools .talk-mic { align-self: center; }
+
+/* ---------------------------------------------------------------- 0.44.2 */
+.defaults-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.defaults-name { min-width: 0; overflow-wrap: anywhere; }
+.cmd-scope { display: flex; gap: 6px; padding: 2px 12px 6px; flex-wrap: wrap; }
+.cmd-scope .chip[aria-pressed="false"] { opacity: 0.55; }
+.cs-scope { display: flex; gap: 6px; margin: 4px 0 8px; flex-wrap: wrap; }
+.cs-scope .chip[aria-pressed="false"] { opacity: 0.55; }
