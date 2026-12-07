@@ -16,6 +16,7 @@ import { snippetGroups } from './snippets.js';
 import { relabelRoot } from './markup.js';
 import { renderSpickzettel } from './spickzettel.js';
 import { t as tr, getLang, onLangChange } from '../../app/i18n/i18n.js';
+import { startWorker } from '../../app/services/python-host.js';
 
 const VERSION = '1.0.0';
 let root = null;       // Kobras Wurzel in Toollibs Arbeitsfläche
@@ -82,7 +83,9 @@ async function main(host) {
     onStatus: onRunnerStatus,
     onFiles: onProgramFiles,
     onTools: (t) => { if (t.jedi || t.relint) editor?.relint(); },
-    onRestart: () => { syncProjectToWorker(true); },
+    // Python startet neu (auch von Loom aus): erst wenn der neue Worker da ist, die Dateien hinein (0.44.0; vorher kam
+    // die Meldung, bevor es ihn gab, und der Projektordner blieb leer: FileNotFoundError bei os.chdir)
+    onRestart: () => { startWorker().then((ok) => { if (ok) syncProjectToWorker(true); }); },
     onRunDone: () => { refreshTree(); },
   });
 
@@ -280,9 +283,12 @@ async function refreshTree() {
 
 function projectDir() { return store.projectPath(state.project); }
 
+// Für welchen Worker (und welches Projekt) die Dateien zuletzt hineingingen (0.44.0): ein neuer Worker hat leere Ordner.
+let syncedFor = '';
 async function syncProjectToWorker(reset) {
   // Der Worker puffert Nachrichten, bis Python bereit ist – daher kein Warten noetig.
   if (!runner?.worker || !state.project) return;
+  syncedFor = `${runner.token}|${state.project}`;
   const files = [];
   for (const f of state.tree) {
     if (f.type !== 'file' || f.size > 30 * 1024 * 1024) continue;
@@ -980,6 +986,8 @@ async function runCurrent(argv = [], entryOverride) {
   }
   if (!entry) { toast(tr('kobra.run.noFile'), 'error'); return; }
   if (loadPref('clearOnRun', true)) consoleView.clear();
+  // Python lief inzwischen neu (Loom, Spickzettel, Zurückkommen): erst die Dateien, dann der Lauf
+  if (syncedFor !== `${runner.token}|${state.project}`) await syncProjectToWorker(true);
   runner.run(state.project, entry, argv);
   if (!isWide()) showView('console');
   else $('#nav [data-view="console"] .badge-dot').hidden = true;

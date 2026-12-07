@@ -481,7 +481,7 @@ let timer = 0;
 export function startCollectSchedule() {
   if (timer) return;
   // a sync may have brought queries from another device
-  onNodesChange((paths) => { if (paths === null) forgetQueries(); });
+  onNodesChange((paths) => { if (paths === null || paths.some((p) => p.startsWith(`${DIR}/`))) forgetQueries(); });
   const look = async () => {
     if (running || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
     if (!(await exists(`${KNOWLEDGE}/.git`))) return;

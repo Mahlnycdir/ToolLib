@@ -154,6 +154,22 @@ export function syncKnowledge({ auto = false } = {}) {
 
 export const isSyncing = () => !!running;
 
+// A cheap look at GitHub (0.44.0): only the newest commit of the branch (one small request, no files). True when
+// GitHub has something this device does not have yet. Sync by itself asks this every minute and syncs only then,
+// so other devices' notes arrive soon without a whole sync each time.
+export async function remoteHasNews() {
+  const s = syncSettings();
+  const url = repoUrl(s.repo);
+  if (!url || !navigator.onLine || !(await exists(`${dir}/.git`))) return false;
+  const branch = (await git.currentBranch({ fs, dir })) || s.branch || 'main';
+  const { onProgress, ...o } = remoteOpts(s);
+  const refs = await git.listServerRefs({ ...o, url, prefix: `refs/heads/${branch}`, protocolVersion: 1 });
+  const remote = refs.find((r) => r.ref === `refs/heads/${branch}`)?.oid;
+  if (!remote) return false;
+  const at = async (ref) => { try { return await git.resolveRef({ fs, dir, ref }); } catch { return null; } };
+  return remote !== (await at(`refs/heads/${branch}`)) && remote !== (await at(`refs/remotes/origin/${branch}`));
+}
+
 async function run() {
   const s = syncSettings();
   const url = repoUrl(s.repo);

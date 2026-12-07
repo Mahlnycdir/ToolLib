@@ -323,7 +323,7 @@ export function summary(node) {
 }
 
 // ------------------------------------------------------------------ files
-const isNodeFile = (p) => p.endsWith('.md') && p.includes('/') && !p.startsWith('.git/');
+export const isNodeFile = (p) => p.endsWith('.md') && p.includes('/') && !p.startsWith('.git/');
 
 export async function loadAllNodes() {
   if (!(await exists(`${KNOWLEDGE}/.git`))) return null;

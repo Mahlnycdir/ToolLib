@@ -21,7 +21,7 @@ import { appearance, onThemeChange, setAppearance, shownTheme } from '../service
 import { applyUpdate, checkForUpdate, onPwaChange, pwaState } from '../services/pwa.js';
 import { isConfigured, onSyncChange, phaseText, refreshPending, syncKnowledge, syncState } from '../services/sync.js';
 import { bind, matches, keyTitle, withKeys, formatKeys, helpRows, onKeysChange, hasKeyboard } from '../services/keys.js';
-import { bestProblem, buildIndex, indexState, nodeByPath, onIndexChange, refreshNode, searchDetailed, searchNodes, rememberPick } from '../services/search.js';
+import { bestProblem, buildIndex, updateIndex, indexState, nodeByPath, onIndexChange, refreshNode, searchDetailed, searchNodes, rememberPick } from '../services/search.js';
 import { searchNote } from './search-note.js';
 import { renderFormulary } from './formulary.js';
 import { copyWithToast, nodeHref, nodeLead, nodeTitle, recentPaths, renderCheatsheet, renderNode, typeAccent, typeIcon, typeLabel } from './node-view.js';
@@ -276,9 +276,14 @@ export function startShell(root) {
 
   let renderToken = 0;
   let renderedHash = null;
+  // what came from a sync while you were busy in the view (0.44.0): drawn once you are done; null = anything
+  let stale = null;
+  let staleWaiting = false;
   function render() {
     const route = currentRoute();
     const token = ++renderToken;
+    stale = null;   // drawn now with everything the index has
+    staleWaiting = false;
     // a dialog or sheet belongs to the page it was opened on: a new page closes it (0.25.0; until then it stayed open)
     if (renderedHash !== null && location.hash !== renderedHash) for (let i = 0; i < 6 && closeTopModal(); i++);
     renderedHash = location.hash;
@@ -822,7 +827,7 @@ export function startShell(root) {
       // then every upload rebuilt it and drew the open view again, which threw you out of the canvas and the reader).
       if (s.last?.kind !== 'pushed' && s.last?.kind !== 'upToDate') {
         incoming = Array.isArray(s.last?.incoming) ? s.last.incoming : null;
-        buildIndex(); // after a sync that brought something, or after removing the local copy
+        updateIndex(incoming); // after a sync that brought something (0.44.0: only those files), or after removing the local copy
       }
     }
     lastKey = key;
@@ -981,13 +986,26 @@ export function startShell(root) {
     renderTabs();
     const came = incoming;
     incoming = null;
+    // 0.44.0: while you are busy in the view, what came waits and is drawn as soon as you are done (until then it
+    // was dropped, and Today showed an old inbox until you went to another page and back)
+    if (busyInMain()) { stale = !staleWaiting ? came : stale && came ? [...stale, ...came] : null; staleWaiting = true; return; }
+    redrawFor(came);
+  });
+  function redrawFor(came) {
     const route = currentRoute();
-    if (busyInMain()) return;
     if (route.kind === 'home') render();
     // (a project's canvas file is not among them: the canvas reads its places again by itself)
     else if (route.kind === 'node' && brought(came, (p) => p === route.path)) render();
     else if (route.kind === 'module' && route.mod.id === 'projects' && brought(came, (p) => p.startsWith('projects/'))) render();
-  });
+  }
+  // a cheap look twice a second, only while something waits
+  setInterval(() => {
+    if (!staleWaiting || busyInMain()) return;
+    const came = stale;
+    staleWaiting = false;
+    stale = null;
+    redrawFor(came);
+  }, 500);
 
   // What is new joins the project in focus (0.15.0); a change of the focus shows in the pill and on Start.
   startAutoLink();

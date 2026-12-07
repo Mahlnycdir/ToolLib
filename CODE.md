@@ -536,3 +536,27 @@ Karten, Seiten, Schritte, der Abgleich Buch ⇄ .tex später (0.43.1). Plan: cla
 - **tools/loom/README.md**: Einrichtung.
 - Test test-043.sh/.cjs: loom.py schreibt in eine Kopie des Wissens, Loom liest alles richtig (Karte, Begriff, Notiz,
   Seite im Kapitel, Schritte, Quelle, Verknüpfungen, Board), Ablehnungen (doppelt, unbekanntes Thema, schlechte URL).
+
+## 0.44.0 Stabil und sicher (Bugliste 07.12.)
+
+Plan aller Etappen: claude/etappen-0712.md im Projekt „Tool“.
+
+- **Sync von selbst** (`autosync.js`): gleich nach dem Öffnen (2,5 s), beim Zurückkommen (auch `pageshow` und `focus`,
+  Safari holt Seiten aus seinem Zwischenspeicher ohne `visibilitychange`), und jede Minute ein billiger Blick
+  `remoteHasNews()` in `sync.js` (`git.listServerRefs`, Protokoll v1, nur der neueste Commit des Zweigs, keine
+  Dateien). Ein ganzer Sync nur, wenn GitHub Neues hat oder hier etwas wartet, sonst alle zehn Minuten.
+- **Index nach einem Sync** (`search.js` `updateIndex(paths)`): liest nur die Dateien, die kamen (bis 120), sonst
+  `buildIndex()`. `changed(paths)` nennt alle gekommenen Dateien, auch Datendateien; deshalb horchen jetzt auf ihre
+  Datei statt auf `null`: `start-store.js` (start.md), `collect.js` (data/), `archive.js` (Sammlungen, neu),
+  `project-canvas.js` (die .canvas des Projekts). `isNodeFile` ist aus nodes.js exportiert.
+- **Was kam, während du beschäftigt warst** (`shell.js`): `stale`/`staleWaiting` merken es, ein Blick alle 0,5 s
+  (nur solange etwas wartet) zeichnet die Ansicht, sobald `busyInMain()` falsch ist (`redrawFor`). Vorher ging es
+  verloren, und Heute zeigte die alte Inbox, bis man die Seite wechselte.
+- **Kobra nach einem Neustart von Python** (`kobra/js/app.js`): `onRestart` wartet auf den neuen Worker
+  (`startWorker()`), bevor die Dateien hineingehen; `syncedFor` (Worker-Token und Projekt) — vor jedem Start gehen die
+  Dateien neu hinein, wenn der Worker inzwischen ein anderer ist. Vorher: `FileNotFoundError` bei `os.chdir`.
+- **Spracherkennung** (`speech.js` `collapseRepeats`, in `clean`; `helper.py` `collapse_repeats` für Ergebnis und
+  Hinweis an Whisper): 3+ Wiederholungen von 2–12 Wörtern oder 5+ eines Worts werden eine Kopie.
+- **Sicherheit**: `kobra/js/gui.js` `sanitize` prüft Adressen ohne Leer- und Steuerzeichen, entfernt `srcdoc`,
+  `formaction`, `data:` in Links. Prüfbericht in claude/stand-0440.md.
+- sw.js und helper.py 0.44.0. Tests test-0440-sync (10), test-0440-kobra (7), test-0440-misc (4).

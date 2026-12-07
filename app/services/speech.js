@@ -192,8 +192,34 @@ const PHANTOMS = [/untertitel(ung)?( im auftrag)? (des|der) (zdf|ard|wdr|swr|ndr
   /vielen dank f(ü|ue)r'?s? zuschauen[.!]?/gi, /(copyright|©) (wdr|swr|zdf|ard)\s*\d*/gi, /thanks? (you )?for watching[.!]?/gi, /\[musik\]|\(musik\)|\*musik\*/gi];
 // fillers go, everything else stays as said ("äh", "ähm"; no lookbehind: Safari 15)
 const FILLERS = /(^|[\s,;])(?:äh|ähm|öhm|ehm|hm+)[,.]?(?=\s|$)/gi;
+// Whisper sometimes gets stuck and writes the same few words again and again ("the same as the same as …", seen
+// 02.12., 0.44.0). A run of 3 or more repeats of 2–12 words, or 5 or more of one word, becomes one copy; a piece of
+// the same words right after the run goes too. Like collapse_repeats in mac-helper/helper.py.
+export function collapseRepeats(text) {
+  const w = tokens(text);
+  if (w.length < 6) return String(text || '');
+  const key = w.map((x) => bare(x) || x);
+  const same = (a, b, n) => { for (let m = 0; m < n; m++) if (key[a + m] !== key[b + m]) return false; return true; };
+  const out = [];
+  let i = 0;
+  while (i < w.length) {
+    let best = null;
+    for (let n = 1; n <= 12 && i + n * 3 <= w.length; n++) {
+      let k = 1;
+      while (i + (k + 1) * n <= w.length && same(i, i + k * n, n)) k++;
+      if (k >= (n === 1 ? 5 : 3) && (!best || k * n > best.k * best.n)) best = { n, k };
+    }
+    if (!best) { out.push(w[i]); i++; continue; }
+    out.push(...w.slice(i, i + best.n));
+    let j = i + best.n * best.k;
+    for (let m = 0; m < best.n && j < w.length && key[j] === key[i + m]; m++) j++;
+    i = j;
+  }
+  return out.join(' ');
+}
+
 export function clean(text) {
-  let s = String(text || '');
+  let s = collapseRepeats(String(text || ''));
   for (const r of PHANTOMS) s = s.replace(r, ' ');
   s = s.replace(FILLERS, '$1').replace(FILLERS, '$1');
   return applyWords(s.replace(/\s+/g, ' ').replace(/\s+([,.;!?])/g, '$1').trim());

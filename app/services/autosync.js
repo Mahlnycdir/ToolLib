@@ -1,12 +1,13 @@
-// Sync by itself (0.14.1.1): a few seconds after you changed something, when you come back to the app, when the network
-// returns, and now and then while it is open. It only starts after a first sync you did yourself, never while you
+// Sync by itself (0.14.1.1): a few seconds after you changed something, right after opening and when you come back to
+// the app, when the network returns, and as soon as GitHub has news (looked at every minute, 0.44.0). It only starts after a first sync you did yourself, never while you
 // are typing, and after an error it waits five minutes (the status bar shows the error; the Sync button still works).
 // The setting "sync.auto" (default on) is in Settings › Sync.
 import { loadPref } from './prefs.js';
-import { isConfigured, onSyncChange, syncKnowledge, syncState } from './sync.js';
+import { isConfigured, onSyncChange, remoteHasNews, syncKnowledge, syncState } from './sync.js';
 
 const AFTER_CHANGE = 12000;
-const EVERY = 180000;
+const EVERY = 600000;          // a whole sync at least this often while the app is open
+const LOOK = 60000;            // 0.44.0: this often a cheap look whether GitHub has news (remoteHasNews)
 const MIN_GAP = 45000;
 const BACKOFF = 300000;
 const TYPING = 6000;
@@ -56,8 +57,25 @@ export function startAutoSync({ onDone } = {}) {
     if (!s.busy && s.pending > lastPending) schedule(AFTER_CHANGE);
     lastPending = s.pending;
   });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastTry > MIN_GAP) schedule(1500); });
+  // Coming back to the app (0.44.0: also when Safari brings the page back from its cache or the window gets the focus)
+  const back = () => { if (!document.hidden && Date.now() - lastTry > MIN_GAP) schedule(1500); };
+  document.addEventListener('visibilitychange', back);
+  window.addEventListener('pageshow', back);
+  window.addEventListener('focus', back);
   window.addEventListener('online', () => { failedAt = 0; schedule(2000); });
-  setInterval(() => { if (!document.hidden && Date.now() - lastTry > EVERY) attempt(); }, 60000);
-  schedule(4000);
+  // Every minute while the app is open: a whole sync when something here waits for GitHub or GitHub has news
+  // (one small request decides), otherwise one every ten minutes. So notes from the phone arrive within about a
+  // minute without the cost of a whole sync each time.
+  let looking = false;
+  setInterval(async () => {
+    if (document.hidden || looking || !autoOn() || !isConfigured() || !navigator.onLine) return;
+    const s = syncState();
+    if (s.busy || !s.last) return;
+    if (failedAt && Date.now() - failedAt < BACKOFF) return;
+    if (s.pending > 0 || Date.now() - lastTry > EVERY) { attempt(); return; }
+    looking = true;
+    try { if (await remoteHasNews()) attempt(); } catch { /* no network or GitHub busy: the next minute tries again */ }
+    looking = false;
+  }, LOOK);
+  schedule(2500);   // right after opening the app (the index is built first)
 }

@@ -2608,7 +2608,11 @@ export class GuiManager {
     tpl.innerHTML = String(html);
     tpl.content.querySelectorAll('script, iframe, object, embed, link, meta, style').forEach(n => n.remove());
     tpl.content.querySelectorAll('*').forEach(n => {
-      for (const a of [...n.attributes]) if (/^on/i.test(a.name) || /javascript:/i.test(a.value)) n.removeAttribute(a.name);
+      // 0.44.0: Browser überspringen Leer- und Steuerzeichen in Adressen ("java\tscript:"), also ohne sie prüfen
+      for (const a of [...n.attributes]) {
+        const v = a.value.replace(/[\u0000-\u0020]/g, '');
+        if (/^on|^srcdoc$|^formaction$/i.test(a.name) || /^(javascript|vbscript):/i.test(v) || (/href$|^action$/i.test(a.name) && /^data:/i.test(v))) n.removeAttribute(a.name);
+      }
     });
     return tpl.innerHTML;
   }

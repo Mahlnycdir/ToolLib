@@ -206,4 +206,4 @@ export const restoreStartWidget = (snap) => changeStart((text, s) => {
 const listeners = new Set();
 export function onStartChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 onAnnounce((msg) => { if (msg?.kind === 'start') loadStart().then(() => { for (const f of listeners) f(); }); });
-onNodesChange((paths) => { if (paths === null) loadStart().then(() => { for (const f of listeners) f(); }); });
+onNodesChange((paths) => { if (paths === null || paths.includes(START_FILE)) loadStart().then(() => { for (const f of listeners) f(); }); });

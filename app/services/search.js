@@ -6,7 +6,7 @@
 // nowhere is corrected to the nearest name (swapped letters too); and what you open after a search is learned,
 // so your own words lead to the same node next time (on this device and in the settings file).
 import { MiniSearch } from '../../vendor/search.js';
-import { getNode, loadAllNodes, summary } from './nodes.js';
+import { getNode, isNodeFile, loadAllNodes, summary } from './nodes.js';
 import { SYNONYMS } from './synonyms.js';
 import { loadPref, savePref } from './prefs.js';
 
@@ -333,6 +333,40 @@ export async function refreshNode(path) {
   state.count = byPath.size;
   changed([path]);
   return d;
+}
+
+// After a sync that brought a few files (0.44.0): only these nodes are read again instead of all of them, so a
+// note from the phone costs a few milliseconds instead of a whole rebuild. paths = null or a long list: rebuild.
+export async function updateIndex(paths) {
+  if (!mini || building || !Array.isArray(paths) || paths.length > 120) return buildIndex();
+  const nodes = paths.filter(isNodeFile);
+  state.building = true;
+  emit();
+  try {
+    for (const path of nodes) {
+      const node = await getNode(path);
+      if (!node) {
+        if (mini.has(path)) mini.discard(path);
+        const old = byPath.get(path);
+        byPath.delete(path);
+        if (old && bySlug.get(old.slug)?.path === path) bySlug.delete(old.slug);
+        continue;
+      }
+      const d = summary(node);
+      addNames(d);
+      if (mini.has(path)) mini.replace(d); else mini.add(d);
+      byPath.set(path, d);
+      if (!d.conflict) bySlug.set(d.slug, d);
+    }
+    state.count = byPath.size;
+    if (paths.length) changed(paths);   // every file that came, also data files (start.md, data/*.json, .canvas)
+  } catch (e) {
+    console.warn('Index update failed, rebuilding', e);
+    state.building = false;
+    return buildIndex();
+  }
+  state.building = false;
+  emit();
 }
 
 // After a node was deleted on this device: take it out of the index.

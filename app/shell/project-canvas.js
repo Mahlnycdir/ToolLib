@@ -937,7 +937,7 @@ export function projectCanvas(p, ctx) {
   const stopNodes = onNodesChange((paths) => {
     if (!wrap.isConnected) return;
     // a sync brought files from another device: read the places again
-    if (paths === null) { load({ keepView: true }); for (const [slug, el] of els) { const d = nodeBySlug(slug); if (d?.type === 'note') noteText(d, el.querySelector('.pc-card-body')); } return; }
+    if (paths === null || paths.includes(canvasPathOf(path))) { load({ keepView: true }); for (const [slug, el] of els) { const d = nodeBySlug(slug); if (d?.type === 'note') noteText(d, el.querySelector('.pc-card-body')); } return; }
     // a note on the canvas was written: its text on the card follows
     for (const [slug, el] of els) { const d = nodeBySlug(slug); if (d?.type === 'note' && paths.includes(d.path)) noteText(d, el.querySelector('.pc-card-body')); }
     // the red thread changed in the project (here, on the board, in another window): take it over

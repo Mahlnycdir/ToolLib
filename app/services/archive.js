@@ -14,7 +14,7 @@
 // Everything here reads the index (search.js) and a few files; nothing draws.
 import { KNOWLEDGE, exists } from './storage.js';
 import { parseNode, readNodeText, setField, removeField, slugify, writeNode, yamlValue } from './nodes.js';
-import { allNodes, nodeBySlug, refreshNode } from './search.js';
+import { allNodes, nodeBySlug, onNodesChange, refreshNode } from './search.js';
 import { noteChange } from './sync.js';
 import { announce } from './channel.js';
 import { relationsOf } from './relations.js';
@@ -150,6 +150,8 @@ export async function loadArchive({ fresh = false } = {}) {
   return cache;
 }
 export const forgetArchive = () => { cache = null; };
+// a skill or collection changed on another device (0.44.0): read them again
+onNodesChange((paths) => { if (paths === null || paths.some((p) => p.startsWith(`${DIR}/`))) cache = null; });
 
 export const skillById = (arc, id) => arc.skills.find((s) => s.id === id) || null;
 export const collectionById = (arc, id) => arc.collections.find((c) => c.id === id) || null;

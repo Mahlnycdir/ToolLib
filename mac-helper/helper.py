@@ -51,7 +51,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
-VERSION = '0.42.0'
+VERSION = '0.44.0'
 HOME = Path(os.environ.get('TOOLLIB_HELPER_HOME') or '~/.toollib-helper').expanduser()
 CONFIG = HOME / 'config.json'
 STATE = HOME / 'files.json'
@@ -1381,6 +1381,40 @@ def wav_samples(wav):
     return np.frombuffer(frames, dtype='<i2').astype(np.float32) / 32768.0
 
 
+def collapse_repeats(text):
+    """Whisper sometimes gets stuck on a few words ("the same as the same as …", 0.44.0): a run of 3 or more repeats
+    of 2–12 words, or 5 or more of one word, becomes one copy, and a piece of the same words right after it goes too.
+    Like collapseRepeats in app/services/speech.js."""
+    w = str(text or '').split()
+    if len(w) < 6:
+        return str(text or '')
+    key = [re.sub(r'^[^\w]+|[^\w]+$', '', x.lower()) or x for x in w]
+    out, i = [], 0
+    while i < len(w):
+        best = None
+        for n in range(1, 13):
+            if i + n * 3 > len(w):
+                break
+            k = 1
+            while i + (k + 1) * n <= len(w) and key[i + k * n:i + (k + 1) * n] == key[i:i + n]:
+                k += 1
+            if k >= (5 if n == 1 else 3) and (best is None or k * n > best[0] * best[1]):
+                best = (n, k)
+        if best is None:
+            out.append(w[i])
+            i += 1
+            continue
+        n, k = best
+        out.extend(w[i:i + n])
+        j = i + n * k
+        m = 0
+        while m < n and j < len(w) and key[j] == key[i + m]:
+            j += 1
+            m += 1
+        i = j
+    return ' '.join(out)
+
+
 def cmd_speech_worker(cfg, args):
     """In speech-venv: one JSON line per recording on stdin, one line with the text on stdout."""
     try:
@@ -1396,7 +1430,7 @@ def cmd_speech_worker(cfg, args):
             rid = req.get('id')
             audio = wav_samples(base64.b64decode(req.get('wav') or '', validate=True))
             lang = req.get('lang') if req.get('lang') in ('de', 'en') else 'de'
-            prompt = str(req.get('prompt') or '')[:800] or None
+            prompt = collapse_repeats(str(req.get('prompt') or '')[:800]) or None   # a loop in the hint would feed the next one
             # quick (0.33.7): a preview while you still speak, one pass only (the others only help hard pieces)
             temps = (0.0,) if req.get('quick') else (0.0, 0.2, 0.4)
             out = mlx_whisper.transcribe(audio, path_or_hf_repo=model, language=lang, task='transcribe', initial_prompt=prompt,
@@ -1405,7 +1439,7 @@ def cmd_speech_worker(cfg, args):
             # segments Whisper itself thinks are no speech are left out (silence makes it invent sentences)
             parts = [str(seg.get('text', '')).strip() for seg in out.get('segments', []) if float(seg.get('no_speech_prob', 0)) < 0.8]
             text = ' '.join(p for p in parts if p) if out.get('segments') else str(out.get('text', '')).strip()
-            answer = {'id': rid, 'text': text}
+            answer = {'id': rid, 'text': collapse_repeats(text)}
         except Exception as e:   # noqa: BLE001
             answer = {'id': rid, 'error': str(e)[:200]}
         sys.stdout.write(json.dumps(answer) + '\n')
