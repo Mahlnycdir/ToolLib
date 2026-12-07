@@ -170,7 +170,7 @@ const SPOT = /([\uE000\uE002])([^\uE001]*)\uE001/g;
 const spotEl = (open, text) => h('mark', { class: `choice-spot${open ? ' open' : ''}`, title: t('choice.spot') }, text);
 
 function codeBlock(code, lang, options) {
-  const pre = h('pre', {});
+  const pre = h('pre', lang ? { dataset: { lang } } : {});   // 0.44.1: a card from the selection keeps the language
   const el = h('code', {});
   let last = 0;
   const plain = (s) => {

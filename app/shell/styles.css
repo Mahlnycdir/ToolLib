@@ -4555,3 +4555,20 @@ a.ar-use-tool { color: var(--fg); }
 .ai-result { max-height: 320px; }
 .ai-changes { margin: 0; padding-left: 1.2em; display: grid; gap: 2px; }
 .ai-change code { font-size: 12px; }
+
+/* ---------------------------------------------------------------- 0.44.1 */
+/* every dialog has an × in its corner (the "+" menu filled the phone and had no way out) */
+.modal { position: relative; }
+.modal-x { position: absolute; top: 10px; right: 10px; }
+.modal-title { padding-right: 36px; }
+.modal:not(:has(> .modal-title)) > .modal-body { margin-top: 26px; }
+
+/* Loom's talk: the text in its own box over the whole width, the buttons in a row below (0.44.1) */
+.talk-bar { flex-direction: column; align-items: stretch; gap: 6px; padding: 6px; }
+.talk-field { position: relative; display: flex; align-items: flex-end; min-width: 0; padding: 0 10px; border-radius: 10px; background: rgba(0, 0, 0, 0.18); border: 1px solid var(--line); }
+:root:not([data-theme="dark"]) .talk-field { background: rgba(255, 255, 255, 0.7); }
+.talk-field .talk-in, .talk-field .talk-live { flex: 1 1 auto; min-height: 38px; max-height: 32vh; }
+.talk-field .talk-wave { left: 10px; right: 10px; }
+.talk-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; }
+.talk-tools-l, .talk-tools-r { display: flex; align-items: center; gap: 8px; flex: none; }
+.talk-tools .photo-btn, .talk-tools .talk-lang, .talk-tools .talk-send, .talk-tools .talk-mic { align-self: center; }

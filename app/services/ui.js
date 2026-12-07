@@ -64,6 +64,7 @@ export function modal({ title, body, actions = [{ label: t('action.ok'), value: 
     const backdrop = h('div', { class: 'modal-backdrop' });
     const box = h('div', { class: `modal${wide ? ' wide' : ''}`, role: 'dialog', 'aria-modal': 'true' });
     if (title) box.append(h('div', { class: 'modal-title', text: title }));
+    // 0.44.1: every dialog has its ×; one without buttons that fills the phone (the "+" menu) could not be closed
     const content = h('div', { class: 'modal-body' });
     if (typeof body === 'string') content.innerHTML = body; else if (body) content.append(body);
     box.append(content);
@@ -90,6 +91,9 @@ export function modal({ title, body, actions = [{ label: t('action.ok'), value: 
       bar.append(b);
     }
     if (actions.length) box.append(bar);
+    const x = h('button', { class: 'icon-btn modal-x', type: 'button', 'aria-label': t('action.close'), html: icon('close') });
+    x.addEventListener('click', () => close(dismissValue));
+    box.append(x);
     backdrop.append(box);
     outsideCloses(backdrop, () => close(dismissValue));
     document.body.append(backdrop);

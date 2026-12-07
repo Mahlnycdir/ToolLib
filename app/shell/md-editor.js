@@ -339,6 +339,8 @@ export function createEditor(host, opts = {}) {
   }
   const brackets = loadPref('editor.brackets', true) !== false;
   const extensions = [
+    invisibleOut,
+    iosCaret,
     highlightSpecialChars(), history(), drawSelection(), dropCursor(), bracketMatching(), highlightSelectionMatches(),
     EditorView.lineWrapping,
     markdown({ base: markdownLanguage, codeLanguages: CODE, addKeymap: false }),
@@ -391,7 +393,7 @@ export function createEditor(host, opts = {}) {
   // its class attribute anew (cm-focused). Without .md-editor the editor grew to the whole text, its own scrolling
   // ended, the frame around it cut it off – no scrolling, and every line drawn at once (writing in the library hung).
   extensions.push(EditorView.editorAttributes.of({ class: `md-editor md-${opts.kind || 'page'}` }));
-  const view = new EditorView({ parent: host, state: EditorState.create({ doc: opts.value || '', extensions }) });
+  const view = new EditorView({ parent: host, state: EditorState.create({ doc: cleanInvisible(opts.value || ''), extensions }) });
   view.dom.style.setProperty('--ed-size', `${Number(loadPref('editor.fontSize', 16)) || 16}px`);
 
   function images(files, v, e, at = null) {
@@ -522,10 +524,13 @@ export function createEditor(host, opts = {}) {
 // Since 0.31.0 (ENTE: "wie bei anderen Markdown-Programmen"): letters go on as well (a) → b), A. → B.), and Enter
 // on an empty item moves it one level out, at the top level the mark goes; the next Enter is a plain new line.
 function listKeys() {
-  return Prec.high(keymap.of([
-    { key: 'Enter', run: (v) => emptyItemOut(v) || nextLetter(v) || insertNewlineContinueMarkup(v) },
+  // 0.44.1: on the phone a line break can come as typed text (while a word is still being corrected) instead of as
+  // the Enter key; it then takes the same way, otherwise the list did not go on or got a blank line
+  const asText = EditorView.inputHandler.of((v, from, to, text) => text === '\n' && from === to && !v.composing && (emptyItemOut(v) || nextLetter(v) || continueItem(v)));
+  return [Prec.high(asText), Prec.high(keymap.of([
+    { key: 'Enter', run: (v) => emptyItemOut(v) || nextLetter(v) || continueItem(v) || insertNewlineContinueMarkup(v) },
     { key: 'Backspace', run: deleteMarkupBackward },
-  ]));
+  ]))];
 }
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)]|[a-zA-Z][.)])(\s+)(\[[ xX]\]\s+)?/;
 const indentOf = (s) => s.replace(/\t/g, '    ').length;
@@ -559,6 +564,81 @@ function emptyItemOut(view) {
   view.dispatch({ changes: { from: line.from, to: line.to, insert }, selection: { anchor: line.from + insert.length }, scrollIntoView: true, userEvent: 'input' });
   return true;
 }
+// 0.44.1: Enter in a bullet, numbered or task item always gives the next item on the very next line. lang-markdown
+// puts a blank line in between as soon as the list counts as "loose" (one blank line anywhere between its items),
+// so on the phone a new item sometimes landed one line too low (ENTE 07.12.). Text after the cursor goes along into
+// the new item; numbers below in the same list count on.
+function continueItem(view) {
+  const { state } = view;
+  const sel = state.selection.main;
+  if (!sel.empty || state.selection.ranges.length > 1) return false;
+  const line = state.doc.lineAt(sel.head);
+  const m = /^(\s*)([-*+]|\d{1,9}[.)])(\s+)(\[[ xX]\]\s+)?/.exec(line.text);
+  if (!m || sel.head < line.from + m[0].length) return false;   // in the mark itself: lang-markdown decides
+  const ordered = /^\d/.test(m[2]);
+  const n = ordered ? Number(m[2].slice(0, -1)) : 0;
+  const mark = ordered ? `${n + 1}${m[2].slice(-1)}` : m[2];
+  const insert = `\n${m[1]}${mark}${m[3]}${m[4] ? '[ ] ' : ''}`;
+  const changes = [{ from: sel.head, to: sel.head, insert }];
+  if (ordered) {
+    // the items below with the same indent and the next numbers move up by one
+    let want = n + 1;
+    for (let k = line.number + 1; k <= state.doc.lines; k++) {
+      const t = state.doc.line(k);
+      const om = /^(\s*)(\d{1,9})([.)])/.exec(t.text);
+      if (!om || om[1] !== m[1] || Number(om[2]) !== want || om[3] !== m[2].slice(-1)) break;
+      changes.push({ from: t.from + om[1].length, to: t.from + om[1].length + om[2].length, insert: String(want + 1) });
+      want += 1;
+    }
+  }
+  view.dispatch({ changes, selection: { anchor: sel.head + insert.length }, scrollIntoView: true, userEvent: 'input' });
+  return true;
+}
+// 0.44.1: characters you cannot see stay out of the text. iOS dictation leaves an object replacement character
+// (U+FFFC) where it was still listening, and zero-width spaces come along from copied web text. CodeMirror shows them
+// as a small mark of its own width, and on the iPhone the caret then stood beside the word or across a letter
+// (ENTE 07.12., note "Einkaufsliste"). Line separators become ordinary line breaks.
+export const INVISIBLE = /[\uFFFC\u200B\u2060\uFEFF\u00AD]/g;
+export const cleanInvisible = (s) => String(s).replace(INVISIBLE, '').replace(/[\u2028\u2029]/g, '\n');
+const invisibleOut = EditorState.transactionFilter.of((tr) => {
+  if (!tr.docChanged) return tr;
+  let dirty = false;
+  tr.changes.iterChanges((a, b, c, d, ins) => { if (!dirty && /[\uFFFC\u200B\u2060\uFEFF\u00AD\u2028\u2029]/.test(ins.toString())) dirty = true; });
+  if (!dirty) return tr;
+  const changes = [];
+  const cuts = [];   // [fromB, inserted text] to move the cursor into the cleaned text
+  tr.changes.iterChanges((fromA, toA, fromB, toB, ins) => { const t0 = ins.toString(); changes.push({ from: fromA, to: toA, insert: cleanInvisible(t0) }); cuts.push([fromB, t0]); });
+  const mapB = (pos) => {
+    let shift = 0;
+    for (const [fromB, t0] of cuts) {
+      if (pos <= fromB) break;
+      const part = t0.slice(0, pos - fromB);
+      shift += part.length - cleanInvisible(part).length;
+    }
+    return pos - shift;
+  };
+  const sel = tr.newSelection.main;
+  return { changes, selection: { anchor: mapB(sel.anchor), head: mapB(sel.head) }, scrollIntoView: tr.scrollIntoView, effects: tr.effects, annotations: tr.annotations };
+});
+// 0.44.1: on the iPhone CodeMirror leaves the caret to Safari (the drawn one is hidden there, styles.css). Safari did
+// not always move it when CodeMirror redrew the line after a change, above all when deleting next to a big heading:
+// the caret then stood a letter beside the text or across one (ENTE 07.12., "Einkaufsliste", while deleting). After
+// each change on iOS the same selection is set again in the next frame, which makes Safari draw the caret anew.
+const iosCaret = EditorView.updateListener.of((u) => {
+  if (!u.docChanged || !document.documentElement.classList.contains('ios') || !u.view.hasFocus) return;
+  const v = u.view;
+  if (v.__caretFrame) cancelAnimationFrame(v.__caretFrame);
+  v.__caretFrame = requestAnimationFrame(() => {
+    v.__caretFrame = 0;
+    const sel = v.root.getSelection?.() || document.getSelection();
+    if (!sel || !sel.rangeCount || !v.hasFocus || v.composing) return;
+    const r = sel.getRangeAt(0);
+    if (!v.contentDOM.contains(r.startContainer)) return;
+    const again = r.cloneRange();
+    sel.removeAllRanges();
+    sel.addRange(again);
+  });
+});
 // "a) text" + Enter → "b) ": only where it is clearly a list (it starts at a or A, or the line above is the letter before)
 function nextLetter(view) {
   const { state } = view;

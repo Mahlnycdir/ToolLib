@@ -19,7 +19,7 @@ import { talkPanel } from './loom-talk.js';
 import { diveOf, onDiveChange } from '../services/dive.js';
 import { colourVar } from './colors.js';
 import { nextUp } from '../services/projects.js';
-import { capture, inbox, loadNote, saveNote } from '../services/notes.js';
+import { capture, inbox, loadNote, noteTitle, saveNote } from '../services/notes.js';
 import { askDelete } from './delete-node.js';
 import { nodeHref, nodeLead, nodeTitle, typeLabel, typeTile } from './node-view.js';
 import { renderMarkdown } from './markdown.js';
@@ -363,8 +363,11 @@ export async function renderNote(main, path, ctx) {
   const d = nodeByPath(path);
   const when = n.at ? new Date(n.at) : null;
   const inProjects = d ? projectsWith(d.slug) : [];
+  // 0.44.1: the title follows the first line while you write (before: only after leaving and coming back)
+  const titleEl = h('h1', { class: 'view-title', text: n.title || t('type.note') });
+  const liveTitle = (v) => { if (!d?.ink) titleEl.textContent = noteTitle(v) || t('type.note'); };
   box.append(h('header', { class: 'node-head' }, typeTile('note', 'big'), h('div', { class: 'node-titles' },
-    h('h1', { class: 'view-title', text: n.title || t('type.note') }),
+    titleEl,
     h('p', { class: 'muted small', text: [when && !Number.isNaN(when.getTime()) ? when.toLocaleString(getLang() === 'de' ? 'de-DE' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '', inProjects.length ? '' : t('note.inInbox')].filter(Boolean).join(' · ') }),
     inProjects.length ? h('div', { class: 'node-chips' }, inProjects.map((p) => { const c = h('a', { class: 'chip chip-project', href: nodeHref(p.path) }, iconEl('target'), h('span', { text: p.title })); paintProject(c, p.slug); return c; })) : null)));
 
@@ -391,7 +394,7 @@ export async function renderNote(main, path, ctx) {
   function startEditing(at = null) {
     box.classList.add('editing');
     if (!editor) {
-      editor = createEditor(host, { kind: 'note', value: text, label: t('type.note'), onChange: (v) => { text = v; saved.textContent = ''; later(); }, onBlur: stopEditing });
+      editor = createEditor(host, { kind: 'note', value: text, label: t('type.note'), onChange: (v) => { text = v; saved.textContent = ''; liveTitle(v); later(); }, onBlur: stopEditing });
     } else editor.setValue(text);
     editor.focus();
     const pos = at == null ? text.length : Math.max(0, Math.min(text.length, at));

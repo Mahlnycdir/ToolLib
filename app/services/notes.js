@@ -35,8 +35,10 @@ async function freePath(base) {
   }
 }
 
+// 0.44.1: characters you cannot see (iOS dictation leaves U+FFFC, web text zero-width spaces) stay out of notes
+const unseen = (s) => String(s).replace(/[\uFFFC\u200B\u2060\uFEFF\u00AD]/g, '').replace(/[\u2028\u2029]/g, '\n');
 export function noteText({ text, at = stamp() }) {
-  const body = String(text).replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+  const body = unseen(text).replace(/\r\n?/g, '\n').replace(/\s+$/, '');
   return `---\ntype: note\ntitle: ${q(noteTitle(body) || at.slice(0, 10))}\nat: ${q(at)}\ncreated: ${q(at.slice(0, 10))}\nsource: you\n---\n\n${body}\n`;
 }
 
@@ -66,7 +68,7 @@ export async function saveNote(path, text) {
   const before = await readNodeText(path);
   const m = before.match(/^(﻿?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$))/);
   if (!m) return false;
-  const body = String(text).replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+  const body = unseen(text).replace(/\r\n?/g, '\n').replace(/\s+$/, '');
   // a handwritten note (0.21.0) keeps the title you gave it in Kladde
   const title = /^ink:\s*\S/m.test(m[1]) ? '' : noteTitle(body);
   const head = title ? setField(m[1], 'title', q(title)) : m[1];

@@ -219,7 +219,7 @@ export function collapseRepeats(text) {
 }
 
 export function clean(text) {
-  let s = collapseRepeats(String(text || ''));
+  let s = collapseRepeats(String(text || '').replace(/[\uFFFC\u200B\u2060\uFEFF]/g, ''));
   for (const r of PHANTOMS) s = s.replace(r, ' ');
   s = s.replace(FILLERS, '$1').replace(FILLERS, '$1');
   return applyWords(s.replace(/\s+/g, ' ').replace(/\s+([,.;!?])/g, '$1').trim());

@@ -560,3 +560,15 @@ Plan aller Etappen: claude/etappen-0712.md im Projekt „Tool“.
 - **Sicherheit**: `kobra/js/gui.js` `sanitize` prüft Adressen ohne Leer- und Steuerzeichen, entfernt `srcdoc`,
   `formaction`, `data:` in Links. Prüfbericht in claude/stand-0440.md.
 - sw.js und helper.py 0.44.0. Tests test-0440-sync (10), test-0440-kobra (7), test-0440-misc (4).
+
+## 0.44.1 Schreiben und iPhone
+
+- **Listen** (`md-editor.js` `continueItem`): Enter in einem Stichpunkt, einer Nummer oder einer Aufgabe gibt immer den nächsten Punkt direkt darunter (lang-markdown setzte in „lockeren“ Listen eine Leerzeile dazwischen); Nummern darunter zählen weiter. Kommt der Zeilenumbruch am iPhone als Text statt als Taste, nimmt ein `inputHandler` denselben Weg (`listKeys` gibt jetzt ein Array).
+- **Unsichtbare Zeichen** (`invisibleOut`, `cleanInvisible`): U+FFFC (iOS-Diktat), Null-Breite-Leerzeichen, weiche Trennstriche bleiben draußen; ein `transactionFilter` säubert, `mapB` hält den Cursor an der richtigen Stelle. Auch in `notes.js` (`unseen`) und `speech.js` `clean`.
+- **Cursor am iPhone** (`iosCaret`): Safari zeichnet dort den Cursor selbst. Nach jeder Änderung wird dieselbe Auswahl im nächsten Frame neu gesetzt, damit Safari ihn neu zeichnet (er stand nach dem Löschen neben der Überschrift oder quer über einem Buchstaben).
+- **Notiztitel live** (`projects-view.js` `liveTitle`): die Überschrift der Notiz folgt der ersten Zeile beim Tippen.
+- **Jeder Dialog hat ein ×** (`ui.js` `modal`, `.modal-x`): das „+“-Menü füllte das iPhone und ließ sich nicht schließen.
+- **Loom-Gespräch** (`loom-talk.js`, CSS „0.44.1“): Text in eigenem Kasten über die ganze Breite (`.talk-field`, wächst bis 32 % der Höhe), Knöpfe in einer Reihe darunter (`.talk-tools`: Kamera und Sprache links, Senden und Mikrofon rechts).
+- **Zahnrad** statt Sonne für die Einstellungen (`icons.js`, auch in Kobra).
+- **Karte aus der Leseansicht** (`reader-marks.js` `fragMarkdown`, `guessCodeLang`): die Auswahl kommt als Markdown, Code- und Shell-Blöcke als eingezäunte Blöcke mit Sprache, Inline-Code als `code`, Absätze und Listen getrennt. `markdown.js` `codeBlock` merkt die Sprache am `<pre>` (`data-lang`).
+- sw.js 0.44.1. Test test-0441.cjs (19).

@@ -483,7 +483,7 @@ export function mountReader(host, opts) {
     const got = takeSelection();
     if (!got) return;
     const { q } = got;
-    const values = await cardDialog({ text: q.text.slice(0, 3000), section: q.section || '', workTitle: work.title });
+    const values = await cardDialog({ text: (q.markdown || q.text).slice(0, 4000), section: q.section || '', workTitle: work.title });
     if (!values) return;
     try {
       const clipPath = await ensureClip(false);

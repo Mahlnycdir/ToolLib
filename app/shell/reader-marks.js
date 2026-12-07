@@ -118,6 +118,7 @@ export function selectionQuote(root) {
   for (const el of frag.querySelectorAll('[data-tex]')) el.replaceWith(document.createTextNode(` ${atomText(el)} `));
   for (const el of frag.querySelectorAll(SKIP)) el.remove();
   for (const el of frag.querySelectorAll('p, li, h3, h4, blockquote, tr, pre')) el.append(document.createTextNode(' '));
+  const markdown = fragMarkdown(range, frag);
   const text = frag.textContent.replace(/\s+/g, ' ').trim();
   if (!text) return null;
   let section = '';
@@ -125,5 +126,58 @@ export function selectionQuote(root) {
     if (head.compareDocumentPosition(range.startContainer) & Node.DOCUMENT_POSITION_FOLLOWING || head.contains(range.startContainer)) section = head.textContent.trim();
     else break;
   }
-  return { text, section, range };
+  return { text, section, range, markdown };
+}
+
+// 0.44.1: the selection as Markdown for a new card: code and shell blocks stay fenced blocks with their language,
+// inline code stays `code`, paragraphs and list items stay apart (before, everything became one line of text).
+// frag: the selection already cleaned (formulas as $…$, buttons and code heads gone).
+const BLOCKS = new Set(['P', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'TR', 'DIV', 'SECTION', 'FIGCAPTION', 'DD', 'DT']);
+export function guessCodeLang(code, hint = '') {
+  const h0 = String(hint || '').toLowerCase().replace(/^language-/, '');
+  if (h0 && h0 !== 'code') return h0;
+  const lines = String(code).split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.length && lines.every((l) => /^(\$|#|>)\s|^(sudo|cd|ls|git|pip|npm|brew|curl|wget|mkdir|rm|cp|mv|cat|echo|export|python3?|bash|sh|apt|chmod|ssh)\b/.test(l))) return 'bash';
+  if (/\b(def |import |print\(|lambda |self\.)/.test(code)) return 'python';
+  if (/\b(const |let |var |function |=>|console\.|window\.|document\.)/.test(code) || /;\s*$/m.test(code) && /\(.*\)/.test(code)) return 'js';
+  return '';
+}
+function fragMarkdown(range, frag) {
+  // the whole selection inside one code block: the copy has no <pre> around it
+  const startEl = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement);
+  const inPre = startEl?.closest('pre');
+  if (inPre && inPre.contains(range.endContainer)) {
+    const code = frag.textContent.replace(/\n+$/, '');
+    return code.trim() ? `\`\`\`${guessCodeLang(code, inPre.dataset.lang || inPre.querySelector('code')?.className)}\n${code}\n\`\`\`` : '';
+  }
+  const out = [];
+  let line = '';
+  const flush = () => { const t2 = line.replace(/\s+/g, ' ').trim(); if (t2) out.push(t2); line = ''; };
+  const walk = (node) => {
+    for (const n of node.childNodes) {
+      if (n.nodeType === 3) { line += n.textContent; continue; }
+      if (n.nodeType !== 1) continue;
+      const tag = n.tagName;
+      if (tag === 'PRE') {
+        flush();
+        const code = n.textContent.replace(/\n+$/, '').replace(/\s+$/, '');
+        if (code.trim()) out.push(`\`\`\`${guessCodeLang(code, n.dataset.lang || n.querySelector('code')?.className)}\n${code}\n\`\`\``);
+      } else if (tag === 'CODE') {
+        const c = n.textContent.replace(/\s+/g, ' ').trim();
+        if (c) line += ` \`${c.replace(/`/g, 'ˋ')}\` `;
+      } else if (tag === 'BR') {
+        line += ' ';
+      } else if (BLOCKS.has(tag)) {
+        flush();
+        const before = out.length;
+        walk(n);
+        flush();
+        if (tag === 'LI' && out.length > before) out[before] = `- ${out[before]}`;
+        if (/^H[1-6]$/.test(tag) && out.length > before) out[before] = `**${out[before]}**`;
+      } else walk(n);
+    }
+  };
+  walk(frag);
+  flush();
+  return out.join('\n\n').replace(/ +([,.;:!?)])/g, '$1');
 }

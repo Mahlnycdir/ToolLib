@@ -445,7 +445,11 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
   const liveFirm = h('span', { class: 'live-firm' });
   const liveMoving = h('span', { class: 'live-moving' });
   const liveBox = h('div', { class: 'talk-live', 'aria-hidden': 'true' }, liveFirm, liveMoving);
-  el.append(...[grab, head, list, hint, h('div', { class: 'talk-bar' }, wave, field, liveBox, photo, langBtn, sendBtn, mic)].filter(Boolean));
+  el.append(...[grab, head, list, hint, h('div', { class: 'talk-bar' },
+    // 0.44.1: the text gets the whole width in its own box, the buttons stand apart below it (before they sat in the
+    // field at different heights, and the microphone did not move along when the text grew)
+    h('div', { class: 'talk-field' }, wave, field, liveBox),
+    h('div', { class: 'talk-tools' }, h('div', { class: 'talk-tools-l' }, photo, langBtn), h('div', { class: 'talk-tools-r' }, sendBtn, mic)))].filter(Boolean));
   field.addEventListener('focus', () => el.classList.remove('half'));
 
   aloud.addEventListener('click', () => {
@@ -531,7 +535,7 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
     return done;
   }
   el.send = send;
-  const fitField = () => { field.style.height = 'auto'; field.style.height = `${Math.min(120, field.scrollHeight)}px`; };
+  const fitField = () => { field.style.height = 'auto'; field.style.height = `${Math.min(Math.max(120, Math.round(window.innerHeight * 0.32)), field.scrollHeight)}px`; };
   field.addEventListener('input', () => { fitField(); showSend(); if (!field.value.trim()) pending = null; });
   const showSend = () => { sendBtn.hidden = !field.value.trim(); };
   sendBtn.addEventListener('click', () => send(field.value));
