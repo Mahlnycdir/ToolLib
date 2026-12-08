@@ -597,3 +597,7 @@ Plan aller Etappen: claude/etappen-0712.md im Projekt „Tool“.
 - **Abschnitte statt Seiten**: Texte der Bibliothek sagen „Abschnitt“ (Dateien und Typ heißen weiter `page`).
 - Papier ist immer hell: Tabellen, Formeln und Code auf den Seiten in dunkler Schrift.
 - sw.js 0.45.0 (neue Dateien in FILES). Test test-045.cjs (16).
+
+## 0.45.1 Bruchstriche
+
+- In PDF-Seiten fehlten seit 0.40.3 die Bruchstriche: `.ds-block .code-block.math *` setzte `border: 0 !important` auf alles in der Formel, KaTeX zeichnet `\frac`, `\overline`, `\underline` aber als untere Kante. Die Kante fällt jetzt nur noch am Rahmen weg. sw.js 0.45.1, test-045 (17).

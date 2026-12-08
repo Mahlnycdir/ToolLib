@@ -4362,7 +4362,9 @@ a.ar-use-tool { color: var(--fg); }
   html.ds-printing .ds-print-root .ds-page:last-child { break-after: auto; page-break-after: auto; }
 }
 .ds-print-root { display: none; }
-.ds-block .code-block.math, .ds-block .code-block.math *, .ds-block .math-display { background: transparent !important; border: 0 !important; box-shadow: none !important; color: #111 !important; }
+.ds-block .code-block.math, .ds-block .math-display { background: transparent !important; border: 0 !important; box-shadow: none !important; color: #111 !important; }
+/* 0.45.1: only the frame goes; KaTeX draws fraction bars (and \overline, \underline) as borders inside */
+.ds-block .code-block.math * { background: transparent !important; box-shadow: none !important; color: #111 !important; }
 .ds-block .code-block.math { padding: 0; margin: .3em 0; }
 
 /* 0.40.4 Unterschritte, Ziel beim Anlegen, Daten sammeln mit Namen */
