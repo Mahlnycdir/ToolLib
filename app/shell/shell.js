@@ -661,7 +661,7 @@ export function startShell(root) {
         section = kind;
         results.append(h('div', { class: 'cmd-sec', text: t(`commandbar.${kind}`) }));
         // how the hits were found (0.19.0): a corrected word, other names, what you opened before
-        if (kind === 'hits') results.append(scopeChips(() => showResults()));   // 0.44.2: in names, in problems
+        if (kind === 'hits') results.append(scopeChips(() => { input.focus({ preventScroll: true }); showResults(); }));   // 0.44.2: in names, in problems
         if (kind === 'hits' && lastNote) { const n = searchNote(lastNote, 'cmd-note'); if (n) results.append(n); }
         if (kind === 'jump') { tiles = h('div', { class: 'cmd-jumps' }); results.append(tiles); }
       }
@@ -724,7 +724,14 @@ export function startShell(root) {
 
   input.addEventListener('focus', () => { selected = 0; showResults(); });
   input.addEventListener('input', () => { selected = 0; showResults(); });
-  input.addEventListener('blur', () => setTimeout(hideResults, 120));
+  // 0.44.3: on the phone a tap on a chip (Namen, Probleme) takes the focus from the field, although the chip keeps
+  // it with preventDefault on a mouse: the list closed. A tap inside the list now keeps it open and the field focused.
+  let keepUntil = 0;
+  results.addEventListener('pointerdown', (e) => { if (e.target.closest('.cmd-scope')) keepUntil = Date.now() + 600; }, true);
+  input.addEventListener('blur', () => setTimeout(() => {
+    if (Date.now() < keepUntil) { input.focus({ preventScroll: true }); return; }
+    hideResults();
+  }, 120));
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); selected = Math.min(selected + 1, shown.length - 1); showResults(); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); selected = Math.max(selected - 1, 0); showResults(); }

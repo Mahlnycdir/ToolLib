@@ -582,3 +582,7 @@ Plan aller Etappen: claude/etappen-0712.md im Projekt „Tool“.
 - **Wo gesucht wird** (`scope`, `SCOPE_FIELDS`, `searchScope`; `app/shell/scope-chips.js`): Chips „Namen“ und „Probleme“ in der Befehlszeile und im Spickzettel, beide an; nie beide aus; gespeichert in `search.scope`.
 - **Voreinstellungen** (`prefs.js` `DEFAULTS`, `changedDefaults`, `resetDefault`, `resetAllDefaults`; `settings/general.js` `defaultsCard`): Einstellungen › Allgemein zeigt, welche Ansichts- und Verhaltenseinstellungen du geändert hast, und setzt sie einzeln oder alle zurück (nie Tokens oder Daten). Neue umschaltbare Einstellungen gehören in `DEFAULTS` mit einem Text `settings.defaults.key.<key>`.
 - sw.js 0.44.2 (neue Datei scope-chips.js in FILES). Test test-0442.cjs (20).
+
+## 0.44.3 Bug aus 0.44.2
+
+- Befehlszeile am iPhone (`shell.js`): ein Tipp auf einen Such-Chip nahm dem Feld den Fokus, und die Suche ging zu (`blur` → `hideResults`). Ein Tipp in die Chips setzt `keepUntil`; der `blur` innerhalb dieser Zeit holt den Fokus zurück, statt die Liste zu schließen. Test test-0443.cjs (6).
