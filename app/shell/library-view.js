@@ -96,7 +96,10 @@ export function mountLibrary(host, opts) {
     const sideOn = root.classList.contains('side-open');
     const side = h('button', { type: 'button', class: `btn small lb-side-btn${sideOn ? ' on' : ''}`, 'aria-pressed': String(sideOn) }, iconEl('bookmark'), h('span', { text: t('library.side.toggle') }));
     side.addEventListener('click', () => { const on = root.classList.toggle('side-open'); savePref('library.sideOpen', on); drawBar(); if (on) drawSide(); });
-    bar.replaceChildren(...[back, title, focus, side, view, more].filter(Boolean));
+    // 0.45: the whole book as A4 pages and PDF (book-pdf.js)
+    const pdf = state.lib ? h('button', { type: 'button', class: 'btn small lb-pdf', title: t('book.pdf.hint') }, iconEl('download'), h('span', { text: t('book.pdf') })) : null;
+    pdf?.addEventListener('click', async () => { await flush(); (await import('./book-pdf.js')).openBookPdf(state.lib.path); });
+    bar.replaceChildren(...[back, title, focus, side, view, pdf, more].filter(Boolean));
   }
   function drawTabs() {
     // 0.36: the middle tab names what it shows (a page, or the overview, sources, concept document)
@@ -112,9 +115,11 @@ export function mountLibrary(host, opts) {
   async function libMenu() {
     const v = await actionSheet(state.lib.title, [
       { label: t('library.rename'), icon: 'edit', value: 'rename' },
+      { label: t('book.pdf'), icon: 'download', value: 'pdf' },
       '-',
       { label: t('library.delete'), icon: 'trash', value: 'delete', danger: true },
     ]);
+    if (v === 'pdf') { await flush(); (await import('./book-pdf.js')).openBookPdf(state.lib.path); return; }
     if (v === 'rename') {
       const name = await promptDialog(t('library.rename'), { value: state.lib.title, validate: (x) => (x.trim() ? '' : t('library.needTitle')) });
       if (name && name.trim() !== state.lib.title) { await renameLibrary(state.lib.path, name); await reloadLib(); }

@@ -18,6 +18,7 @@
 //
 // For Python readers: parse/serialize of a small line format, and buildDoc() turns it into Markdown blocks the way a
 // template engine would, with numbered headings and sources.
+import { STYLE, cleanStyle, styleDiff } from './pdf-style.js';
 import { t } from '../i18n/i18n.js';
 import { getNode, localize, titleOf, sourcesOf, setField, slugify, writeNode } from './nodes.js';
 import { nodeBySlug, refreshNode } from './search.js';
@@ -31,7 +32,7 @@ import { addToProject, skipAutoLink } from './projects.js';
 
 export const DIR = 'nodes/docs';
 export const SHOW = ['title', 'text', 'formula', 'code', 'source', 'image'];
-export const LAYOUT = { columns: 1, margin: 20, font: 11, serif: true, cover: true, toc: true, numbers: true, sources: true };
+export const LAYOUT = STYLE;
 const CARD = new Set(['formula', 'definition', 'theorem', 'convention', 'term', 'topic']);
 
 // ------------------------------------------------------------------ the line format
@@ -60,20 +61,8 @@ export function itemsText(items) {
     return `- [[${x.slug}]]${x.show ? ` | ${x.show.join(' ')}` : ''}`;
   }).join('\n');
 }
-export function cleanLayout(v) {
-  const l = v && typeof v === 'object' ? v : {};
-  const pick = (k, ok) => (ok(l[k]) ? l[k] : LAYOUT[k]);
-  return {
-    columns: pick('columns', (x) => x === 1 || x === 2),
-    margin: pick('margin', (x) => [15, 20, 25, 30].includes(x)),
-    font: pick('font', (x) => [10, 11, 12, 13].includes(x)),
-    serif: pick('serif', (x) => typeof x === 'boolean'),
-    cover: pick('cover', (x) => typeof x === 'boolean'),
-    toc: pick('toc', (x) => typeof x === 'boolean'),
-    numbers: pick('numbers', (x) => typeof x === 'boolean'),
-    sources: pick('sources', (x) => typeof x === 'boolean'),
-  };
-}
+// 0.45: a document's layout is the shared PDF style (pdf-style.js); the old keys keep their meaning
+export const cleanLayout = (v) => cleanStyle(v);
 export function readDoc(node) {
   const m = node.meta || {};
   return {
@@ -82,7 +71,7 @@ export function readDoc(node) {
   };
 }
 export const withItems = (text, items) => setPart(text, 'Items', keepInPart(itemsText(items)));
-export const withLayout = (text, layout) => setField(text, 'layout', JSON.stringify(cleanLayout(layout)));
+export const withLayout = (text, layout) => setField(text, 'layout', JSON.stringify(styleDiff(layout)));   // only what differs from the default
 
 // The parts a card shows unless you chose: everything that makes sense for its kind.
 export function defaultShow(d) {
@@ -159,7 +148,7 @@ export function docMarkdown(doc, built) {
 export function docText({ title, project = '', items = [], layout = LAYOUT, date = new Date().toISOString().slice(0, 10) }) {
   const head = ['---', 'type: document', `title: ${JSON.stringify(String(title || 'Document'))}`];
   if (project) head.push(`project: ${JSON.stringify(project)}`);
-  head.push(`layout: ${JSON.stringify(cleanLayout(layout))}`, `created: "${date}"`, 'source: you', '---', '');
+  head.push(`layout: ${JSON.stringify(styleDiff(layout))}`, `created: "${date}"`, 'source: you', '---', '');
   return withItems(`${head.join('\n')}\n`, items);
 }
 async function freePath(title) {

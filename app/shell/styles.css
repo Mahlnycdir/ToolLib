@@ -4580,3 +4580,69 @@ a.ar-use-tool { color: var(--fg); }
 .cmd-scope .chip[aria-pressed="false"] { opacity: 0.55; }
 .cs-scope { display: flex; gap: 6px; margin: 4px 0 8px; flex-wrap: wrap; }
 .cs-scope .chip[aria-pressed="false"] { opacity: 0.55; }
+
+/* ---------------------------------------------------------------- 0.45 PDF for everything */
+.ds-page { line-height: var(--dlh, 1.45); }
+.ds-pages.fam-sans .ds-page { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+.ds-pages.fam-serif .ds-page { font-family: Georgia, "Times New Roman", "Iowan Old Style", serif; }
+.ds-pages.fam-book .ds-page { font-family: "Palatino Linotype", Palatino, "Book Antiqua", "Iowan Old Style", Georgia, serif; }
+.ds-page h1, .ds-page h2, .ds-page h3, .ds-page h4, .ds-toc-title { color: var(--dacc, #111) !important; }
+.ds-page h4 { font-size: 1.05em; margin: .7em 0 .3em; line-height: 1.25; }
+.ds-pages.justify .ds-block p, .ds-pages.justify .ds-block li { text-align: justify; hyphens: auto; -webkit-hyphens: auto; }
+.ds-runhead { position: absolute; left: var(--dm); right: var(--dm); top: calc(var(--dm) * .45); font-size: 8.5pt; color: #777; text-align: center; letter-spacing: .02em; }
+.ds-runhead:empty { display: none; }
+.ds-foot.outer { text-align: right; }
+.ds-foot.outer.even { text-align: left; }
+/* covers */
+.ds-cover { position: relative; display: flex; flex-direction: column; justify-content: center; height: 100%; text-align: center; }
+.ds-cover-main { display: flex; flex-direction: column; align-items: center; }
+.ds-cover-rule { width: 32mm; height: 1.2mm; background: var(--dacc, #111); margin: .2em 0 1.2em; border-radius: 1px; }
+.ds-cover-sub { font-size: 1.25em; color: #333; margin: 0 0 .4em; }
+.ds-cover-foot { position: absolute; left: 0; right: 0; bottom: 0; }
+.ds-cover-author { font-size: 1.1em; margin: 0 0 .3em; color: #222; }
+.ds-cover.cs-left { text-align: left; }
+.ds-cover.cs-left .ds-cover-main { align-items: flex-start; }
+.ds-cover.cs-band { justify-content: flex-start; }
+.ds-cover-band { height: 70mm; margin: calc(-1 * var(--dm)) calc(-1 * var(--dm)) 18mm; background: var(--dacc, #111); }
+.ds-cover.cs-band .ds-cover-main { align-items: flex-start; text-align: left; }
+/* the PDF view over everything */
+.pdf-studio { position: fixed; inset: 0; z-index: 900; display: flex; flex-direction: column; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom)); background: var(--ground, #0f1a14); overflow: hidden; }
+.pdf-head { display: flex; align-items: center; gap: 10px; }
+.pdf-title { flex: 1; min-width: 0; }
+.pdf-title h2 { margin: 0; font-size: 1.15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pdf-wrap { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 12px; }
+.pdf-left, .pdf-right { min-height: 0; overflow: auto; margin: 0; }
+.pdf-tabs { display: none; }
+.pdf-h { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 14px 0 6px; }
+.pdf-swatches { display: flex; gap: 8px; flex-wrap: wrap; }
+.pdf-swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid transparent; background: var(--sw); cursor: pointer; padding: 0; }
+.pdf-swatch.on { border-color: var(--light, #e8c58a); box-shadow: 0 0 0 2px var(--ground, #000); }
+@media (max-width: 760px) {
+  .pdf-tabs { display: flex; }
+  .pdf-wrap { grid-template-columns: minmax(0, 1fr); }
+  .pdf-wrap.show-pages .pdf-left, .pdf-wrap.show-style .pdf-right { display: none; }
+}
+.pdf-style .dv-set-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+.pdf-style .dv-set-row .set-field { min-width: 0; }
+.pdf-style select.field { width: 100%; min-width: 0; }
+.ds-toc-row.h1 { font-weight: 600; margin-top: .55em; }
+.ds-toc-row.h3 { padding-left: 2.8em; font-size: .9em; color: #333; }
+/* paper is always light: tables and formulas in the app's dark colours were nearly invisible on the pages */
+.ds-page table { border-collapse: collapse; background: #fff !important; }
+.ds-page th { background: #eef0ee !important; color: #111 !important; }
+.ds-page td, .ds-page th { border: 1px solid #c9ccc9 !important; color: #111 !important; }
+.ds-page .katex, .ds-page .katex *, .ds-page .math-inline, .ds-page .math-inline * { color: #111 !important; }
+.ds-page blockquote { color: #333 !important; border-left-color: #ccc !important; background: none !important; }
+.ds-page code { background: #f2f3f2 !important; color: #111 !important; }
+/* contents like LaTeX's tableofcontents: chapter bold and flush left, section 1.5em in, subsection 3.8em in; the
+   number sits in its own column (1.5em / 2.3em / 3.2em), the title lines up after it and wraps under itself */
+.ds-toc-row { display: flex; align-items: baseline; gap: 6px; }
+.ds-toc-label { display: flex; align-items: baseline; min-width: 0; }
+.ds-toc-num { flex: none; }
+.ds-toc-row.h1 { padding-left: 0; font-weight: 700; font-size: 1em; margin-top: .7em; color: #111; }
+.ds-toc-row.h1 .ds-toc-num { width: 1.6em; }
+.ds-toc-row.h1 .ds-toc-dots { visibility: hidden; }
+.ds-toc-row.h2 { padding-left: 1.5em; font-size: .97em; margin: .18em 0; }
+.ds-toc-row.h2 .ds-toc-num { width: 2.4em; }
+.ds-toc-row.h3 { padding-left: 3.9em; font-size: .93em; margin: .12em 0; color: #222; }
+.ds-toc-row.h3 .ds-toc-num { width: 3.3em; }

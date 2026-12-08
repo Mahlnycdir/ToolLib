@@ -244,13 +244,36 @@ export function conceptView(ctx) {
         h('span', { class: 'co-num', text: s.num }), h('span', { text: s.title }), h('span', { class: 'muted small', text: String(s.count) })));
     })));
   }
-  function printDoc() {
+  // 0.45: the concept document as A4 pages with the shared PDF style (cover, contents, page numbers)
+  async function printDoc() {
     if (!built) return;
-    // the document alone, light, on paper: a class on the page tells the print styles what to keep
-    document.documentElement.classList.add('printing-concept');
-    const done = () => { document.documentElement.classList.remove('printing-concept'); window.removeEventListener('afterprint', done); };
-    window.addEventListener('afterprint', done);
-    setTimeout(() => { window.print(); setTimeout(done, 1500); }, 60);
+    const { openPdfStudio } = await import('./pdf-pages.js');
+    const { cleanStyle, myStyle } = await import('../services/pdf-style.js');
+    const conceptTitle = ctx.project.title;
+    openPdfStudio({
+      title: t('concept.title') + ' · ' + conceptTitle,
+      style: cleanStyle(loadPref('concept.pdfStyle', null), myStyle()),
+      onStyle: (s) => savePref('concept.pdfStyle', s),
+      build: async () => {
+        const md = renderMarkdown(built.markdown, {});
+        const blocks = [];
+        let first = true;
+        for (const el of [...md.children]) {
+          const lv = /^H([2-5])$/.exec(el.tagName);
+          if (lv && first && lv[1] === '2') { first = false; continue; }   // the title goes on the cover
+          first = false;
+          if (lv && lv[1] !== '2') {
+            const m = el.textContent.trim().match(/^(\d+(?:\.\d+)*)\s+(.*)$/);
+            const kind = ['h1', 'h2', 'h3'][Math.min(2, Number(lv[1]) - 3)];
+            blocks.push({ el: h('div', {}, el), kind, num: m ? m[1] : '', text: m ? m[2] : el.textContent.trim() });
+            continue;
+          }
+          const wrap = h('div', { class: 'md' }); wrap.append(el);
+          blocks.push({ el: wrap, kind: 'body' });
+        }
+        return { blocks, refs: [], cover: { title: conceptTitle, subtitle: t('concept.title') } };
+      },
+    });
   }
   // kept as a page of the library (chapter "Konzept"/"Concept" at the end); keeping again updates the same page
   async function keepAsPage() {

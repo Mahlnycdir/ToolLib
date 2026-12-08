@@ -586,3 +586,14 @@ Plan aller Etappen: claude/etappen-0712.md im Projekt „Tool“.
 ## 0.44.3 Bug aus 0.44.2
 
 - Befehlszeile am iPhone (`shell.js`): ein Tipp auf einen Such-Chip nahm dem Feld den Fokus, und die Suche ging zu (`blur` → `hideResults`). Ein Tipp in die Chips setzt `keepUntil`; der `blur` innerhalb dieser Zeit holt den Fokus zurück, statt die Liste zu schließen. Test test-0443.cjs (6).
+
+## 0.45 PDF für alles
+
+- **Ein Stil für alle PDFs** (`app/services/pdf-style.js`): `STYLE` (Spalten, Rand, Größe, Schrift, Zeilenabstand, Farbe, Satz, Titelblatt mit Art/Untertitel/Autor/Datum, Inhalt, Seitenzahlen mittig/außen, laufender Titel, Quellen), `cleanStyle` prüft wie ein pydantic-Modell, `styleDiff` schreibt nur Abweichungen, `myStyle`/`saveMyStyle` die eigene Vorlage (pref `pdf.style`).
+- **Eine Satz-Maschine** (`app/shell/pdf-pages.js`): `layPages` (aus doc-view herausgelöst), `printPages`, `fitPages`, `styleForm` (das Stil-Feld für alle), `openPdfStudio` (Vollbild: Seiten rechts, Stil links, am iPhone als Reiter). Zu große Tabellen und Listen werden über Seiten geteilt (`splitTall`). Ein alter Fehler in der Schleife, die Überschriften auf die nächste Seite mitnimmt (sie sah immer wieder dieselbe Überschrift an, die Seite fror ein), ist behoben.
+- **Inhalt wie in LaTeX**: Kapitel fett und bündig, Abschnitt 1,5em, Unterabschnitt 3,9em eingerückt, Nummer in eigener Spalte (`.ds-toc-num`).
+- **Buch als PDF** (`app/shell/book-pdf.js`): `bookBlocks` macht aus einer Bibliothek Blöcke (Kapitel 1, Abschnitt 1.1, Unterabschnitt 1.1.1 aus den Überschriften im Abschnitt; Kapitel ohne eigene Nummer in einem Buch mit eigenen Nummern bleiben ohne), `[@…]` im ganzen Buch durchnummeriert, Quellen am Ende. Der Stil des Buchs steht als `pdf:` in der Bibliotheksdatei. Knopf „Buch als PDF“ in der Leiste der Bibliothek und im Menü.
+- **Dokument** (`doc-view.js`) nutzt Maschine und Stil-Feld; `doc-store.js` `LAYOUT` = `STYLE`, `layout:` schreibt nur Abweichungen. **Konzeptdokument** (`library-places.js`) öffnet die PDF-Ansicht statt des Druckdialogs (Stil in pref `concept.pdfStyle`).
+- **Abschnitte statt Seiten**: Texte der Bibliothek sagen „Abschnitt“ (Dateien und Typ heißen weiter `page`).
+- Papier ist immer hell: Tabellen, Formeln und Code auf den Seiten in dunkler Schrift.
+- sw.js 0.45.0 (neue Dateien in FILES). Test test-045.cjs (16).

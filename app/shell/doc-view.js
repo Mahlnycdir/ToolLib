@@ -1,8 +1,9 @@
 // A document from cards (0.40.3): the list you arrange on the left (headings, cards, your own texts), the A4 pages on
 // the right, set flowing: every block is measured on a real A4 page in the browser and goes to the next page when it
 // no longer fits; a heading never stays alone at the bottom. Cover, contents with page numbers, page numbers and the
-// sources at the end; one or two columns, margin, type size, serif or not. "PDF" prints the pages you choose (from–to)
-// through the browser's print dialog (Save as PDF; on the iPhone: Share › Print › Save to Files).
+// sources at the end; the style (font, spacing, colour, cover …) is the panel every PDF shares (0.45: pdf-pages.js sets
+// the pages for documents, books, the concept and notes). "PDF" prints the pages you choose (from–to) through the
+// browser's print dialog (Save as PDF; on the iPhone: Share › Print › Save to Files).
 // The format and the content come from services/doc-store.js. Text you typed is drawn as text, cards through the
 // Markdown renderer (the one every note uses).
 import { h, toast, modal, promptDialog, debounce, copyText } from '../services/ui.js';
@@ -17,12 +18,10 @@ import { readDoc, buildDoc, docMarkdown, withItems, withLayout, defaultShow, SHO
 import { pageHead } from './views.js';
 import { nodeHref, nodeTitle, typeLabel, typeTile } from './node-view.js';
 import { renderMarkdown } from './markdown.js';
-import { mathReady } from './math.js';
+import { layPages, printPages, fitPages, styleForm } from './pdf-pages.js';
 import { pickNode } from './link-ui.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
-const PAGE_W_MM = 210;
-const MM = 96 / 25.4;   // CSS px per mm
 
 // ------------------------------------------------------------------ creating (from the + menu, the thread, the concept)
 export async function newDocument({ go, project = '', items = [], title = '', general = false } = {}) {
@@ -177,110 +176,30 @@ export async function renderDocument(main, path, ctx) {
     insertItems(boxes.map((b) => b.querySelector('input')).filter((cb) => cb.checked && !cb.disabled).map((cb) => ({ kind: 'card', slug: cb.dataset.slug, show: null })));
   }
 
-  // ---- page settings
+  // ---- page settings: the style panel every PDF shares (pdf-pages.js, 0.45)
   function drawSettings() {
-    const L = doc.layout;
-    const sel = (key, options, label) => {
-      const s = h('select', { class: 'field', id: `doc-${key}` }, ...options.map(([v, l]) => h('option', { value: String(v), selected: L[key] === v ? true : null, text: l })));
-      s.addEventListener('change', () => change({ layout: { ...doc.layout, [key]: Number(s.value) } }));
-      return h('label', { class: 'set-field', for: `doc-${key}` }, h('span', { class: 'field-label', text: label }), s);
-    };
-    const tick = (key) => {
-      const cb = h('input', { type: 'checkbox', id: `doc-${key}`, checked: L[key] ? true : null });
-      cb.addEventListener('change', () => change({ layout: { ...doc.layout, [key]: cb.checked } }));
-      return h('label', { class: 'set-check', for: `doc-${key}` }, cb, h('span', { text: t(`doc.set.${key}`) }));
-    };
-    settings.replaceChildren(
-      h('div', { class: 'dv-set-row' }, sel('columns', [[1, t('doc.cols1')], [2, t('doc.cols2')]], t('doc.set.columns')), sel('margin', [15, 20, 25, 30].map((v) => [v, `${v} mm`]), t('doc.set.margin')), sel('font', [10, 11, 12, 13].map((v) => [v, `${v} pt`]), t('doc.set.font'))),
-      h('div', { class: 'dv-set-ticks' }, tick('serif'), tick('cover'), tick('toc'), tick('numbers'), tick('sources')),
-      h('p', { class: 'muted small', text: t('doc.a4') }));
+    settings.replaceChildren(styleForm(doc.layout, (st) => change({ layout: st })));
   }
 
-  // ---- the pages
+  // ---- the pages: blocks from the list, set by the shared engine
   let pages = [];
   let building = 0;
   async function paginate() {
     const run = ++building;
     status.textContent = t('doc.setting');
-    await mathReady().catch(() => {});
     const built = await buildDoc(doc, { lang });
     if (run !== building || !main.isConnected) return;
-    const L = doc.layout;
-    pagesHost.replaceChildren();
-    pagesHost.style.setProperty('--dm', `${L.margin}mm`);
-    pagesHost.style.setProperty('--dfs', `${L.font}pt`);
-    pagesHost.classList.toggle('serif', L.serif);
-    pagesHost.classList.toggle('cols2', L.columns === 2);
-    const newPage = (kind = 'body') => {
-      const content = h('div', { class: 'ds-content' });
-      const pg = h('div', { class: `ds-page dp-${kind}` }, content, h('div', { class: 'ds-foot' }));
-      pagesHost.append(pg);
-      return { pg, content, kind };
-    };
-    // a page is full when its last block reaches past the content box (below it, or in two columns: right of it)
-    const over = (c) => {
-      const last = c.content.lastElementChild;
-      if (!last) return false;
-      const box = c.content.getBoundingClientRect();
-      const r = last.getBoundingClientRect();
-      return r.bottom > box.bottom + 1 || r.right > box.right + 1 || c.content.scrollHeight > c.content.clientHeight + 1;
-    };
-    const waitImages = async (el) => { await Promise.all([...el.querySelectorAll('img')].map((img) => (img.complete ? null : new Promise((r) => { img.onload = r; img.onerror = r; setTimeout(r, 1500); })))); };
-    // flows elements into pages of a kind; a heading at the bottom of a page goes along to the next
-    const flow = async (els, kind, startPage = null) => {
-      let cur = startPage || newPage(kind);
-      const placed = [];
-      for (const el of els) {
-        cur.content.append(el);
-        await waitImages(el);
-        if (over(cur) && cur.content.children.length > 1) {
-          el.remove();
-          const carry = [];
-          while (cur.content.lastElementChild?.classList.contains('ds-heading') && cur.content.children.length > 1) carry.unshift(cur.content.lastElementChild);
-          carry.forEach((x) => x.remove());
-          cur = newPage(kind);
-          for (const x of carry) cur.content.append(x);
-          cur.content.append(el);
-        }
-        placed.push({ el, page: cur.pg });
-      }
-      return { last: cur, placed };
-    };
-    // cover
-    if (L.cover) {
-      const c = newPage('cover');
-      const p = proj();
-      c.content.append(h('div', { class: 'ds-cover' }, h('h1', { text: doc.title }), p ? h('p', { class: 'ds-cover-proj', text: p.title }) : null,
-        h('p', { class: 'ds-cover-date', text: new Date().toLocaleDateString(lang === 'de' ? 'de-DE' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) })));
-    }
-    // contents (numbers filled in after the body is set)
-    const heads = built.blocks.filter((b) => b.kind === 'h1' || b.kind === 'h2');
-    const tocRows = [];
-    if (L.toc && heads.length) {
-      const title = h('h2', { class: 'ds-toc-title ds-heading', text: t('doc.toc') });
-      const rows = heads.map((b) => { const r = h('div', { class: `ds-toc-row ${b.kind}` }, h('span', { text: `${b.num} ${b.text}` }), h('span', { class: 'ds-toc-dots' }), h('span', { class: 'ds-toc-n', text: '00' })); tocRows.push({ b, r }); return r; });
-      await flow([title, ...rows], 'toc');
-    }
-    // body: a fresh page after cover and contents
-    const els = built.blocks.map((b) => {
-      const el = h('div', { class: `ds-block k-${b.kind}${b.kind === 'h1' || b.kind === 'h2' ? ' ds-heading' : ''}` }, renderMarkdown(b.md, {}));
+    const blocks = built.blocks.map((b) => {
+      const head = b.kind === 'h1' || b.kind === 'h2';
+      const el = h('div', { class: `k-${b.kind}` }, renderMarkdown(b.md, {}));
       el.dataset.kind = b.kind; if (b.num) el.dataset.num = b.num;
-      return el;
+      return { el, kind: head ? b.kind : 'body', num: b.num, text: head ? b.text : '' };
     });
-    if (L.sources && built.refs.length) {
-      els.push(h('div', { class: 'ds-block ds-heading k-h1' }, h('h2', { text: t('doc.references') })));
-      for (const r of built.refs) els.push(h('div', { class: 'ds-block ds-ref' }, h('span', { class: 'ds-ref-n', text: `[${r.n}]` }), h('span', { text: r.text })));
-    }
-    if (!els.length) els.push(h('p', { class: 'muted', text: t('doc.empty') }));
-    const { placed } = await flow(els, 'body');
+    const p = proj();
+    const r = await layPages(pagesHost, { blocks, style: doc.layout, cover: { title: doc.title, project: p?.title || '' }, refs: built.refs, lang, isCurrent: () => run === building && main.isConnected });
     if (run !== building) return;
-    pages = [...pagesHost.children];
-    const N = pages.length;
-    pages.forEach((pg, i) => { pg.querySelector('.ds-foot').textContent = L.numbers && !pg.classList.contains('dp-cover') ? `${i + 1} / ${N}` : ''; });
-    for (const { b, r } of tocRows) {
-      const hit = placed.find((x) => x.el.dataset.num === b.num && x.el.dataset.kind === b.kind);
-      r.querySelector('.ds-toc-n').textContent = hit ? String(pages.indexOf(hit.page) + 1) : '';
-    }
+    pages = r.pages;
+    const N = r.n;
     from.max = String(N); to.max = String(N);
     if (Number(to.value) > N || Number(to.value) < 1 || to.dataset.touched !== '1') to.value = String(N);
     if (Number(from.value) > N) from.value = '1';
@@ -288,33 +207,12 @@ export async function renderDocument(main, path, ctx) {
     fitScale();
   }
   to.addEventListener('input', () => { to.dataset.touched = '1'; });
-  function fitScale() {
-    const avail = sizer.clientWidth || preview.clientWidth || 600;
-    const k = Math.min(1, avail / (PAGE_W_MM * MM));
-    scaler.style.transform = `scale(${k})`;
-    sizer.style.height = `${pagesHost.scrollHeight * k}px`;
-  }
+  const fitScale = () => fitPages(sizer, scaler, pagesHost);
   new ResizeObserver(() => fitScale()).observe(sizer);
   const redraw = debounce(() => paginate().catch((e) => { console.warn('document', e); status.textContent = t('doc.failed'); }), 350);
 
   // ---- PDF: the chosen pages through the print dialog
-  pdfBtn.addEventListener('click', () => {
-    if (!pages.length) return;
-    const a = Math.max(1, Math.min(pages.length, Number(from.value) || 1));
-    const b = Math.max(a, Math.min(pages.length, Number(to.value) || pages.length));
-    const root = h('div', { class: 'ds-print-root' });
-    const inner = h('div', { class: `ds-pages${pagesHost.classList.contains('serif') ? ' serif' : ''}${pagesHost.classList.contains('cols2') ? ' cols2' : ''}` });
-    inner.style.cssText = pagesHost.style.cssText;
-    pages.slice(a - 1, b).forEach((pg) => inner.append(pg.cloneNode(true)));
-    root.append(inner);
-    const style = h('style', { text: '@page { size: A4; margin: 0; }' });
-    document.head.append(style);
-    document.body.append(root);
-    document.documentElement.classList.add('ds-printing');
-    const done = () => { document.documentElement.classList.remove('ds-printing'); root.remove(); style.remove(); window.removeEventListener('afterprint', done); };
-    window.addEventListener('afterprint', done);
-    setTimeout(() => { window.print(); setTimeout(done, 2000); }, 80);
-  });
+  pdfBtn.addEventListener('click', () => printPages(pagesHost, pages, from.value, to.value));
   copyBtn.addEventListener('click', async () => {
     const built = await buildDoc(doc, { lang });
     const ok = await copyText(docMarkdown(doc, built));
