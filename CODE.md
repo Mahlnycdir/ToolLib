@@ -601,3 +601,15 @@ Plan aller Etappen: claude/etappen-0712.md im Projekt „Tool“.
 ## 0.45.1 Bruchstriche
 
 - In PDF-Seiten fehlten seit 0.40.3 die Bruchstriche: `.ds-block .code-block.math *` setzte `border: 0 !important` auf alles in der Formel, KaTeX zeichnet `\frac`, `\overline`, `\underline` aber als untere Kante. Die Kante fällt jetzt nur noch am Rahmen weg. sw.js 0.45.1, test-045 (17).
+
+## 0.46 Notizen
+
+- **Papierkorb** (`app/services/trash.js`): Was du löschst, liegt als `trash/<id>.json` im Wissen (Text der Dateien und wo es stand: Projekte, Mappen, Platz im Kapitel, Rang im Fokus, ganzes Kapitel). Eine Löschung = ein Eintrag (Bibliothek mit allen Abschnitten, Projekt mit Leinwand, handgeschriebene Notiz mit `.ink`). `.json`, damit Suche, Netz und loom.py ihn nicht sehen; er synchronisiert wie alles. `keep`, `trashFiles`, `trashed`, `restore` (schreibt nichts über eine Datei gleichen Namens: `RestoreError 'taken'`), `purge`, `purgeAll`. Nur Pfade im Wissen (`.md`, `.ink`, `.canvas`, kein `..`) werden zurückgeschrieben, auch wenn ein Eintrag per Sync kommt. Endgültig gelöscht bleibt der Text im Git-Verlauf auf GitHub.
+- Alle Löschwege laufen darüber: `remove.js` `removeNode` (Undo = `restore`), `notes.js` `deleteNote`, `kladde-store.js` `deleteInkNote` (leere Kladde-Seite mit `trash: false`), `library-store.js` `deletePage`/`deleteChapter`/`deleteLibrary` (+ `restoreChapter`), `projects.js` `deleteProject` (ersetzt `removeCanvas`), `research-store.js` `deleteFolder` (beim Auflösen in ein Projekt ohne Papierkorb). Durchlauf-Seiten (`deleteClips`) bleiben endgültig: sie lassen sich neu holen und wären groß.
+- **Einstellungen › Papierkorb** (`settings/trash.js`): Liste nach Datum, Wiederherstellen, Löschen, Alles löschen; zeichnet neu, wenn ein Eintrag per Sync kommt.
+- **Listen** (`markdown.js`): nummerierte Liste beginnt bei ihrer ersten Nummer, eingerückte Punkte werden Unterlisten, Wechsel Punkt/Nummer beginnt eine neue Liste, `- [ ]`/`- [x]` als Kästchen (`listItem`, `setTask`); mit `onTask` zum Antippen (Notiz), sonst nur Anzeige (Abschnitte, PDF). Kästchen per CSS gezeichnet, damit sie auf Papier gleich aussehen.
+- **Notiz**: Leiste beim Schreiben (Liste, Nummern, Aufgaben; `toolFace`/`applyTool` aus page-editor.js), Nummern-Knopf setzt unter einer nummerierten Liste fort, Kästchen im Lesemodus abhaken, Knopf „PDF“ (`note-pdf.js`, ohne Titelblatt und Inhalt als Voreinstellung, pref `note.pdfStyle`).
+- `pdf-pages.js` `mdBlocks` (gerendertes Markdown → Blöcke; Konzeptdokument und Notiz), `book-pdf.js` `refsOf` (Quellen aus `[@…]`).
+- **Inbox** (start.js): Diktier-Knopf neben dem Feld; das Gesagte erscheint im Feld und wird beim zweiten Tippen eine Notiz in der Inbox.
+- **Karten-Dialog** (0.46.1): Vorschau zeigt den ganzen Text mit allen Formeln statt nur des ersten `$…$`.
+- sw.js 0.46.0. Test test-046.cjs (27).

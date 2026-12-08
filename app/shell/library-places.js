@@ -247,7 +247,7 @@ export function conceptView(ctx) {
   // 0.45: the concept document as A4 pages with the shared PDF style (cover, contents, page numbers)
   async function printDoc() {
     if (!built) return;
-    const { openPdfStudio } = await import('./pdf-pages.js');
+    const { openPdfStudio, mdBlocks } = await import('./pdf-pages.js');
     const { cleanStyle, myStyle } = await import('../services/pdf-style.js');
     const conceptTitle = ctx.project.title;
     openPdfStudio({
@@ -255,22 +255,8 @@ export function conceptView(ctx) {
       style: cleanStyle(loadPref('concept.pdfStyle', null), myStyle()),
       onStyle: (s) => savePref('concept.pdfStyle', s),
       build: async () => {
-        const md = renderMarkdown(built.markdown, {});
-        const blocks = [];
-        let first = true;
-        for (const el of [...md.children]) {
-          const lv = /^H([2-5])$/.exec(el.tagName);
-          if (lv && first && lv[1] === '2') { first = false; continue; }   // the title goes on the cover
-          first = false;
-          if (lv && lv[1] !== '2') {
-            const m = el.textContent.trim().match(/^(\d+(?:\.\d+)*)\s+(.*)$/);
-            const kind = ['h1', 'h2', 'h3'][Math.min(2, Number(lv[1]) - 3)];
-            blocks.push({ el: h('div', {}, el), kind, num: m ? m[1] : '', text: m ? m[2] : el.textContent.trim() });
-            continue;
-          }
-          const wrap = h('div', { class: 'md' }); wrap.append(el);
-          blocks.push({ el: wrap, kind: 'body' });
-        }
+        // the first heading (the title) goes on the cover
+        const blocks = mdBlocks(renderMarkdown(built.markdown, {}), { top: 3, skip: (el, k) => k === 0 && el.tagName === 'H2' });
         return { blocks, refs: [], cover: { title: conceptTitle, subtitle: t('concept.title') } };
       },
     });

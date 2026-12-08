@@ -5,7 +5,7 @@ import { getLang, t } from '../i18n/i18n.js';
 import { CARD_KINDS, createCard, guessKind, guessLang, guessTitle, knownTopics } from '../services/reader-cards.js';
 import { keepWork } from '../services/research-store.js';
 import { photoButton, imageLine } from './photo.js';
-import { typeset } from './math.js';
+import { renderMarkdown } from './markdown.js';
 import { focusProject, loadProject, sectionsOf, stationOf } from '../services/projects.js';
 import { loadArchive, nameOf, target, toolHere } from '../services/archive.js';
 
@@ -29,14 +29,16 @@ export async function cardDialog({ text = '', section = '', kind = '', workTitle
   const topicChips = h('div', { class: 'cd-chips' }, ...recent.map((x) => { const c = h('button', { type: 'button', class: 'chip small', text: x }); c.addEventListener('click', () => { topic.value = x; }); return c; }));
   const body = h('textarea', { class: 'field rd-card-text', rows: '4', 'aria-label': t('reader.card.text') });
   body.value = text;
-  // the formula as it will look (the first $…$ or $$…$$ of the text)
+  // the text as the card will show it, when it holds formulas. 0.46.1: before, only the first $…$ stood here, large,
+  // as if it were the formula of the card; a definition with "$(\cdot,\cdot)$" in it looked odd (ENTE 08.12.)
   const preview = h('div', { class: 'cd-preview', hidden: true });
   const drawPreview = () => {
-    const m = body.value.match(/\$\$([\s\S]+?)\$\$/) || body.value.match(/\$([^$\n]+)\$/);
-    preview.hidden = !m;
-    if (m) { preview.replaceChildren(); typeset(preview, m[1].trim(), true); }
+    const has = /\$[^$\n]+\$|\$\$[\s\S]+?\$\$/.test(body.value);
+    preview.hidden = !has;
+    if (has) preview.replaceChildren(renderMarkdown(body.value));
   };
-  body.addEventListener('input', drawPreview);
+  let pending = 0;
+  body.addEventListener('input', () => { clearTimeout(pending); pending = setTimeout(drawPreview, 250); });
   drawPreview();
   let ln = lang || (text ? guessLang(text) : (getLang() === 'de' ? 'de' : 'en'));
   const langs = h('div', { class: 'segmented small cd-lang', role: 'group', 'aria-label': t('reader.card.lang') });

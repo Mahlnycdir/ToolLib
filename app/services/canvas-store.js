@@ -10,7 +10,7 @@
 // the project (`thread:`). So a canvas can never contradict the knowledge.
 //
 // For Python readers: load returns plain dicts; save takes them and writes one JSON file, like json.dump.
-import { KNOWLEDGE, exists, readText, removeFile, writeFile } from './storage.js';
+import { KNOWLEDGE, exists, readText, writeFile } from './storage.js';
 import { noteChange } from './sync.js';
 import { post } from './channel.js';
 
@@ -54,14 +54,5 @@ export async function saveCanvas(projectPath, { cards, groups, files, edges = []
   await writeFile(file, text);
   await noteChange(path, had ? 'edited' : 'added');
   post({ kind: 'canvas', path });
-  return true;
-}
-
-// A project goes, its canvas goes with it (the places would only stand around without it).
-export async function removeCanvas(projectPath) {
-  const path = canvasPathOf(projectPath);
-  if (!(await exists(`${KNOWLEDGE}/${path}`))) return false;
-  await removeFile(`${KNOWLEDGE}/${path}`);
-  await noteChange(path, 'removed');
   return true;
 }

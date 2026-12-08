@@ -27,6 +27,7 @@ import { isStandalone, platform } from '../services/pwa.js';
 import { focusList, focusProject, onFocusChange, projects, setFocus } from '../services/projects.js';
 import { focusRows, openFocusSheet } from './focus-ui.js';
 import { capture, inbox } from '../services/notes.js';
+import { dictateButton } from './dictate.js';
 import { trail } from '../services/trail.js';
 import { newBlockId } from '../services/widget-store.js';
 import {
@@ -296,15 +297,41 @@ const OWN = {
   inbox({ ready }) {
     const lang = getLang();
     const box = h('div', { class: 'start-inbox' });
+    const list = h('div', { class: 'inbox-notes' });
+    // the field and the microphone stay while the list below is drawn again (a take in progress goes on)
+    const quick = h('input', { class: 'field quick-note', type: 'text', placeholder: t('start.inbox.quick'), 'aria-label': t('start.inbox.quick'), enterkeyhint: 'done' });
+    quick.addEventListener('keydown', async (e) => {
+      if (e.key !== 'Enter' || !quick.value.trim()) return;
+      e.preventDefault();
+      try { await capture(quick.value, { inbox: true }); quick.value = ''; draw(); quick.focus(); } catch { toast(t('create.failed'), 'error', 5000); }
+    });
+    // 0.46 (ENTE: "noch eine Diktierfunktion"): speak a note into the inbox; what you say shows in the field while you
+    // speak and becomes a note when you tap again (with what you had typed before it)
+    const mic = dictateButton({ cls: 'btn small inbox-mic', session: () => {
+      const before = quick.value.trim();
+      const join = (x) => [before, String(x || '').trim()].filter(Boolean).join(' ');
+      box.classList.add('dictating');
+      const done = () => box.classList.remove('dictating');
+      return {
+        show: (firm, moving) => { quick.value = join(`${firm || ''} ${moving || ''}`); },
+        end: async (x) => {
+          done();
+          const text = join(x);
+          quick.value = '';
+          if (!text) return;
+          try {
+            const made = await capture(text, { inbox: true });
+            toast(t('start.inbox.dictated'), 'ok', 6000, { label: t('note.card.open'), run: () => { location.hash = nodeHref(made); } });
+            draw();
+          } catch { quick.value = text; toast(t('create.failed'), 'error', 5000); }
+        },
+        cancel: () => { done(); quick.value = before; },
+      };
+    } });
+    box.append(h('div', { class: 'inbox-row' }, quick, mic), list);
     const draw = () => {
       const notes = ready ? inbox() : [];
-      const quick = h('input', { class: 'field quick-note', type: 'text', placeholder: t('start.inbox.quick'), 'aria-label': t('start.inbox.quick'), enterkeyhint: 'done' });
-      quick.addEventListener('keydown', async (e) => {
-        if (e.key !== 'Enter' || !quick.value.trim()) return;
-        e.preventDefault();
-        try { await capture(quick.value, { inbox: true }); draw(); box.querySelector('.quick-note')?.focus(); } catch { toast(t('create.failed'), 'error', 5000); }
-      });
-      box.replaceChildren(...[quick,
+      list.replaceChildren(...[
         notes.length ? h('p', { class: 'muted small inbox-count', text: t('start.inbox.count', { n: notes.length }) }) : null,
         notes.length ? h('ul', { class: 'inbox-list' }, notes.slice(0, 5).map((n) => h('li', {}, h('a', { class: 'inbox-item', href: nodeHref(n.path) }, h('span', { class: 'inbox-title', text: nodeTitle(n, lang) }),
           h('span', { class: 'muted small', text: n.at ? formatTime(new Date(n.at).getTime()) : '' })))))

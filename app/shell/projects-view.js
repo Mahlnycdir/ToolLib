@@ -22,7 +22,8 @@ import { nextUp } from '../services/projects.js';
 import { capture, inbox, loadNote, noteTitle, saveNote } from '../services/notes.js';
 import { askDelete } from './delete-node.js';
 import { nodeHref, nodeLead, nodeTitle, typeLabel, typeTile } from './node-view.js';
-import { renderMarkdown } from './markdown.js';
+import { renderMarkdown, setTask } from './markdown.js';
+import { applyTool, toolFace } from './page-editor.js';
 import { createEditor } from './md-editor.js';
 import { dictateButton } from './dictate.js';
 import { offsetAtPoint } from './tap-place.js';
@@ -385,12 +386,15 @@ export async function renderNote(main, path, ctx) {
   const host = h('div', { class: 'note-editor' });
   let editor = null;
   const view = h('div', { class: 'note-read', title: t('note.tapToEdit') });
-  const showRead = () => view.replaceChildren(renderMarkdown(text, { onNodeLink: (slug) => { const x = allNodes().find((y) => y.slug === slug && !y.conflict); return x ? { href: nodeHref(x.path), label: nodeTitle(x) } : null; } }));
+  // 0.46: a tap on a task box ticks it, right in the text you read, and saves
+  const onTask = (line, done) => { text = setTask(text, line, done); showRead(); later.cancel(); save(); };
+  const showRead = () => view.replaceChildren(renderMarkdown(text, { onTask, onNodeLink: (slug) => { const x = allNodes().find((y) => y.slug === slug && !y.conflict); return x ? { href: nodeHref(x.path), label: nodeTitle(x) } : null; } }));
   const saved = h('span', { class: 'muted small note-saved' });
   const save = async () => { try { if (await saveNote(path, text)) saved.textContent = t('research.saved'); } catch { saved.textContent = t('research.saveFailed'); } };
   const later = debounce(save, 1000);
   let dictating = false;
-  const stopEditing = () => { if (dictating) return; later.cancel(); save().then(() => { if (!box.isConnected) return; showRead(); box.classList.remove('editing'); }); };
+  let holdUntil = 0;   // a tap on the bar below takes the focus for a moment: writing goes on
+  const stopEditing = () => { if (dictating) return; if (Date.now() < holdUntil) { editor?.focus(); return; } later.cancel(); save().then(() => { if (!box.isConnected) return; showRead(); box.classList.remove('editing'); }); };
   function startEditing(at = null) {
     box.classList.add('editing');
     if (!editor) {
@@ -401,6 +405,17 @@ export async function renderNote(main, path, ctx) {
     editor.setSelection(pos, pos);
   }
   const edit = h('button', { type: 'button', class: 'btn small note-edit', onclick: () => startEditing() }, iconEl('edit'), h('span', { text: t('node.edit') }));
+  // 0.46 (ENTE: "checkboxen in Notes hinzufügen … das gleiche gilt für Nummerierungen"): a small bar while you write,
+  // the tools of the page editor; Enter then goes on with the next item (md-editor), numbers count on.
+  const tools = h('div', { class: 'note-tools', role: 'toolbar', 'aria-label': t('note.tools') },
+    ...['list', 'numbered', 'task'].map((tool) => {
+      const b = h('button', { type: 'button', class: `pe-tool note-tool note-tool-${tool}`, 'aria-label': t(`editor.tool.${tool}`), title: t(`editor.tool.${tool}`) }, toolFace(tool));
+      const hold = (e) => { holdUntil = Date.now() + 600; e.preventDefault(); };
+      b.addEventListener('pointerdown', hold);
+      b.addEventListener('mousedown', hold);
+      b.addEventListener('click', () => { if (!editor) return; editor.apply((v, a, z) => applyTool(v, a, z, tool)); editor.focus(); });
+      return b;
+    }));
   // 0.37.0: dictating into the note, where the cursor is (at the end when you were not writing)
   const dictate = dictateButton({ project: d ? projectsWith(d.slug)[0]?.path || '' : '', session: () => {
     if (!box.classList.contains('editing') || !editor) startEditing();
@@ -412,7 +427,7 @@ export async function renderNote(main, path, ctx) {
   } });
   showRead();
   view.addEventListener('click', (e) => {
-    if (e.target.closest('a, button, input, summary, .copy-btn, .code-head')) return;
+    if (e.target.closest('a, button, input, summary, .copy-btn, .code-head, .task-box')) return;
     if (String(window.getSelection() || '')) return;   // you are selecting text to copy
     startEditing(offsetAtPoint(view, text, e.clientX, e.clientY));
   });
@@ -477,7 +492,10 @@ export async function renderNote(main, path, ctx) {
   // 0.40.4: the whole note to the clipboard, as you wrote it (Markdown)
   const copyAll = h('button', { type: 'button', class: 'btn small note-copy' }, iconEl('copy'), h('span', { text: t('note.copyAll') }));
   copyAll.addEventListener('click', async () => { const ok = await copyText(text); toast(t(ok ? 'node.copied' : 'node.copyFailed'), ok ? 'ok' : 'error'); });
-  box.append(view, selBtn, host, h('div', { class: 'btn-row note-actions' }, edit, dictate, copyAll, saved),
+  // 0.46: the note as PDF, in the same view and style as book and document
+  const pdf = h('button', { type: 'button', class: 'btn small note-pdf' }, iconEl('download'), h('span', { text: t('note.pdf') }));
+  pdf.addEventListener('click', async () => { later.cancel(); await save(); (await import('./note-pdf.js')).openNotePdf(path); });
+  box.append(view, selBtn, tools, host, h('div', { class: 'btn-row note-actions' }, edit, dictate, copyAll, pdf, saved),
     h('h2', { text: t('note.then') }),
     h('div', { class: 'btn-row note-next' },
       btn('note.toProject', 'target', file, 'note-file'),

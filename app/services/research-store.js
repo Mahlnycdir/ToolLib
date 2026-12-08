@@ -58,10 +58,10 @@ export async function createFolder({ title, question = '', extra = [] }) {
 }
 
 // Deletes the folder only: the works you kept stay in clips/ (they can sit in other folders too).
-export async function deleteFolder(folderPath) {
-  await deleteNode(folderPath);
-  forgetNode(folderPath);
-  await noteChange(folderPath, 'removed');
+// 0.46: into the trash, unless trash is false (a folder dissolved into a project: its content lives on there).
+export async function deleteFolder(folderPath, { trash = true } = {}) {
+  if (trash) { const { trashFiles } = await import('./trash.js'); await trashFiles([folderPath], { type: 'research' }); }
+  else { await deleteNode(folderPath); forgetNode(folderPath); await noteChange(folderPath, 'removed'); }
   announce([folderPath]);
 }
 
@@ -75,7 +75,7 @@ export async function dissolveFolder(folderPath, projectPath) {
   const text = [n?.question, n?.notes].map((x) => String(x || '').trim()).filter(Boolean).join('\n\n');
   if (text) await capture(`${f.title}\n\n${text}`, { project: projectPath });
   for (const p of projectsWith(f.slug)) await removeFromProject(p.path, f.slug);
-  await deleteFolder(folderPath);
+  await deleteFolder(folderPath, { trash: false });
   return true;
 }
 

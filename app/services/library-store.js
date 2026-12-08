@@ -7,8 +7,9 @@
 // A passage from a work comes as a quote with its source below (> text, — work, § section); the work goes into the
 // sources of the page and its clip into links, so the reader shows the page under "Your knowledge".
 import { KNOWLEDGE, exists } from './storage.js';
-import { deleteNode, parseNode, readNodeText, removeField, setField, slugify, writeNode, yamlValue } from './nodes.js';
-import { allNodes, forgetNode, nodeByPath, nodeBySlug, refreshNode } from './search.js';
+import { parseNode, readNodeText, removeField, setField, slugify, writeNode, yamlValue } from './nodes.js';
+import { trashFiles } from './trash.js';
+import { allNodes, nodeByPath, nodeBySlug, refreshNode } from './search.js';
 import { conflictName, noteChange, syncSettings } from './sync.js';
 import { announce } from './channel.js';
 import { diff3Merge } from '../../vendor/git.js';
@@ -156,11 +157,12 @@ export async function saveDescription(path, description) {
 }
 
 // Deletes the library with all its pages.
+// 0.46: the library and its sections go into the trash as one entry; restored, the sections stand where they stood.
 export async function deleteLibrary(path) {
   const lib = await loadLibrary(path);
   const pages = [...lib.chapters.flatMap((c) => c.pages), ...lib.loose].map((s) => nodeBySlug(s)).filter((d) => d && d.type === 'page');
   const paths = [...pages.map((d) => d.path), path];
-  for (const p of paths) { await deleteNode(p); forgetNode(p); await noteChange(p, 'removed'); }
+  await trashFiles(paths, { title: lib.title, type: 'library' });
   announce(paths);
 }
 
@@ -170,8 +172,21 @@ export async function deleteChapter(path, i) {
   const ch = lib.chapters[i];
   if (!ch) return false;
   await changeChapters(path, (cs) => cs.filter((_, k) => k !== i));
-  for (const s of ch.pages) { const d = nodeBySlug(s); if (d?.type === 'page') await removePageFile(d.path); }
+  // 0.46: one entry in the trash; restored, the chapter comes back at its place with its sections
+  const paths = ch.pages.map((s) => nodeBySlug(s)).filter((d) => d?.type === 'page').map((d) => d.path);
+  if (paths.length) { await trashFiles(paths, { title: ch.title, type: 'chapter', places: { chapter: { lib: path, index: i, chapter: { title: ch.title, pages: [...ch.pages] } } } }); announce(paths); }
   return true;
+}
+
+// The chapter from the trash, back at index (or at the end), with its sections; sections already listed elsewhere
+// stay where they are now.
+export async function restoreChapter(path, index, chapter) {
+  return changeChapters(path, (cs) => {
+    const listed = new Set(cs.flatMap((c) => c.pages));
+    const back = { title: String(chapter?.title || ''), pages: (chapter?.pages || []).filter((s) => typeof s === 'string' && !listed.has(s)) };
+    cs.splice(Math.max(0, Math.min(cs.length, Number(index) || 0)), 0, back);
+    return cs;
+  });
 }
 
 // ------------------------------------------------------------------ pages
@@ -199,20 +214,18 @@ export async function createPage(libPath, chapter, title, lang = 'en') {
   return path;
 }
 
-async function removePageFile(path) {
-  await deleteNode(path);
-  forgetNode(path);
-  await noteChange(path, 'removed');
-  announce([path]);
-}
 
 // Takes a page out of the chapters, the file stays.
 export const unlistPage = (libPath, slug) => changeChapters(libPath, (cs) => (cs.some((c) => c.pages.includes(slug)) ? cs.map((c) => ({ ...c, pages: c.pages.filter((s) => s !== slug) })) : null));
 
 export async function deletePage(libPath, slug) {
   const d = nodeBySlug(slug);
+  // 0.46: into the trash with its place in the chapters
+  const lib = await loadLibrary(libPath);
+  const at = lib.chapters.findIndex((c) => c.pages.includes(slug));
+  const page = at >= 0 ? { lib: libPath, chapter: at, index: lib.chapters[at].pages.indexOf(slug) } : null;
   await unlistPage(libPath, slug);
-  if (d?.type === 'page') await removePageFile(d.path);
+  if (d?.type === 'page') { await trashFiles([d.path], { type: 'page', places: { page } }); announce([d.path]); }
 }
 
 // The page as the editor needs it: the fields you edit and the whole text (the base for merging when you save).

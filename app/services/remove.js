@@ -9,6 +9,7 @@ import { addToFocus, addToProject, focusPath, focusRank, projectsWith, removeFro
 import { addToFolder, foldersWith, removeFromFolder } from './research-store.js';
 import { libraries, loadLibrary, placePage, unlistPage } from './library-store.js';
 import { forget } from './trail.js';
+import { restore, trashFiles } from './trash.js';
 
 // A library goes with all its pages: that is asked and done in the library.
 export const DELETED_ELSEWHERE = new Set(['library']);
@@ -44,13 +45,15 @@ export async function removeNode(path) {
   for (const p of projects) await removeFromProject(p.path, slug);
   for (const f of folders) await removeFromFolder(f.path, slug);
   if (place) await unlistPage(place.lib, slug);
-  await deleteNode(path);
-  forgetNode(path);
+  // 0.46: into the trash, with where it stood; "Undo" in the toast and "Restore" in the trash do the same
+  const files = [path, ...(d?.ink ? [`${path.slice(0, path.lastIndexOf('/'))}/${d.ink}`] : [])];
+  const id = await trashFiles(files, { places: { projects: projects.map((p) => p.path), folders: folders.map((f) => f.path), page: place, rank, wasFocus } });
+  if (!id) { await deleteNode(path); forgetNode(path); await noteChange(path, 'removed'); }
   forget(path);
   if (rank) removeFromFocus(path);
-  await noteChange(path, 'removed');
   announce([path]);
   return async function undo() {
+    if (id) { await restore(id); return; }
     await writeNode(path, text);
     await refreshNode(path);
     await noteChange(path, 'edited');

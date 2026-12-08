@@ -33,6 +33,42 @@ export function renderMarkdown(md, options = {}) {
   const startsBlock = (l) => /^(```|~~~)/.test(l.trim()) || /^\s*\$\$/.test(l) || /^#{1,6}\s/.test(l) || /^\s*>/.test(l)
     || /^\s*([-*+]|\d+[.)])\s+/.test(l) || /^\s*\|/.test(l) || /^\s*(-{3,}|\*{3,})\s*$/.test(l);
 
+  // 0.46: lists. A numbered list starts at its first number (ENTE: "achte auf die automatische Fortsetzung"), a deeper
+  // indented item opens a list inside the item above, "- [ ] …" / "- [x] …" is a task with a box. A change from
+  // bullets to numbers starts a new list. With options.onTask(line, done) a tap on the box ticks it (line: the index
+  // of the item's line in md); without it the box only shows (a page, the PDF).
+  const depth = (s) => s.replace(/\t/g, '    ').length;
+  const list = (start) => {
+    const first = lines[start].match(ITEM);
+    const base = depth(first[1]);
+    const ordered = /\d/.test(first[2]);
+    const el = h(ordered ? 'ol' : 'ul');
+    if (ordered && parseInt(first[2], 10) !== 1) el.start = parseInt(first[2], 10);
+    let k = start;
+    let li = null;
+    while (k < lines.length) {
+      if (isBlank(lines[k])) {
+        const next = lines[k + 1] && lines[k + 1].match(ITEM);
+        if (next && depth(next[1]) >= base && (depth(next[1]) > base || /\d/.test(next[2]) === ordered)) { k++; continue; }
+        break;
+      }
+      const m = lines[k].match(ITEM);
+      if (!m) break;
+      const d = depth(m[1]);
+      if (d < base) break;
+      if (d > base && li) { const sub = list(k); li.append(sub.el); k = sub.i; continue; }
+      if (/\d/.test(m[2]) !== ordered) break;
+      const at = k;
+      const text = [m[3]];
+      k++;
+      while (k < lines.length && !isBlank(lines[k]) && /^\s{2,}\S/.test(lines[k]) && !ITEM.test(lines[k])) text.push(lines[k++].trim());
+      li = listItem(text.join(' '), at, options);
+      el.append(li);
+    }
+    if ([...el.children].some((x) => x.classList.contains('task'))) el.classList.add('has-tasks');
+    return { el, i: k };
+  };
+
   while (i < lines.length) {
     const line = lines[i];
     if (isBlank(line)) { i++; continue; }
@@ -79,7 +115,7 @@ export function renderMarkdown(md, options = {}) {
     if (/^\s*>/.test(line)) {
       const body = [];
       while (i < lines.length && /^\s*>/.test(lines[i])) body.push(lines[i++].replace(/^\s*>\s?/, ''));
-      root.append(h('blockquote', {}, renderMarkdown(body.join('\n'), options)));
+      root.append(h('blockquote', {}, renderMarkdown(body.join('\n'), { ...options, onTask: null })));
       continue;
     }
 
@@ -90,20 +126,10 @@ export function renderMarkdown(md, options = {}) {
       continue;
     }
 
-    const item = line.match(/^\s*([-*+]|\d+[.)])\s+/);
-    if (item) {
-      const ordered = /\d/.test(item[1]);
-      const list = h(ordered ? 'ol' : 'ul');
-      while (i < lines.length) {
-        const m = lines[i].match(/^\s*([-*+]|\d+[.)])\s+(.*)$/);
-        if (!m) break;
-        const text = [m[2]];
-        i++;
-        while (i < lines.length && !isBlank(lines[i]) && /^\s{2,}\S/.test(lines[i]) && !/^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) text.push(lines[i++].trim());
-        list.append(h('li', {}, inline(text.join(' '), options)));
-        if (i < lines.length && isBlank(lines[i]) && i + 1 < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i + 1])) i++;
-      }
-      root.append(list);
+    if (ITEM.test(line)) {
+      const out = list(i);
+      root.append(out.el);
+      i = out.i;
       continue;
     }
 
@@ -113,6 +139,31 @@ export function renderMarkdown(md, options = {}) {
   }
   if (top && options.cites.size) root.append(references(options));
   return root;
+}
+
+const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+const TASK = /^\[([ xX])\]\s+(.*)$/;
+function listItem(text, line, options) {
+  const task = text.match(TASK);
+  if (!task) return h('li', {}, inline(text, options));
+  const done = task[1] !== ' ';
+  const box = h('span', { class: `task-box${done ? ' on' : ''}`, role: 'checkbox', 'aria-checked': String(done) });
+  if (options.onTask) {
+    box.tabIndex = 0;
+    const tick = (e) => { e.preventDefault(); e.stopPropagation(); options.onTask(line, !done); };
+    box.addEventListener('click', tick);
+    box.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') tick(e); });
+  }
+  return h('li', { class: `task${done ? ' done' : ''}` }, box, h('span', { class: 'task-text' }, inline(task[2], options)));
+}
+
+// Ticks or unticks the task on line `line` of md (0.46); md stays as it is everywhere else.
+export function setTask(md, line, done) {
+  const lines = String(md).split('\n');
+  const m = lines[line] && lines[line].match(/^(\s*(?:[-*+]|\d+[.)])\s+)\[[ xX]\](\s+.*)$/);
+  if (!m) return md;
+  lines[line] = `${m[1]}[${done ? 'x' : ' '}]${m[2]}`;
+  return lines.join('\n');
 }
 
 // The sources you cited, numbered in the order they first appear, with their address when they have one.

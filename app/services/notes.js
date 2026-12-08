@@ -2,12 +2,13 @@
 //   notes/<name>.md   type: note; title (its first line), at (when you wrote it), your text below
 // A note that belongs to no project waits in the inbox. From there it goes into a project, becomes a card or a
 // snippet, starts a search, or is deleted.
-import { KNOWLEDGE, exists } from './storage.js';
+import { KNOWLEDGE, exists, removeFile } from './storage.js';
 import { deleteNode, parseNode, readNodeText, setField, slugify, writeNode } from './nodes.js';
 import { allNodes, forgetNode, nodeBySlug, refreshNode } from './search.js';
 import { noteChange } from './sync.js';
 import { announce } from './channel.js';
 import { addToProject, projects, skipAutoLink } from './projects.js';
+import { trashFiles } from './trash.js';
 
 const q = (v) => JSON.stringify(String(v));
 const pad = (n) => String(n).padStart(2, '0');
@@ -81,7 +82,10 @@ export async function saveNote(path, text) {
   return true;
 }
 
-export async function deleteNote(path) {
+// 0.46: into the trash (with its handwritten page, extra), unless trash is false (an empty page Kladde throws away)
+export async function deleteNote(path, { trash = true, extra = [] } = {}) {
+  if (trash && await trashFiles([path, ...extra], { type: 'note' })) { announce([path]); return; }
+  for (const p of extra) await removeFile(`${KNOWLEDGE}/${p}`).catch(() => {});
   await deleteNode(path);
   forgetNode(path);
   await noteChange(path, 'removed');

@@ -13,12 +13,12 @@
 // project does not join one by one: pages of a run through a website (their folder does), works kept into a folder of
 // the project, pages of a library of the project.
 import { KNOWLEDGE, exists } from './storage.js';
-import { deleteNode, parseNode, readNodeText, removeField, setField, slugify, writeNode, yamlValue } from './nodes.js';
-import { allNodes, forgetNode, nodeByPath, nodeBySlug, refreshNode } from './search.js';
+import { parseNode, readNodeText, removeField, setField, slugify, writeNode, yamlValue } from './nodes.js';
+import { allNodes, nodeByPath, nodeBySlug, refreshNode } from './search.js';
 import { noteChange, onNoteChange } from './sync.js';
 import { announce } from './channel.js';
 import { loadPref, savePref } from './prefs.js';
-import { removeCanvas } from './canvas-store.js';
+import { canvasPathOf } from './canvas-store.js';
 import { keepInPart, partText, setPart } from './md-parts.js';
 import { blocksOf, cleanConfig, widgetList, wideList, withConfig, withContent, withoutBlock } from './widget-store.js';
 
@@ -160,10 +160,9 @@ export async function createProject({ title, goal = '', steps = [], links = [], 
 }
 
 export async function deleteProject(path) {
-  await deleteNode(path);
-  forgetNode(path);
-  await noteChange(path, 'removed');
-  await removeCanvas(path).catch(() => {});   // its canvas (0.27.0)
+  // 0.46: the project and its canvas (0.27.0) into the trash together
+  const { trashFiles } = await import('./trash.js');
+  await trashFiles([path, canvasPathOf(path)], { type: 'project', places: { rank: focusRank(path), wasFocus: focusPath() === path } });
   announce([path]);
   if ((order || []).includes(path)) removeFromFocus(path);
 }

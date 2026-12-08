@@ -67,6 +67,13 @@ export async function bookBlocks(lib, { lang = getLang() } = {}) {
     }
   }
   // the sources: what [@…] cites, in the order it is first cited, then the other sources of the sections
+  const refs = await refsOf(cites);
+  for (const x of [...new Set(extra)]) if (!refs.some((r) => r.text.includes(x))) refs.push({ n: refs.length + 1, text: x });
+  return { blocks, refs };
+}
+
+// What [@…] cited (renderMarkdown's cites map: slug → { n }) as the list of sources at the end: [{ n, text }].
+export async function refsOf(cites) {
   const style = loadPref('library.src.style', 'physics');
   const refs = [];
   for (const [slug, c] of cites) {
@@ -75,8 +82,7 @@ export async function bookBlocks(lib, { lang = getLang() } = {}) {
     if (d) { const n = await getNode(d.path).catch(() => null); text = formatRef(workOf(n?.meta || d, slug), style); }
     refs.push({ n: c.n, text });
   }
-  for (const x of [...new Set(extra)]) if (!refs.some((r) => r.text.includes(x))) refs.push({ n: refs.length + 1, text: x });
-  return { blocks, refs };
+  return refs;
 }
 
 // The PDF view of a book. path: the library file.

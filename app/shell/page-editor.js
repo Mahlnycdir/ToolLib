@@ -68,7 +68,16 @@ export function applyTool(value, start, end, tool) {
     case 'math': return wrap(v, start, end, '$', '$', 'x');
     case 'display': return block(v, start, end, '$$\n', '\n$$', 'E = mc^2');
     case 'list': return prefixLines(v, start, end, () => '- ', /^\s*[-*+]\s+/);
-    case 'numbered': return prefixLines(v, start, end, (k) => `${k + 1}. `, /^\s*\d+[.)]\s+/);
+    case 'numbered': {
+      // 0.46: right under a numbered list the numbers go on from there ("3." after "2."), over one blank line too
+      const before = v.slice(0, lineStart(v, start)).split('\n');
+      before.pop();
+      let above = before.pop() || '';
+      if (!above.trim()) above = before.pop() || '';
+      const m = above.match(/^\s*(\d+)[.)]\s+/);
+      const from = m ? parseInt(m[1], 10) + 1 : 1;
+      return prefixLines(v, start, end, (k) => `${from + k}. `, /^\s*\d+[.)]\s+/);
+    }
     case 'task': return prefixLines(v, start, end, () => '- [ ] ', /^\s*[-*+]\s+\[[ xX]\]\s+|^\s*[-*+]\s+/);
     case 'quote': return prefixLines(v, start, end, () => '> ', /^\s*>\s?/);
     case 'code': return block(v, start, end, '```python\n', '\n```', '');
@@ -77,6 +86,11 @@ export function applyTool(value, start, end, tool) {
     default: return { value: v, start, end };
   }
 }
+
+// What a button of the bar shows (also the note's bar, 0.46)
+const TOOL_ICON = { list: 'list', quote: 'comment', code: 'code', link: 'link' };
+const TOOL_TEXT = { heading: 'H', bold: 'B', italic: 'I', math: '$x$', display: '$$', numbered: '1.', task: '☐', cite: '[@]' };
+export const toolFace = (tool) => (TOOL_ICON[tool] ? h('span', { class: 'icon', html: icon(TOOL_ICON[tool]) }) : h('span', { class: 'pe-tool-text', text: TOOL_TEXT[tool] }));
 
 // ------------------------------------------------------------------ "/" at the start of a line (0.15.1)
 // What you are typing after a "/" that starts a line, or null: "/for" gives "for".
@@ -278,8 +292,6 @@ export function mountEditor(opts) {
   }
 
   // ---------------------------------------------------------------- the bar: every button shows its keys
-  const TOOL_ICON = { list: 'list', quote: 'comment', code: 'code', link: 'link' };
-  const TOOL_TEXT = { heading: 'H', bold: 'B', italic: 'I', math: '$x$', display: '$$', numbered: '1.', task: '☐', cite: '[@]' };
   const button = (id, action, content, onClick) => {
     const b = h('button', { type: 'button', class: `pe-tool pe-tool-${id}`, 'aria-label': t(`editor.tool.${id}`) }, content);
     keyTitle(b, t(`editor.tool.${id}`), action);
@@ -288,7 +300,7 @@ export function mountEditor(opts) {
     return b;
   };
   for (const tool of TOOLS) {
-    bar.append(button(tool, `editor.${tool}`, TOOL_ICON[tool] ? h('span', { class: 'icon', html: icon(TOOL_ICON[tool]) }) : h('span', { class: 'pe-tool-text', text: TOOL_TEXT[tool] }), () => use(tool)));
+    bar.append(button(tool, `editor.${tool}`, toolFace(tool), () => use(tool)));
   }
   bar.append(h('span', { class: 'pe-bar-gap' }),
     button('image', 'editor.image', h('span', { class: 'icon', html: icon('image') }), pickImage),

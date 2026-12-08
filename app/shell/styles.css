@@ -3552,6 +3552,9 @@ math[display="block"] { display: block; overflow-x: auto; max-width: 100%; }
 .cd-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .cd-preview { padding: 10px 12px; border: 1px solid var(--light-line); border-radius: 12px; background: var(--light-soft); overflow-x: auto; }
 .cd-preview[hidden] { display: none; }
+.cd-preview .md > :first-child { margin-top: 0; }
+.cd-preview .md > :last-child { margin-bottom: 0; }
+.cd-preview { max-height: 30vh; overflow-y: auto; }
 .cd-row { display: flex; align-items: center; gap: 8px; }
 .cd-row .grow { flex: 1; }
 .cd-hangs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
@@ -4648,3 +4651,33 @@ a.ar-use-tool { color: var(--fg); }
 .ds-toc-row.h2 .ds-toc-num { width: 2.4em; }
 .ds-toc-row.h3 { padding-left: 3.9em; font-size: .93em; margin: .12em 0; color: #222; }
 .ds-toc-row.h3 .ds-toc-num { width: 3.3em; }
+
+/* ------------------------------------------------------------------ 0.46 Notizen */
+/* tasks: a box you tap (note) or that only shows (pages, PDF); drawn with CSS so it looks the same on paper */
+.md ul > li.task { list-style: none; position: relative; margin-left: -1.6em; padding-left: 1.6em; }
+.md ul.has-tasks { padding-left: 1.6em; }
+.task-box { position: absolute; left: 0; top: .22em; width: 1.05em; height: 1.05em; border: 1.5px solid currentColor; border-radius: .22em; opacity: .75; box-sizing: border-box; }
+.task-box.on { background: var(--accent); border-color: var(--accent); opacity: 1; }
+.task-box.on::after { content: ''; position: absolute; left: .3em; top: .08em; width: .3em; height: .55em; border: solid #fff; border-width: 0 .14em .14em 0; transform: rotate(45deg); }
+.task-box[tabindex] { cursor: pointer; }
+.task-box[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+li.task.done > .task-text { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+.md ol > li.task > .task-box { position: relative; display: inline-block; left: 0; top: .16em; margin-right: .45em; }
+.ds-page .task-box { opacity: 1; border-color: #333 !important; }
+.ds-page .task-box.on { background: var(--dacc, #111) !important; border-color: var(--dacc, #111) !important; }
+.ds-page li.task.done > .task-text { color: #555 !important; }
+/* the note's bar while you write */
+.note-tools { display: none; gap: 4px; margin: 0 0 6px; }
+.note-view.editing .note-tools { display: flex; }
+/* the inbox: field and microphone in one row */
+.start-inbox .inbox-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.start-inbox .inbox-row .quick-note { flex: 1; min-width: 0; margin: 0; }
+.start-inbox .inbox-mic { flex: none; }
+.start-inbox.dictating .quick-note { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
+/* Settings › Trash */
+.trash-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.trash-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.trash-row:last-child { border-bottom: 0; }
+.trash-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 220px; }
+.trash-title { overflow-wrap: anywhere; }
+.trash-btns { display: flex; gap: 6px; flex: none; }

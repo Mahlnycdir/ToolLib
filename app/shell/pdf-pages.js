@@ -244,6 +244,26 @@ export function styleForm(style, onChange, { own = true } = {}) {
   return box;
 }
 
+// 0.46: rendered Markdown (renderMarkdown's element) as blocks for layPages. Headings from <h{top}> down become the
+// headings of the PDF (h1, h2, h3; "2.1 Title" keeps its number), higher ones and everything else body text.
+// skip(el, k): leave a child out (the title that goes on the cover). Used by the concept document and the note.
+export function mdBlocks(root, { top = 2, skip = null } = {}) {
+  const blocks = [];
+  [...root.children].forEach((el, k) => {
+    if (skip?.(el, k)) return;
+    const lv = /^H([1-6])$/.exec(el.tagName);
+    if (lv && Number(lv[1]) >= top) {
+      const m = el.textContent.trim().match(/^(\d+(?:\.\d+)*)\s+(.*)$/);
+      blocks.push({ el: h('div', {}, el), kind: ['h1', 'h2', 'h3'][Math.min(2, Number(lv[1]) - top)], num: m ? m[1] : '', text: m ? m[2] : el.textContent.trim() });
+      return;
+    }
+    const wrap = h('div', { class: 'md' });
+    wrap.append(el);
+    blocks.push({ el: wrap, kind: 'body' });
+  });
+  return blocks;
+}
+
 // The full screen view for a PDF: pages on the right, style on the left (on the phone one of the two at a time).
 // build(): fresh { blocks, refs, cover } each time (the engine places the elements it gets). style: the start style;
 // onStyle(s) keeps a changed style (debounced by the caller as it likes).

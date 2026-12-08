@@ -693,7 +693,7 @@ export function renderKladde(main, mod, { go }) {
       clearTimeout(saveT); dirty = false;
       const p = note.path;
       await saving;
-      await deleteInkNote(p).catch(() => {});   // leere Notizen nicht aufheben
+      await deleteInkNote(p, { trash: false }).catch(() => {});   // leere Notizen nicht aufheben (auch nicht im Papierkorb)
       return;
     }
     await saveNow();

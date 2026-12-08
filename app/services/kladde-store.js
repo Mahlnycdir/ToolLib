@@ -4,7 +4,7 @@
 // What the handwriting says (LaTeX from the Mac helper) stands in the note under "## LaTeX (Kladde)", so the search
 // finds it and every note view shows it. ink_read: "mac" asks the Mac to read it (background.js, from anywhere).
 // Where the magnifier stood on a page belongs to this device only (kladde.lupe), not to the repository.
-import { KNOWLEDGE, exists, readText, writeFile, removeFile } from './storage.js';
+import { KNOWLEDGE, exists, readText, writeFile } from './storage.js';
 import { parseNode, readNodeText, removeField, setField, writeNode } from './nodes.js';
 import { allNodes, nodeBySlug, refreshNode } from './search.js';
 import { capture, deleteNote, loadNote, saveNote } from './notes.js';
@@ -95,11 +95,11 @@ export async function saveInk(path, { title, paper, strokes }) {
   return changed;
 }
 
-export async function deleteInkNote(path) {
+// 0.46: the page and its strokes go into the trash together; trash: false for an empty page nobody wants back
+export async function deleteInkNote(path, { trash = true } = {}) {
   const node = parseNode(await readNodeText(path), path);
   const ink = String(node.meta.ink || '');
-  if (INK_NAME.test(ink)) await removeFile(inkFile(path, ink)).catch(() => {});
-  await deleteNote(path);
+  await deleteNote(path, { trash, extra: INK_NAME.test(ink) && /^notes\/[^/]+\.md$/.test(path) ? [inkPathOf(path, ink)] : [] });
   forgetLupe(path);
 }
 
