@@ -336,8 +336,10 @@ export function renderKladde(main, mod, { go }) {
         // Mit Lupe ist die Seite zum Navigieren da: Rahmen ziehen, Seite schieben, Tippen setzt die Lupe
         const [px, py] = this.toPage(x, y), L = note.lupe, m = 14 / this.s;
         const inside = px >= L.x - m && px <= L.x + L.w + m && py >= L.y - m && py <= L.y + L.h + m;
-        this.mode = inside ? 'lupe' : 'pan';
-        return;
+        // 0.47.2 (ENTE 10.12., Mac, Vivaldi): with a mouse or trackpad the page is written on directly, the
+        // trackpad or the wheel moves it; only the frame's edge moves the magnifier there
+        const edge = inside && !(px > L.x + m && px < L.x + L.w - m && py > L.y + m && py < L.y + L.h - m);
+        if (e.pointerType === 'touch' || !tool || edge) { this.mode = inside ? 'lupe' : 'pan'; return; }
       }
       // 0.33.7: no tool chosen (a second tap on the active pen or eraser): the page follows the mouse or the finger
       if (!tool) { this.mode = this.role === 'page' ? 'pan' : 'ignore'; return; }

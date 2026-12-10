@@ -648,3 +648,9 @@ ENTEs sechs Steps im Loom-Projekt „ToolLib“: Bauten löschen und bearbeiten,
 - **Werkzeugleiste** (shell.js): pro Werkzeug die letzte Adresse (`rail.last`); ein Klick von woanders führt dorthin, ein Doppelklick ins Hauptfenster (`toolHome`, legt `research.read`, `collect.open`, `crawl.open`, `library.open`, `shelf.project` beiseite unter `<key>.aside`).
 - **Daten sammeln** (collect.js): Adressen, die du selbst eingetragen hast, fragen robots.txt nicht (Open-Meteo sperrt Crawler); Suche und Links schon. `listedOffers(html, base, name)` liest Angebotslisten (Amazon `.a-price`, Geizhals `.gh_price`, Klassen mit „price“) je Produktkarte, ohne Streichpreise, mit Namensfilter; ohne Preis aus den Maschinendaten gilt die günstigste passende Karte, bei „eine Zeile je Treffer“ jede Karte mit eigener Adresse.
 - sw.js 0.47.2. Test test-0472.cjs.
+
+## 0.47.3 Nachtrag 2.10 und 2.11 (10.12.)
+
+- **Kladde** (kladde-view.js `down`): mit Maus oder Trackpad schreibt man auf der Seite direkt, auch mit Lupe; nur der Rand des Lupenrahmens verschiebt sie dort, Trackpad und Mausrad schieben die Seite. Mit dem Finger bleibt die Seite zum Navigieren.
+- **Lichter** (styles.css): kein Textcursor und keine Auswahl im Licht (`user-select: none`, `caret-color: transparent`); der Fokusring nur bei Tastatur.
+- sw.js 0.47.3. Test in test-0472.cjs (2.10).

@@ -4758,3 +4758,6 @@ li.task.done > .task-text { color: var(--muted); text-decoration: line-through; 
   .lp-side, .lp-struct { max-height: var(--side-max, calc(var(--app-h, 100vh) - 96px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 }
 @media (min-width: 900px) and (max-width: 1279px) { .lp-struct { max-height: none; overflow: visible; } }
+/* 0.47.2 (2.11, ENTE 10.12.): no text cursor in a light (Vivaldi's caret browsing put one there) */
+.light-btn, .light { -webkit-user-select: none; user-select: none; caret-color: transparent; }
+.light-btn:focus:not(:focus-visible) { outline: none; }
