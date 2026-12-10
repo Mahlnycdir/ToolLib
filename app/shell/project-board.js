@@ -20,6 +20,7 @@ import {
   setWidgets, updateSection, widgetsOf, SECTION_COLOURS, focusProject, projectNodes, nextUp,
   addProjectBlock, saveProjectBlock, saveProjectBlockContent, removeProjectWidget,
   sectionTree, depthOfSection, setSectionParent, setProjectLayout, projectSnapshot, restoreProjectWidget, orderByThread,
+  pinNew, pinNext, routeNextTo,
 } from '../services/projects.js';
 import { openThread } from './thread-sheet.js';
 import { newBlockId } from '../services/widget-store.js';
@@ -668,9 +669,12 @@ const WIDGET_BODY = {
         }).catch(() => {});
       }
     }
-    const add = h('button', { type: 'button', class: 'btn small' }, iconEl('plus'), h('span', { text: t('pins.add') }));
+    const add = h('button', { type: 'button', class: 'btn small' }, iconEl('bookmark'), h('span', { text: t('pins.add') }));
     add.addEventListener('click', () => pinPicker(p, ctx));
-    box.append(add);
+    // 0.47.1 (ENTE 10.12.: "Bei Pin: möchte auch neu etwas erstellen können, was direkt gepinnt ist")
+    const fresh = h('button', { type: 'button', class: 'btn small pins-new' }, iconEl('plus'), h('span', { text: t('pins.new') }));
+    fresh.addEventListener('click', () => pinFresh(p, ctx));
+    box.append(h('div', { class: 'btn-row pins-actions' }, add, fresh));
     return box;
   },
 
@@ -786,6 +790,28 @@ export function calcLines(text) {
       return { text: '?', error: String(e.message || e) };
     }
   });
+}
+
+// Something new that is pinned here at once: a card or a note (you stay on the project), or a snippet (pinned once
+// you save it in the snippet form).
+async function pinFresh(p, ctx) {
+  const { path, go, redraw } = ctx;
+  const kind = await actionSheet(t('pins.new.title'), [
+    { label: t('pins.new.card'), detail: t('pins.new.card.hint'), value: 'card', icon: 'vars' },
+    { label: t('pins.new.note'), detail: t('pins.new.note.hint'), value: 'note', icon: 'edit' },
+    { label: t('pins.new.snippet'), detail: t('pins.new.snippet.hint'), value: 'snippet', icon: 'code' },
+  ]);
+  if (!kind) return;
+  const slugOf = (x) => x.slice(x.lastIndexOf('/') + 1).replace(/\.md$/, '');
+  const pin = async (made) => {
+    if (!made) { routeNextTo(null); return; }
+    await pinNew(path, slugOf(made));
+    toast(t('pins.pinned', { project: p.title }), 'ok');
+    redraw();
+  };
+  if (kind === 'card') { routeNextTo(path); await pin(await newCard({ go: () => {} })); }
+  else if (kind === 'note') await pin(await newNote({ project: path }));
+  else { routeNextTo(path); pinNext(path, ['snippet']); newSnippet({ go }); }
 }
 
 function pinPicker(p, ctx) {

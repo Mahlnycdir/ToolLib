@@ -865,6 +865,69 @@ export const removeStep = (path, index) => change(path, (text) => {
   return lines.join('\n');
 });
 
+// 0.47.1 (ENTE 10.12.: "steps sollen bearbeitet werden können"): a step or sub-step gets a new text; its light stays
+const oneLine = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+export const renameStep = (path, index, step) => change(path, (text) => {
+  const line = oneLine(step);
+  const s = sections(text);
+  const i = s.next < 0 || !line ? -1 : stepLine(s, index);
+  if (i < 0) return null;
+  const lines = [...s.lines];
+  const m = lines[i].match(STEP_LINE);
+  if (!m || m[2].trim() === line) return null;
+  lines[i] = `- [${m[1]}] ${line}`;
+  return lines.join('\n');
+});
+export const renameSubStep = (path, index, j, step) => change(path, (text) => {
+  const line = oneLine(step);
+  const s = sections(text);
+  const k = s.next < 0 || !line ? -1 : subLine(s, index, j);
+  if (k < 0) return null;
+  const lines = [...s.lines];
+  const m = lines[k].match(/^([ \t]+)- \[([ xX!>])\] (.*)$/);
+  if (!m || m[3].trim() === line) return null;
+  lines[k] = `${m[1]}- [${m[2]}] ${line}`;
+  return lines.join('\n');
+});
+
+// 0.47.1 (ENTE 10.12.: "möchte steps kopieren können"): a step as Markdown, with its sub-steps and lights, …
+const stepBlock = (step, fresh = false) => {
+  const mark = (x) => MARK_OF[fresh ? 'open' : x.status] ?? ' ';
+  return [`- [${mark(step)}] ${oneLine(step.text)}`, ...(step.subs || []).map((x) => `  - [${mark(x)}] ${oneLine(x.text)}`)];
+};
+export const stepMarkdown = (step) => stepBlock(step).join('\n');
+// … and copied into a project: behind step `after` (−1: at the end). fresh: the copy starts open (lights reset).
+// A sub-step alone ({text, status}) becomes a step of its own. Resolves to the index of the copy (−1: nothing done).
+export async function copyStep(path, step, { after = -1, fresh = false } = {}) {
+  let index = -1;
+  await change(path, (text0) => {
+    if (!oneLine(step?.text)) return null;
+    const block = stepBlock(step, fresh);
+    const { s } = withNext(text0);
+    const lines = [...s.lines];
+    const i = after >= 0 ? stepLine(s, after) : -1;
+    if (i >= 0) {
+      lines.splice(i + blockLength(s, i), 0, ...block);
+      index = after + 1;
+      return lines.join('\n');
+    }
+    // at the end, like addStep
+    let n = 0;
+    let at = s.next + 1;
+    for (let k = s.next + 1; k < s.nextEnd; k++) {
+      if (STEP_LINE.test(s.lines[k])) n++;
+      if (STEP_LINE.test(s.lines[k]) || SUB_LINE.test(s.lines[k])) at = k + 1;
+    }
+    const add = [...block];
+    if (at === s.next + 1) add.unshift('');
+    if (lines[at] === undefined || lines[at].trim() !== '') add.push('');
+    lines.splice(at, 0, ...add);
+    index = n;
+    return lines.join('\n');
+  });
+  return index;
+}
+
 export const saveProjectNotes = (path, notes) => change(path, (text) => {
   const s = sections(text);
   const body = String(notes).replace(/\s+$/, '');
@@ -920,8 +983,29 @@ async function linkWaiting() {
   } catch (e) { console.warn('Could not add to the project in focus', e); }
 }
 
+// 0.47.1 (ENTE 10.12.: "Bei Pin: möchte auch neu etwas erstellen können, was direkt gepinnt ist"): the next node of
+// one of these types that you make joins this project and is pinned there (for ten minutes, once).
+let pinWait = null;
+export function pinNext(path, types = null, ms = 10 * 60e3) { pinWait = path ? { path, types, until: Date.now() + ms } : null; }
+export async function pinNew(projectPath, slug) {
+  await addToProject(projectPath, [slug]);
+  await setPinned(projectPath, slug, true);
+}
+async function pinArrived(path) {
+  const w = pinWait;
+  if (!w || w.until < Date.now()) { pinWait = null; return; }
+  const d = nodeByPath(path);
+  if (!d || d.conflict || d.type === 'project' || (w.types && !w.types.includes(d.type))) return;
+  pinWait = null;
+  try {
+    await pinNew(w.path, d.slug);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('toollib:linked', { detail: [path] }));
+  } catch (e) { console.warn('Could not pin', e); }
+}
+
 export function startAutoLink() {
   return onNoteChange((entries) => {
+    if (pinWait) for (const [path, what] of entries) if (what === 'added' && !path.startsWith('projects/')) setTimeout(() => pinArrived(path), 400);
     if (!focusPath() && !routed) return;
     for (const [path, what] of entries) if (what === 'added' && !path.startsWith('projects/')) waiting.add(path);
     if (!waiting.size) return;

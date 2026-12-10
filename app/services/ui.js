@@ -277,7 +277,7 @@ export function debounce(fn, ms) {
   let waiting = null;
   const d = (...a) => { clearTimeout(t); waiting = a; t = setTimeout(() => { waiting = null; fn(...a); }, ms); };
   d.cancel = () => { clearTimeout(t); waiting = null; };
-  d.flush = () => { if (!waiting) return; clearTimeout(t); const a = waiting; waiting = null; fn(...a); };
+  d.flush = () => { if (!waiting) return undefined; clearTimeout(t); const a = waiting; waiting = null; return fn(...a); };
   return d;
 }
 

@@ -4706,3 +4706,41 @@ li.task.done > .task-text { color: var(--muted); text-decoration: line-through; 
 .cd-calc[hidden] { display: none; }
 .cd-proves[hidden] { display: none; }
 .chip-calc { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+
+/* 0.47.1 steps (ENTE 10.12.: "The step list of a project is shown buggy"): the text gets the width, the light, box and
+   buttons sit on its first line; a long text shows two lines (a tap shows all); the buttons come with the mouse and lie
+   over the end of the row, ⋯ is always there (on a phone only ⋯). The sub-step field is always full width. */
+.project-steps .steps-list > li.step-main { position: relative; align-items: flex-start; gap: 2px; }
+.project-steps .steps-list > li.step-main > .step-grip { height: 34px; }
+.project-steps .steps-list > li.step-main > .light-btn { margin-top: 2px; }
+.project-steps .steps-list label.step-check { flex: none; padding: 7px 8px 0 2px; cursor: pointer; }
+.project-steps .step-text { flex: 1; min-width: 0; padding: 0; margin: 7px 0; line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; cursor: default; }
+.project-steps .step-text.open { display: block; -webkit-line-clamp: unset; line-clamp: none; overflow: visible; }
+.project-steps .steps-list li.done .step-text { color: var(--muted); text-decoration: line-through; }
+.project-steps .steps-list li.s-wait > .step-text { color: color-mix(in srgb, var(--light-wait) 55%, var(--fg)); }
+.project-steps .steps-list li.s-next > .step-text { font-weight: 600; }
+.project-steps .step-main > .step-subcount { flex: none; margin-top: 5px; }
+.project-steps .step-more { flex: none; margin-top: 1px; opacity: .6; }
+.project-steps .step-main:hover .step-more, .project-steps .step-more:focus-visible { opacity: 1; }
+.project-steps .step-tools { position: absolute; right: 34px; top: 1px; display: none; align-items: center; gap: 2px; padding-left: 18px; background: linear-gradient(to right, transparent, var(--bg) 18px); border-radius: 8px; }
+.project-steps .step-tools .icon-btn.small { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .project-steps .step-main:hover > .step-tools, .project-steps .step-main:focus-within > .step-tools { display: flex; }
+}
+/* a step whose job of Claude is under way keeps its glowing sparkle in sight */
+.project-steps .step-main.ai-busy > .step-tools { display: flex; position: static; background: none; padding: 0; }
+.project-steps .step-main.ai-busy > .step-tools > :not(.step-ai) { display: none; }
+@media (hover: hover) and (pointer: fine) { .project-steps .step-main.ai-busy:hover > .step-tools > :not(.step-ai) { display: inline-grid; } }
+.project-steps .steps-sub-wrap { display: block !important; padding: 0 0 6px 40px !important; }
+.project-steps .steps-sub-wrap[hidden] { display: none !important; }
+.project-steps .steps-sub-add { display: block; width: 100%; padding: 4px 0 2px 12px; }
+.project-steps .steps-sub-add[hidden] { display: none; }
+.project-steps .step-sub-input { display: block; width: 100%; min-width: 0; }
+.project-steps .step-sub { align-items: flex-start; gap: 2px; }
+.project-steps .step-sub > .light-btn { margin-top: 0; }
+.project-steps .step-sub label.step-check { padding: 6px 6px 0 0; }
+.project-steps .step-sub input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }
+.project-steps .step-sub .step-text { padding: 0; margin: 4px 0; line-height: 1.4; }
+.project-steps .step-sub.done .step-text { text-decoration: line-through; opacity: .6; }
+.project-steps .step-sub .step-more { width: 26px; height: 26px; }
+.project-steps .step-edit { flex: 1; min-width: 0; height: auto; min-height: 34px; margin: 2px 0; padding: 6px 10px; line-height: 1.4; resize: none; overflow: hidden; font-size: inherit; }

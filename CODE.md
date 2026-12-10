@@ -625,3 +625,16 @@ Entscheidungen (ENTE, 10.12.): ein Typ „Rechnung“ (gelöstes Problem = Rechn
 - **Mehrere rote Fäden** (projects.js): `thread` bleibt der erste (id `main`), weitere in `thread_<id>`, Namen und Dokument in `threads: ["id|Name|dokument"]`. `threadsOf`, `setThread(path, list, id)`, `addThread`, `updateThread`, `removeThread` (der erste wird nur geleert), `mergeThreads`. Oberfläche in 0.48.1.
 - **loom.py 0.47.0**: Karten `calc`/`stuck` mit `kind`, `proves`, `uses`, `solved_by`, `parent`, KI-Feldern; SKILL.md beschreibt sie.
 - sw.js 0.47.0. Test test-047.cjs (19).
+
+## 0.47.1 Bugfixes aus den Loom-Steps (10.12.)
+
+ENTEs sechs Steps im Loom-Projekt „ToolLib“: Bauten löschen und bearbeiten, Step-Liste sieht kaputt aus, Unterschritt anlegen geht nicht (Mac), Neues direkt anpinnen, Steps kopieren, Steps bearbeiten.
+
+- **Step-Liste** (steps-ui.js, styles.css Abschnitt 0.47.1, nur unter `.project-steps`): Licht, Häkchen und ⋯ stehen auf der ersten Zeile, der Text bekommt die Breite, lange Texte zeigen zwei Zeilen (`.step-text`, Tippen klappt auf, `opened`). Der Text liegt nicht mehr im Label des Häkchens (Tippen hakt nicht ab). Claude, „+“ und × liegen in `.step-tools` und erscheinen nur mit der Maus über dem Zeilenende; ⋯ (`.step-more`) hat alles, am Handy nur ⋯. Ein laufender Claude-Auftrag (`ai-busy`) hält sein Funkeln sichtbar.
+- **Unterschritt-Feld:** Ob `.steps-sub-wrap` sichtbar ist, entscheidet jetzt der Code (`wrap.hidden`), nicht mehr eine `:has()`-Regel; die Zeile ist `display: block`, das Feld volle Breite. Vorher war das Feld in Safari ein winziges Flex-Kind (blauer Fokusrahmen, getippter Text unsichtbar).
+- **Bearbeiten:** `editInPlace(el, value, save)` (Doppelklick oder ⋯ › Bearbeiten; Enter behält, Escape bricht ab, Verlassen behält). projects.js `renameStep`, `renameSubStep` ändern nur den Text, das Licht bleibt.
+- **Kopieren:** ⋯ › Kopieren: als Text (`stepMarkdown`, Markdown-Liste mit Unterschritten und Lichtern), darunter verdoppeln oder in ein anderes Projekt (`copyStep(path, step, { after, fresh })`, Kopien starten offen). Unterschritt › „Als eigenen Schritt“.
+- **Entfernen** mit Rückgängig (Schritt mit Unterschritten und Licht an seinen Platz; Unterschritt ebenso).
+- **Pins:** „Neu, angepinnt“ im Pins-Widget (project-board.js `pinFresh`): Karte oder Notiz (man bleibt im Projekt) oder Snippet (`pinNext(path, ['snippet'])`: das nächste neue Snippet in zehn Minuten kommt ins Projekt und wird angepinnt). projects.js `pinNew`.
+- **Bauten** (workshop-view.js): im Kopf „Bearbeiten“ (Titel, Art, Projekt; Projektwechsel nimmt den Bau aus dem alten und fügt ihn ins neue) und Löschen (delete-node.js `askDelete`: Papierkorb, Rückgängig). ui.js `debounce().flush()` gibt jetzt das Promise zurück, damit vorher alles gespeichert ist.
+- sw.js 0.47.1. Test test-0471.cjs (30).

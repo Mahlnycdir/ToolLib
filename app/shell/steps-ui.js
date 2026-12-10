@@ -12,13 +12,17 @@
 //   lightButton(p, i, { path, redraw, after })  the light of one step as a button that changes it
 //     after    after a step turned green or yellow: (project, status) → shows a hint; default: the next step here
 //
+// 0.47.1 (ENTE 10.12.): long texts show two lines (a tap shows all), a step is edited in place (double-click or ⋯),
+// copied (as text, below as a new step, into another project), removed with Undo; the buttons appear with the
+// mouse, ⋯ has everything (on a phone only ⋯). The field for a new sub-step no longer depends on a :has() rule.
+//
 // For Python readers: the lights are stored in the Markdown itself ("- [!]", "- [>]", "- [x]", "- [ ]"); the
 // functions only change one line of the file (projects.js setStepStatus, toggleStep).
-import { h, toast, actionSheet } from '../services/ui.js';
+import { h, toast, actionSheet, copyText } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { stepJob } from '../services/ai.js';
 import { t } from '../i18n/i18n.js';
-import { addStep, loadProject, moveStep, nextUp, removeStep, setStepStatus, toggleStep, addSubStep, toggleSubStep, setSubStepStatus, removeSubStep, moveSubStep } from '../services/projects.js';
+import { addStep, loadProject, moveStep, nextUp, removeStep, setStepStatus, toggleStep, addSubStep, toggleSubStep, setSubStepStatus, removeSubStep, moveSubStep, renameStep, renameSubStep, copyStep, stepMarkdown, projects } from '../services/projects.js';
 import { draggable, dropZone, half } from './drag.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
@@ -55,13 +59,86 @@ const unfolded = new Set();
 const folded = new Set();
 const foldKey = (path, s) => `${path}#${s.text}`;
 const adding = new Set();   // steps whose "sub-step …" field stays open after Enter (to type several)
+const opened = new Set();   // 0.47.1: long texts shown in full (otherwise two lines)
 const isFolded = (path, s) => folded.has(foldKey(path, s)) || (s.status === 'done' && !unfolded.has(foldKey(path, s)));
 
-// The sub-steps of step i: a smaller list under it, with a line on the left; tick, light, up/down, remove, add.
+// 0.47.1 (ENTE 10.12.: "steps sollen bearbeitet werden können"): the text of a step in place. A long text shows two
+// lines; a tap shows all of it (and folds it again). Double-click, or "Edit" in the menu, edits it right there:
+// Enter keeps, Escape cancels, leaving the field keeps.
+function stepText(text, key, { onEdit }) {
+  const el = h('span', { class: `step-text${opened.has(key) ? ' open' : ''}`, text, title: text });
+  el.addEventListener('click', () => {
+    if (el.classList.contains('open')) { el.classList.remove('open'); opened.delete(key); return; }
+    if (el.scrollHeight > el.clientHeight + 2) { el.classList.add('open'); opened.add(key); }
+  });
+  el.addEventListener('dblclick', (e) => { e.preventDefault(); onEdit(); });
+  return el;
+}
+export function editInPlace(el, value, save) {
+  const area = h('textarea', { class: 'field step-edit', rows: '1', enterkeyhint: 'done', 'aria-label': t('steps.edit') });
+  area.value = value;
+  const fit = () => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight + 2}px`; };
+  let done = false;
+  const finish = async (keepIt) => {
+    if (done) return;
+    done = true;
+    const v = area.value.replace(/\s+/g, ' ').trim();
+    if (keepIt && v && v !== value) await save(v);
+    else area.replaceWith(el);
+  };
+  area.addEventListener('input', fit);
+  area.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); finish(true); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+  });
+  area.addEventListener('blur', () => finish(true));
+  // a drag must not start from the field
+  area.addEventListener('pointerdown', (e) => e.stopPropagation());
+  el.replaceWith(area);
+  fit();
+  area.focus();
+  area.setSelectionRange(area.value.length, area.value.length);
+  return area;
+}
+
+const copied = (ok) => toast(t(ok ? 'steps.copied' : 'node.copyFailed'), ok ? 'ok' : 'error');
+// 0.47.1 (ENTE 10.12.: "möchte steps kopieren können"): copy a step (with its sub-steps) as text, right below as a
+// new step, or into another project. Copies start open.
+async function copyMenu(p, step, { path, redraw, after }) {
+  const others = projects().filter((x) => x.path !== path && !x.conflict && x.state !== 'done');
+  const pick = await actionSheet(t('steps.copy.title', { step: step.text }), [
+    { label: t('steps.copy.text'), detail: t('steps.copy.text.hint'), value: 'text', icon: 'copy' },
+    { label: t('steps.copy.here'), detail: t('steps.copy.here.hint'), value: 'here', icon: 'plus' },
+    ...(others.length ? ['-', ...others.map((x) => ({ label: t('steps.copy.to', { project: x.title }), value: x.path, icon: 'target' }))] : []),
+  ]);
+  if (!pick) return;
+  if (pick === 'text') { copied(await copyText(stepMarkdown(step))); return; }
+  if (pick === 'here') { await copyStep(path, step, { after, fresh: true }); toast(t('steps.copy.done.here'), 'ok'); redraw(); return; }
+  const target = others.find((x) => x.path === pick);
+  await copyStep(pick, step, { fresh: true });
+  toast(t('steps.copy.done.to', { project: target?.title || '' }), 'ok', 5000, { label: t('steps.copy.open'), run: () => { location.hash = `#/n/${pick.split('/').map(encodeURIComponent).join('/')}`; } });
+}
+
+// Removing a step (with its sub-steps) can be undone: it comes back where it was, with its lights.
+async function removeWithUndo(path, i, step, redraw) {
+  await removeStep(path, i);
+  redraw();
+  toast(t('steps.removed', { step: step.text.slice(0, 60) }), 'ok', 8000, { label: t('delete.undo'), run: async () => {
+    const at = await copyStep(path, step, { after: i - 1 });
+    if (i === 0 && at > 0) await moveStep(path, at, 0, 'before');
+    redraw();
+  } });
+}
+
+const moreBtn = (label, cls = '') => h('button', { type: 'button', class: `icon-btn small step-more no-drag ${cls}`, title: t('steps.more'), 'aria-label': `${t('steps.more')}: ${label}`, 'aria-haspopup': 'menu', html: icon('more') });
+
+// The sub-steps of step i: a smaller list under it, with a line on the left; tick, light, ⋯ (edit, copy, up, down,
+// remove), add.
 function subList(p, i, { path, redraw }) {
   const s = p.steps[i];
   const ul = h('ul', { class: 'steps-subs', 'aria-label': t('steps.subs', { step: s.text }) });
-  (s.subs || []).forEach((x, j) => {
+  const subs = s.subs || [];
+  subs.forEach((x, j) => {
     const box = h('input', { type: 'checkbox', checked: x.status === 'done' ? true : null, 'aria-label': x.text });
     box.addEventListener('change', async () => { await toggleSubStep(path, i, j); redraw(); });
     const dot = h('button', { type: 'button', class: 'light-btn small no-drag', title: t('steps.light.change'), 'aria-label': `${t('steps.light.change')}: ${x.text}` }, light(x.status));
@@ -69,17 +146,34 @@ function subList(p, i, { path, redraw }) {
       const pick = await actionSheet(x.text, LIGHTS.map((st) => ({ label: t(`steps.light.${st}`), value: st, icon: 'dot', color: LIGHT_HEX[st] })));
       if (pick && pick !== x.status) { await setSubStepStatus(path, i, j, pick); redraw(); }
     });
-    const up = h('button', { type: 'button', class: 'icon-btn small step-sub-up', title: t('doc.up'), 'aria-label': `${t('doc.up')}: ${x.text}`, html: icon('chevronUp') });
-    up.addEventListener('click', async () => { if (await moveSubStep(path, i, j, -1)) redraw(); });
-    up.disabled = j === 0;
-    const del = h('button', { type: 'button', class: 'icon-btn small step-del', 'aria-label': `${t('action.remove')}: ${x.text}`, title: t('action.remove'), html: icon('close') });
-    del.addEventListener('click', async () => { await removeSubStep(path, i, j); redraw(); });
-    ul.append(h('li', { class: `step-sub s-${x.status}${x.status === 'done' ? ' done' : ''}` }, dot, h('label', {}, box, h('span', { text: x.text })), up, del));
+    const edit = () => editInPlace(text, x.text, async (v) => { await renameSubStep(path, i, j, v); redraw(); });
+    const text = stepText(x.text, `${path}#${i}.${j}#${x.text}`, { onEdit: edit });
+    const more = moreBtn(x.text);
+    more.addEventListener('click', async () => {
+      const pick = await actionSheet(x.text, [
+        { label: t('steps.edit'), value: 'edit', icon: 'edit' },
+        { label: t('steps.copy.text'), value: 'copy', icon: 'copy' },
+        { label: t('steps.sub.toStep'), detail: t('steps.sub.toStep.hint'), value: 'step', icon: 'plus' },
+        { label: t('doc.up'), value: 'up', icon: 'chevronUp', disabled: j === 0 },
+        { label: t('doc.down'), value: 'down', icon: 'chevronDown', disabled: j === subs.length - 1 },
+        '-',
+        { label: t('action.remove'), value: 'remove', icon: 'trash', danger: true },
+      ]);
+      if (pick === 'edit') edit();
+      else if (pick === 'copy') copied(await copyText(x.text));
+      else if (pick === 'step') { await copyStep(path, { text: x.text, status: 'open' }, { after: i }); toast(t('steps.copy.done.here'), 'ok'); redraw(); }
+      else if (pick === 'up' || pick === 'down') { if (await moveSubStep(path, i, j, pick === 'up' ? -1 : 1)) redraw(); }
+      else if (pick === 'remove') {
+        await removeSubStep(path, i, j); redraw();
+        toast(t('steps.removed', { step: x.text.slice(0, 60) }), 'ok', 8000, { label: t('delete.undo'), run: async () => { await addSubStep(path, i, x.text); for (let k = subs.length - 1; k > j; k--) await moveSubStep(path, i, k, -1); if (x.status !== 'open') await setSubStepStatus(path, i, j, x.status); redraw(); } });
+      }
+    });
+    ul.append(h('li', { class: `step-sub s-${x.status}${x.status === 'done' ? ' done' : ''}` }, dot, h('label', { class: 'step-check' }, box), text, more));
   });
   const input = h('input', { class: 'field step-sub-input', type: 'text', placeholder: t('steps.sub.add'), 'aria-label': t('steps.sub.addTo', { step: s.text }), enterkeyhint: 'done' });
   input.addEventListener('keydown', async (e) => {
-    if (e.key === 'Escape') { adding.delete(foldKey(path, s)); input.closest('.steps-sub-add')?.setAttribute('hidden', ''); return; }
-    if (e.key !== 'Enter' || !input.value.trim()) return;
+    if (e.key === 'Escape') { adding.delete(foldKey(path, s)); const box = input.closest('.steps-sub-add'); box?.setAttribute('hidden', ''); const wrap = box?.closest('.steps-sub-wrap'); if (wrap && !subs.length) wrap.hidden = true; return; }
+    if (e.key !== 'Enter' || e.isComposing || !input.value.trim()) return;
     e.preventDefault();
     const v = input.value;
     input.value = '';
@@ -109,8 +203,6 @@ export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {}
         await changed(s.status === 'done' ? 'open' : 'done');
         redraw();
       });
-      const del = h('button', { type: 'button', class: 'icon-btn small step-del', 'aria-label': `${t('action.remove')}: ${s.text}`, title: t('action.remove'), html: icon('close') });
-      del.addEventListener('click', async () => { await removeStep(path, i); redraw(); });
       const grip = h('span', { class: 'step-grip', title: t('steps.drag'), 'aria-hidden': 'true', html: icon('grip') });
       // sub-steps (0.40.4): a count to fold them, "+" to add one
       const subs = s.subs || [];
@@ -121,9 +213,39 @@ export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {}
       const addSub = h('button', { type: 'button', class: 'icon-btn small step-addsub no-drag', title: t('steps.sub.add'), 'aria-label': t('steps.sub.addTo', { step: s.text }), html: icon('plus') });
       // 0.42 "Claude macht diesen Schritt": a sparkle on open steps; it glows while a job of Claude waits for this step
       const aiBusy = s.status !== 'done' && !!stepJob(path, s.text);
+      const openAi = async () => { (await import('./ai-ui.js')).openStepWork({ path, index: i, go: (x) => { location.hash = x; }, redraw }); };
       const ai = s.status === 'done' ? null : h('button', { type: 'button', class: `icon-btn small step-ai no-drag${aiBusy ? ' on' : ''}`, title: t(aiBusy ? 'ai.step.pending' : 'ai.step.btn'), 'aria-label': `${t('ai.step.btn')}: ${s.text}`, html: icon('sparkle') });
-      ai?.addEventListener('click', async () => { (await import('./ai-ui.js')).openStepWork({ path, index: i, go: (x) => { location.hash = x; }, redraw }); });
-      const row = h('li', { class: `step-main s-${s.status}${s.status === 'done' ? ' done' : ''}${subs.length ? ' has-subs' : ''}`, dataset: { step: String(i) } }, grip, dot, h('label', {}, box, h('span', { text: s.text })), count, ai, addSub, del);
+      ai?.addEventListener('click', openAi);
+      const del = h('button', { type: 'button', class: 'icon-btn small step-del no-drag', 'aria-label': `${t('action.remove')}: ${s.text}`, title: t('action.remove'), html: icon('close') });
+      del.addEventListener('click', () => removeWithUndo(path, i, s, redraw));
+      // 0.47.1: the text wraps beside the light (two lines, a tap shows all); the buttons come with the mouse (or ⋯)
+      const edit = () => editInPlace(text, s.text, async (v) => {
+        const k = foldKey(path, s);
+        if (unfolded.delete(k)) unfolded.add(`${path}#${v}`);
+        if (folded.delete(k)) folded.add(`${path}#${v}`);
+        await renameStep(path, i, v); redraw();
+      });
+      const text = stepText(s.text, `${path}#${s.text}`, { onEdit: edit });
+      const more = moreBtn(s.text);
+      const wrap = h('li', { class: 'steps-sub-wrap' });
+      const openAdd = () => { adding.add(foldKey(path, s)); wrap.hidden = false; addBox.hidden = false; subInput.focus(); };
+      more.addEventListener('click', async () => {
+        const pick = await actionSheet(s.text, [
+          { label: t('steps.edit'), value: 'edit', icon: 'edit' },
+          { label: t('steps.sub.add.menu'), value: 'sub', icon: 'plus' },
+          { label: t('steps.copy'), detail: t('steps.copy.hint'), value: 'copy', icon: 'copy' },
+          ...(s.status === 'done' ? [] : [{ label: t('ai.step.btn'), value: 'ai', icon: 'sparkle' }]),
+          '-',
+          { label: t('action.remove'), detail: subs.length ? t('steps.remove.subs', { n: subs.length }) : '', value: 'remove', icon: 'trash', danger: true },
+        ]);
+        if (pick === 'edit') edit();
+        else if (pick === 'sub') openAdd();
+        else if (pick === 'copy') copyMenu(p, s, { path, redraw, after: i });
+        else if (pick === 'ai') openAi();
+        else if (pick === 'remove') removeWithUndo(path, i, s, redraw);
+      });
+      const tools = h('span', { class: 'step-tools' }, ai, addSub, del);
+      const row = h('li', { class: `step-main s-${s.status}${s.status === 'done' ? ' done' : ''}${subs.length ? ' has-subs' : ''}${aiBusy ? ' ai-busy' : ''}`, dataset: { step: String(i) } }, grip, dot, h('label', { class: 'step-check' }, box), text, count, tools, more);
       // drag a step onto another: it goes in front of or behind it (the upper or lower half)
       draggable(row, { data: { kind: 'step', path, i }, label: s.text });
       dropZone(row, {
@@ -133,9 +255,12 @@ export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {}
       });
       list.append(row);
       const { ul, input: subInput } = subList(p, i, { path, redraw });
-      const addBox = h('div', { class: 'steps-sub-add', hidden: adding.has(foldKey(path, s)) ? null : true }, subInput);
-      const wrap = h('li', { class: 'steps-sub-wrap', hidden: fold && subs.length ? true : null }, subs.length ? ul : null, addBox);
-      addSub.addEventListener('click', () => { adding.add(foldKey(path, s)); wrap.hidden = false; addBox.hidden = false; subInput.focus(); });
+      const isAdding = adding.has(foldKey(path, s));
+      const addBox = h('div', { class: 'steps-sub-add', hidden: isAdding ? null : true }, subInput);
+      // 0.47.1: shown or not is decided here, not by a :has() rule (Safari did not show the field: ENTE 10.12.)
+      wrap.hidden = !((subs.length && !fold) || isAdding);
+      wrap.append(...(subs.length ? [ul] : []), addBox);
+      addSub.addEventListener('click', openAdd);
       list.append(wrap);
     });
     if (compact && done) {

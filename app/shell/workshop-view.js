@@ -12,11 +12,11 @@ import { h, toast, confirmDialog, debounce, copyText, modal, promptDialog } from
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { allNodes, nodeByPath, refreshNode, onNodesChange } from '../services/search.js';
-import { getNode, readNodeText, writeNode, setField, yamlValue, slugify } from '../services/nodes.js';
+import { getNode, readNodeText, writeNode, setField, removeField, yamlValue, slugify } from '../services/nodes.js';
 import { KNOWLEDGE, exists } from '../services/storage.js';
 import { noteChange } from '../services/sync.js';
 import { announce } from '../services/channel.js';
-import { projects, addToProject, addLink, addProjectBlock, skipAutoLink } from '../services/projects.js';
+import { projects, addToProject, removeFromProject, addLink, addProjectBlock, skipAutoLink } from '../services/projects.js';
 import { newBlockId } from '../services/widget-store.js';
 import { pathsOf } from '../services/paths.js';
 import {
@@ -130,6 +130,30 @@ function toolCard(x, { onRemove } = {}) {
     extLink(x.url, [iconEl('external'), h('b', { text: x.name })], 'ws-tool-name'),
     h('span', { class: 'muted small', text: toolWhat(x) }), h('div', { class: 'btn-row' }, hang, rm));
 }
+// 0.47.1: title, kind and project of a build → { title, kind, project } or null
+async function editBuildDialog(b, proj) {
+  const title = h('input', { class: 'field', id: 'ws-edit-title', type: 'text', maxlength: '120', value: b.title });
+  const kind = h('select', { class: 'field', id: 'ws-edit-kind' }, ...KINDS.map((k) => h('option', { value: k, text: t(`ws.kind.${k}`) })));
+  kind.value = b.kind;
+  const list = projects().filter((p) => (p.state !== 'done' || p.path === proj?.path) && !p.conflict);
+  const project = h('select', { class: 'field', id: 'ws-edit-project' }, h('option', { value: '', text: t('ws.project.none') }), ...list.map((p) => h('option', { value: p.path, text: p.title })));
+  project.value = proj?.path || '';
+  const read = () => (title.value.trim() ? { title: title.value.trim(), kind: kind.value, project: project.value } : undefined);
+  return modal({
+    title: t('ws.edit.title'),
+    body: h('div', { class: 'form ws-edit-form' },
+      h('label', { class: 'set-field', for: 'ws-edit-title' }, h('span', { class: 'field-label', text: t('ws.title') }), title),
+      h('div', { class: 'ws-row2' },
+        h('label', { class: 'set-field', for: 'ws-edit-kind' }, h('span', { class: 'field-label', text: t('ws.kind') }), kind),
+        h('label', { class: 'set-field', for: 'ws-edit-project' }, h('span', { class: 'field-label', text: t('ws.project') }), project))),
+    actions: [{ label: t('action.cancel'), value: null }, { label: t('action.save'), kind: 'primary', value: read }],
+    onOpen: (content, close) => {
+      title.addEventListener('keydown', (e) => { if (e.key === 'Enter' && read()) { e.preventDefault(); close(read()); } });
+      setTimeout(() => { title.focus(); title.select(); }, 60);
+    },
+  });
+}
+
 async function pickProject(title, { none = false } = {}) {
   const list = projects().filter((p) => p.state !== 'done');
   if (!list.length) { toast(t('ws.noProjects'), 'info', 4000); return null; }
@@ -260,7 +284,36 @@ export async function renderBuild(main, path, ctx) {
     toast(t('ws.attached', { project: p.title }), 'ok');
     setTimeout(() => window.dispatchEvent(new HashChangeEvent('hashchange')), 900);
   });
-  main.append(pageHead({ kicker: `${t('module.workshop.name')} · ${t(`ws.kind.${b.kind}`)}${tpl ? ` · ${nameOf(tpl)}` : ''}`, title: b.title, actions: [projBtn, widgetBtn, copyBtn] }));
+  // 0.47.1 (ENTE 10.12.: "not possible to delete builds … Also to edit certain properties of the build project"):
+  // title, kind and project in one dialog; delete goes to the trash with Undo, like every node
+  const editBtn = h('button', { type: 'button', class: 'btn ws-edit', title: t('ws.edit.title') }, iconEl('edit'), h('span', { text: t('ws.edit') }));
+  editBtn.addEventListener('click', async () => {
+    await flush.flush();
+    const v = await editBuildDialog(b, proj);
+    if (!v) return;
+    try {
+      const was = proj?.path || '';
+      let x = await readNodeText(path);
+      x = setField(x, 'title', JSON.stringify(v.title));
+      x = setField(x, 'kind', v.kind);
+      x = v.project ? setField(x, 'project', JSON.stringify(v.project)) : removeField(x, 'project');
+      await writeNode(path, x);
+      await saved(path);
+      if (v.project !== was) {
+        if (was) await removeFromProject(was, b.slug).catch(() => {});
+        if (v.project) await addToProject(v.project, [b.slug]).catch(() => {});
+      }
+      toast(t('ws.edited'), 'ok');
+      if (ctx.isCurrent()) window.dispatchEvent(new HashChangeEvent('hashchange'));
+    } catch (e) { toast(String(e.message || e), 'error', 5000); }
+  });
+  const delBtn = h('button', { type: 'button', class: 'btn ws-delete', title: t('ws.delete'), 'aria-label': t('ws.delete') }, iconEl('trash'));
+  delBtn.addEventListener('click', async () => {
+    await flush.flush();
+    const { askDelete } = await import('./delete-node.js');
+    await askDelete(path, { go: ctx.go, title: b.title });
+  });
+  main.append(pageHead({ kicker: `${t('module.workshop.name')} · ${t(`ws.kind.${b.kind}`)}${tpl ? ` · ${nameOf(tpl)}` : ''}`, title: b.title, actions: [projBtn, widgetBtn, copyBtn, editBtn, delBtn] }));
 
   const sumBox = h('section', { class: 'card ws-sum', 'aria-live': 'polite' });
   const cutBox = h('section', { class: 'card ws-cut' });
