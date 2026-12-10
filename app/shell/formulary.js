@@ -14,7 +14,7 @@ import { inline } from './markdown.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 
-export const CARD_TYPES = new Set(['formula', 'definition', 'theorem', 'convention', 'term', 'topic']);
+export const CARD_TYPES = new Set(['formula', 'definition', 'theorem', 'convention', 'term', 'topic', 'calc', 'stuck']);
 export const AREA_ORDER = ['physics', 'math', 'numerics', 'electronics'];
 export const isCard = (d) => d && CARD_TYPES.has(d.type) && !d.conflict;
 export const areaLabel = (a) => (t(`area.${a}`) === `area.${a}` ? a : t(`area.${a}`));
@@ -41,11 +41,14 @@ const linkList = (list, lang) => h('div', { class: 'related card-links' }, list.
 
 // ------------------------------------------------------------------ in the node view
 // Chips under the title: the card's topics, each linking to its overview card.
+// 0.47: a Rechnung says first what it is (proof, derivation, solution, calculation).
+export const CALC_KINDS = ['proof', 'derivation', 'solution', 'calc'];
 export function topicChips(d) {
-  return (d.topics || []).filter((id) => id !== d.slug).map((id) => {
+  const art = d.type === 'calc' ? [h('span', { class: 'chip chip-calc', text: t(`calc.kind.${CALC_KINDS.includes(d.kind) ? d.kind : 'calc'}`) })] : [];
+  return [...art, ...(d.topics || []).filter((id) => id !== d.slug).map((id) => {
     const tc = topicCard(id);
     return tc ? h('a', { class: 'chip chip-topic', href: hrefOf(tc.path), text: titleIn(tc) }) : h('span', { class: 'chip', text: id });
-  });
+  })];
 }
 
 // Slugs the node view should not list again under "Related".
@@ -77,6 +80,17 @@ export function cardSections(node, d, lang = getLang()) {
   if (from.length) out.push(h('h2', { class: 'follows-from', text: t('formulary.from') }), linkList(from, lang));
   const conv = (d.conventions || []).map(nodeBySlug).filter(Boolean);
   if (conv.length) out.push(h('h2', { class: 'uses-conventions', text: t('formulary.conventions') }), linkList(conv, lang));
+  // 0.47: what a Rechnung (or any card) uses, the statement a proof proves, the Rechnung that solved a Hänger,
+  // and where a topic sits: the topic above it and the topics inside it
+  const list = (slugs, key, cls) => { const xs = (slugs || []).map(nodeBySlug).filter(Boolean); if (xs.length) out.push(h('h2', { class: cls, text: t(key) }), linkList(xs, lang)); };
+  list(d.proves, 'formulary.proves', 'card-proves');
+  list(d.uses, 'formulary.uses', 'card-uses');
+  list(d.solvedBy, 'formulary.solvedBy', 'card-solved');
+  if (d.type === 'topic') {
+    list(d.parents, 'formulary.parent', 'topic-parent');
+    const subs = allNodes().filter((x) => x.type === 'topic' && !x.conflict && (x.parents || []).includes(d.slug)).sort(byTitle);
+    if (subs.length) out.push(h('h2', { class: 'topic-subs', text: t('formulary.subtopics') }), linkList(subs, lang));
+  }
   if (d.type === 'topic') {
     const named = new Set(linksOf({ meta: {}, body: node.body }));
     const rest = membersOf(d.slug).filter((x) => !named.has(x.slug)).sort(byTitle);

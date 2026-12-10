@@ -72,7 +72,7 @@ export const BUILTIN_SKILLS = [
 
 // ------------------------------------------------------------------ built-in collections
 export const BUILTIN_COLLECTIONS = [
-  { id: 'formulary', builtin: true, title: 'Formulary', title_de: 'Formelsammlung', color: 'rose', icon: 'vars', match: ['formula', 'convention', 'definition', 'theorem', 'topic'], skills: ['latex', 'text', 'sources', 'connect'], view: '#/m/formulary' },
+  { id: 'formulary', builtin: true, title: 'Formulary', title_de: 'Formelsammlung', color: 'rose', icon: 'vars', match: ['formula', 'convention', 'definition', 'theorem', 'topic', 'calc', 'stuck'], skills: ['latex', 'text', 'sources', 'connect'], view: '#/m/formulary' },
   { id: 'cheatsheet', builtin: true, title: 'Cheatsheet', title_de: 'Spickzettel', color: 'sky', icon: 'book', match: ['snippet', 'recipe'], skills: ['code', 'text', 'steps', 'sources'], view: '#/m/cheatsheet' },
   { id: 'terms', builtin: true, title: 'Terms', title_de: 'Begriffe', color: 'violet', icon: 'translate', match: ['term'], skills: ['text', 'sources', 'connect'], view: '#/m/formulary' },
   { id: 'parts', builtin: true, title: 'Parts', title_de: 'Bauteile', color: 'yellow', icon: 'chip', match: ['part', 'pin_map', 'rule'], skills: ['photo', 'pins', 'datasheet', 'place', 'shopping'] },

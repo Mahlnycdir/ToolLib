@@ -62,6 +62,16 @@ A card holds **one** thing: one formula, one definition, one theorem, one term. 
 (`derived_from`), not a longer card. Cards go into collections: formulary (`formula`, `definition`, `theorem`,
 `convention`, `topic`), terms (`term`), cheatsheet (`snippet`, `recipe`).
 
+**Rechnung and Hänger (since 0.47).** What is too long for a card goes into a Rechnung (`"type": "calc"`) with a
+`"kind"`: `proof` (with `"proves": [statement]`), `derivation`, `solution` (a solved problem: start the body with the
+task) or `calc`. Its steps name the cards they use with `[[slug]]` in the text (counted as "uses") or `"uses": [...]`.
+A Hänger (`"type": "stuck"`) is where he is stuck: situation, goal, tried, stuck at, hunch; once solved,
+`"solved_by": [calc]`. A topic can sit in a topic above it: `"parent": [topic]`.
+
+**For the AI (since 0.47), on any card:** `"needs"` (assumptions, structures), `"gives"` (what you get), `"use_when"`
+(situations where it helps): lists of short phrases in words, not LaTeX; pitfalls as `## Pitfalls` with one `::: en` /
+`::: de` block of `- ` lines in the body.
+
 - **His conventions.** Before writing physics cards read the conventions (`loom topics`, then e.g. `loom show model-3450`,
   `gamma-matrices-2d`, `metric`, `chirality-2d`) and write in them. Name the ones a card relies on in `conventions`.
 - **Both languages**, short: a `::: en` and a `::: de` block around one or two sentences; the formulas themselves in

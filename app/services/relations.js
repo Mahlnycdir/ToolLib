@@ -27,7 +27,11 @@ import { announce } from './channel.js';
 //   member     from is a project and holds to
 //   cite       from (a page or note) cites the source to with [@to]
 //   page       from is a page of the library to
-export const KINDS = ['link', 'derived', 'convention', 'member', 'cite', 'page'];
+//   uses       from (a Rechnung, its steps, or any card) uses to (0.47, `uses`; [[to]] inside a Rechnung counts as uses)
+//   proves     from is a proof (a Rechnung of the kind proof) of the statement to (`proves`)
+//   solved     from is a Hänger solved by the Rechnung to (`solved_by`)
+//   parent     from is a topic inside the topic to (`parent`)
+export const KINDS = ['link', 'derived', 'convention', 'member', 'cite', 'page', 'uses', 'proves', 'solved', 'parent'];
 
 // ------------------------------------------------------------------ the graph, built on demand and kept
 let cache = null;           // { nodes: Map slug → summary, out: Map slug → [edge], in: Map slug → [edge], missing: Map slug → Set }
@@ -62,13 +66,17 @@ function build() {
     inn.get(to).push(e);
   };
   for (const d of nodes.values()) {
-    const special = new Set([...(d.derived || []), ...(d.conventions || [])]);
+    const special = new Set([...(d.derived || []), ...(d.conventions || []), ...(d.uses || []), ...(d.proves || []), ...(d.solvedBy || []), ...(d.parents || [])]);
     for (const s of d.derived || []) add(d.slug, s, 'derived');
+    for (const s of d.uses || []) add(d.slug, s, 'uses');
+    for (const s of d.proves || []) add(d.slug, s, 'proves');
+    for (const s of d.solvedBy || []) add(d.slug, s, 'solved');
+    for (const s of d.parents || []) add(d.slug, s, 'parent');
     for (const s of d.conventions || []) add(d.slug, s, 'convention');
     for (const s of d.cites || []) add(d.slug, s, 'cite');
     if (d.type === 'page' && d.library) add(d.slug, d.library, 'page');
     // a plain link is not counted twice when it is already a "follows from" or a convention
-    for (const s of d.links || []) if (!special.has(s)) add(d.slug, s, d.type === 'project' ? 'member' : 'link');
+    for (const s of d.links || []) if (!special.has(s)) add(d.slug, s, d.type === 'project' ? 'member' : d.type === 'calc' ? 'uses' : 'link');
   }
   return { nodes, out, in: inn, missing };
 }

@@ -9,7 +9,8 @@ e.g. ~/Knowledge), writes cards, notes, pages, steps and links in exactly Loom's
 
 Only the Python standard library. Usage (python3 loom.py --help for all):
   status | pull | find <text> | show <slug> | projects | project <slug> | collections | topics
-  card <spec.json|->            new card (formula, definition, theorem, convention, term, topic, snippet, recipe)
+  card <spec.json|->            new card (formula, definition, theorem, convention, term, topic, snippet, recipe,
+                                calc = Rechnung: proof, derivation, solution, calc; stuck = Hänger)
   note <project> --title T --body FILE|-
   page <project> --title T --body FILE|- [--chapter TITLE]       a page in the project's book
   edit <slug> --body FILE|-      replace the text of a node (front matter stays)
@@ -22,11 +23,15 @@ Only the Python standard library. Usage (python3 loom.py --help for all):
 import argparse, datetime, hashlib, json, os, re, socket, subprocess, sys, unicodedata
 from pathlib import Path
 
-VERSION = '0.43.2'
+VERSION = '0.47.0'
 CARD_DIRS = {'formula': 'formulas', 'definition': 'formulas', 'theorem': 'formulas', 'convention': 'conventions',
-             'topic': 'topics', 'term': 'terms', 'snippet': 'snippets', 'recipe': 'recipes'}
+             'topic': 'topics', 'term': 'terms', 'snippet': 'snippets', 'recipe': 'recipes',
+             'calc': 'calcs', 'stuck': 'stuck'}   # 0.47: Rechnung, Hänger (the app's reader-cards.js uses the same folders)
 COLLECTION_OF = {'formula': 'formulary', 'definition': 'formulary', 'theorem': 'formulary', 'convention': 'formulary',
-                 'topic': 'formulary', 'term': 'terms', 'snippet': 'cheatsheet', 'recipe': 'cheatsheet'}
+                 'topic': 'formulary', 'term': 'terms', 'snippet': 'cheatsheet', 'recipe': 'cheatsheet',
+                 'calc': 'formulary', 'stuck': 'formulary'}
+CALC_KINDS = ('proof', 'derivation', 'solution', 'calc')
+AI_FIELDS = ('needs', 'gives', 'use_when')   # 0.47, hub-gehirn.md H3: in words, one item each
 AREAS = ('physics', 'math', 'numerics', 'electronics')
 STATUS_MARK = {'open': ' ', 'next': '!', 'wait': '>', 'done': 'x'}
 MARK_STATUS = {' ': 'open', '!': 'next', '>': 'wait', 'x': 'done', 'X': 'done'}
@@ -432,6 +437,7 @@ def cmd_project(a):
 
 def cmd_collections(a):
     print('formulary  (formula, definition, theorem, convention, topic)  nodes/formulas, nodes/conventions, nodes/topics')
+    print('           (calc: proof, derivation, solution, calc; stuck)      nodes/calcs, nodes/stuck')
     print('terms      (term)                                             nodes/terms')
     print('cheatsheet (snippet, recipe)                                  nodes/snippets, nodes/recipes')
 
@@ -455,7 +461,7 @@ def build_card(spec, idx, k):
     if slug in idx.nodes:
         raise LoomError(f'"{slug}" exists already ({idx.nodes[slug]["path"]}): edit it, or give another slug')
     missing = []
-    for f in ('topic', 'links', 'derived_from', 'conventions'):
+    for f in ('topic', 'links', 'derived_from', 'conventions', 'uses', 'proves', 'solved_by', 'parent'):
         for s in spec.get(f) or []:
             if s not in idx.nodes:
                 missing.append(f'{f}: {s}')
@@ -465,8 +471,13 @@ def build_card(spec, idx, k):
     head = [f'type: {kind}', f'title: {q(title)}']
     if spec.get('title_de'):
         head.append(f'title_de: {q(spec["title_de"])}')
-    if kind in ('formula', 'definition', 'theorem', 'convention', 'topic', 'term') and area:
+    if kind in ('formula', 'definition', 'theorem', 'convention', 'topic', 'term', 'calc', 'stuck') and area:
         head.append(f'area: {qlist(area)}')
+    if kind == 'calc':
+        art = str(spec.get('kind') or 'calc')
+        if art not in CALC_KINDS:
+            raise LoomError(f'a calc has a kind: {", ".join(CALC_KINDS)}')
+        head.append(f'kind: {art}')
     if kind == 'topic' and spec.get('order') is not None:
         head.append(f'order: {int(spec["order"])}')
     if kind in ('snippet', 'recipe'):
@@ -475,6 +486,15 @@ def build_card(spec, idx, k):
     for f in ('topic', 'aliases', 'problems', 'problems_de', 'tags', 'derived_from', 'conventions', 'links'):
         if spec.get(f):
             head.append(f'{f}: {qlist(spec[f])}')
+    # 0.47: what it uses, the statement a proof proves, the Rechnung that solved a Hänger, the topic above a topic
+    for f, ok in (('uses', True), ('proves', kind == 'calc'), ('solved_by', kind == 'stuck'), ('parent', kind == 'topic')):
+        if spec.get(f):
+            if not ok:
+                raise LoomError(f'"{f}" belongs to a ' + {'proves': 'calc', 'solved_by': 'stuck', 'parent': 'topic'}[f])
+            head.append(f'{f}: {qlist(spec[f])}')
+    for f in AI_FIELDS:
+        if spec.get(f):
+            head.append(f'{f}: {qlist([str(x) for x in spec[f]])}')
     src = sources_block(spec.get('sources'))
     if src:
         head.append(f'sources:{src}')

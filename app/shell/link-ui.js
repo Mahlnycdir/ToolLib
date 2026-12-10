@@ -17,9 +17,14 @@ import { isCard } from './formulary.js';
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 const SHOW = 6;   // rows per group before "n more"
 
+// 0.47: the kinds a connection names beside it, and how an incoming one reads from this end
+const BACK = { derived: 'leadsTo', uses: 'usedIn', proves: 'provedBy', solved: 'solves', parent: 'child' };
+const SHOWN = new Set(['cite', 'page', 'derived', 'convention', 'leadsTo', 'uses', 'usedIn', 'proves', 'provedBy', 'solved', 'solves', 'parent', 'child']);
+
 // ------------------------------------------------------------------ picking a node
 // A search over the whole knowledge; resolves with the chosen node (its summary) or null.
 // exclude: slugs that cannot be chosen (the node itself, what it is linked to already).
+
 export function pickNode({ title, exclude = new Set(), query = '' } = {}) {
   const lang = getLang();
   const input = h('input', { class: 'field rel-pick-input', type: 'search', value: query, placeholder: t('rel.pick.search'), 'aria-label': t('rel.pick.search'), autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'go' });
@@ -75,7 +80,8 @@ export function relationsPanel(d) {
     const skipIn = (x) => card && x.kind === 'convention';
     const out = r.out.filter((x) => !skipOut(x));
     // incoming "follows from" = this card leads to that one; those first
-    const inn = r.in.filter((x) => !skipIn(x)).map((x) => (x.kind === 'derived' ? { ...x, kind: 'leadsTo' } : x))
+    // seen from the other end: "follows from" → "leads to", "uses" → "used in", "proves" → "proof" … (0.47)
+    const inn = r.in.filter((x) => !skipIn(x)).map((x) => (BACK[x.kind] ? { ...x, kind: BACK[x.kind] } : x))
       .sort((a, b) => (b.kind === 'leadsTo') - (a.kind === 'leadsTo'));
     const add = h('button', { type: 'button', class: 'btn small rel-add', title: t('rel.link.hint') }, iconEl('link'), h('span', { text: t('rel.link') }));
     add.addEventListener('click', () => linkFrom(nodeBySlug(d.slug) || d));
@@ -94,7 +100,7 @@ export function relationsPanel(d) {
     const lang = getLang();
     const rows = h('div', { class: 'related rel-list' });
     const row = (x) => {
-      const kind = ['cite', 'page', 'derived', 'convention', 'leadsTo'].includes(x.kind) ? h('span', { class: `rel-kind k-${x.kind}`, text: t(`rel.kind.${x.kind}`) }) : null;
+      const kind = SHOWN.has(x.kind) ? h('span', { class: `rel-kind k-${x.kind}`, text: t(`rel.kind.${x.kind}`) }) : null;
       const a = h('a', { class: 'related-link', href: nodeHref(x.d.path), title: typeLabel(x.d.type) }, typeTile(x.d.type, 'small'), h('span', { class: 'rel-title', text: nodeTitle(x.d, lang) }), kind);
       const target = removable?.(x);
       if (!target) return h('div', { class: 'rel-row' }, a);

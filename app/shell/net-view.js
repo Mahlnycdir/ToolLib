@@ -152,7 +152,7 @@ export const planesFor = (state, focus) => (state.planes === 'auto' ? (focus ? '
 const TYPE_GROUPS = ['own', 'cards', 'code', 'sources', 'other'];
 function typeGroup(type) {
   if (['project', 'note', 'page', 'library'].includes(type)) return 'own';
-  if (['formula', 'theorem', 'definition', 'term', 'convention', 'topic'].includes(type)) return 'cards';
+  if (['formula', 'theorem', 'definition', 'term', 'convention', 'topic', 'calc', 'stuck'].includes(type)) return 'cards';
   if (type === 'snippet' || type === 'recipe' || type === 'path') return 'code';
   if (type === 'clip' || type === 'research') return 'sources';
   return 'other';

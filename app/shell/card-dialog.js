@@ -6,6 +6,10 @@ import { CARD_KINDS, createCard, guessKind, guessLang, guessTitle, knownTopics }
 import { keepWork } from '../services/research-store.js';
 import { photoButton, imageLine } from './photo.js';
 import { renderMarkdown } from './markdown.js';
+import { aiFieldsForm } from './ai-fields.js';
+import { CALC_KINDS } from './formulary.js';
+import { pickNode } from './link-ui.js';
+import { nodeBySlug } from '../services/search.js';
 import { focusProject, loadProject, sectionsOf, stationOf } from '../services/projects.js';
 import { loadArchive, nameOf, target, toolHere } from '../services/archive.js';
 
@@ -22,6 +26,24 @@ export async function cardDialog({ text = '', section = '', kind = '', workTitle
     b.addEventListener('click', () => { k = x; drawKinds(); });
     return b;
   }));
+  // 0.47: a Rechnung says what it is and, as a proof, which statement it proves
+  let art = /^(proof|beweis)\b/i.test(String(text).trim()) ? 'proof' : 'derivation';
+  let proves = [];
+  const arts = h('div', { class: 'segmented small cd-arts', role: 'group', 'aria-label': t('calc.kind') });
+  const drawArts = () => arts.replaceChildren(...CALC_KINDS.map((x) => {
+    const b = h('button', { type: 'button', class: x === art ? 'on' : '', 'aria-pressed': String(x === art), dataset: { art: x }, text: t(`calc.kind.${x}`) });
+    b.addEventListener('click', () => { art = x; drawArts(); calcRow.querySelector('.cd-proves').hidden = art !== 'proof'; });
+    return b;
+  }));
+  drawArts();
+  const provesBtn = h('button', { type: 'button', class: 'chip cd-proves', hidden: art !== 'proof' ? true : null });
+  const drawProves = () => { const d = proves[0] && nodeBySlug(proves[0]); provesBtn.replaceChildren(h('span', { text: d ? `${t('calc.proves')} ${getLang() === 'de' && d.title_de ? d.title_de : d.title}` : `${t('calc.proves')} ${t('calc.proves.none')}` })); provesBtn.classList.toggle('on', !!d); };
+  drawProves();
+  provesBtn.addEventListener('click', async () => { const d = await pickNode({ title: t('calc.proves.pick'), query: '' }); if (d) { proves = [d.slug]; drawProves(); } });
+  const calcRow = h('div', { class: 'cd-row cd-calc' }, arts, provesBtn);
+  const ai = aiFieldsForm({});
+  const drawKind = () => { calcRow.hidden = k !== 'calc'; };
+  kinds.addEventListener('click', () => setTimeout(drawKind));
   drawKinds();
   const title = h('input', { class: 'field cd-title', type: 'text', value: title0 || (text ? guessTitle(text, section) : ''), 'aria-label': t('reader.card.title'), placeholder: t('reader.card.title') });
   const recent = loadPref('reader.topics', []).filter((x) => typeof x === 'string').slice(0, 5);
@@ -67,18 +89,19 @@ export async function cardDialog({ text = '', section = '', kind = '', workTitle
   const colSel = ownCols.length ? h('select', { class: 'field small cd-col', 'aria-label': t('archive.cardInto') },
     h('option', { value: '', text: t('archive.cardKind') }), ...ownCols.map((c) => h('option', { value: c.id, selected: c.id === target() ? true : null, text: nameOf(c, getLang()) }))) : null;
   const intoRow = colSel ? h('div', { class: 'cd-hangs cd-into' }, h('span', { class: 'muted small', text: t('archive.cardInto') }), colSel) : null;
+  drawKind();
   const form = h('div', { class: 'rd-card-form cd-form' },
-    kinds, title,
+    kinds, calcRow, title,
     h('div', { class: 'cd-topicrow' }, topic, topicChips),
     h('datalist', { id: 'rd-topics' }, ...knownTopics().slice(0, 40).map((x) => h('option', { value: x }))),
-    preview, body,
+    preview, body, ai.el,
     h('div', { class: 'cd-row' }, photoButton({ cls: 'small', onPath: (img) => { body.value = `${body.value.trim()}\n\n${imageLine(img)}`.trim(); } }), h('span', { class: 'grow' }), langs),
     hangs.childNodes.length ? hangs : null,
     intoRow,
     section ? h('p', { class: 'muted small', text: t('reader.card.from', { work: workTitle, section }) }) : null);
   const done = () => {
     if (!title.value.trim() || !body.value.trim()) { toast(t('reader.card.empty'), 'error'); (title.value.trim() ? body : title).focus(); return undefined; }
-    const v = { kind: k, title: title.value.trim(), topic: topic.value.trim(), text: body.value.trim(), lang: ln, attach: attachOn && proj ? { project: proj.path, section: sec } : null, collection: colSel?.value || '', fromTool: toolHere() };
+    const v = { kind: k, art: k === 'calc' ? art : '', proves: k === 'calc' && art === 'proof' ? proves : [], ai: ai.read(), title: title.value.trim(), topic: topic.value.trim(), text: body.value.trim(), lang: ln, attach: attachOn && proj ? { project: proj.path, section: sec } : null, collection: colSel?.value || '', fromTool: toolHere() };
     if (v.topic) savePref('reader.topics', [v.topic, ...recent.filter((x) => x !== v.topic)].slice(0, 8));
     if (v.attach?.section) savePref('card.section', { ...loadPref('card.section', {}), [proj.path]: v.attach.section });
     return v;

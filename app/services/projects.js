@@ -222,6 +222,7 @@ export function repoLabel(url) {
 const STATION = {
   clip: 'collect', research: 'collect',
   formula: 'keep', definition: 'keep', theorem: 'keep', term: 'keep', convention: 'keep', topic: 'keep', note: 'keep', rule: 'keep', part: 'keep', device: 'keep',
+  calc: 'keep', stuck: 'collect',   // 0.47: a Hänger is something open, like what you collect
   page: 'keep', library: 'keep',
   snippet: 'apply', recipe: 'apply', path: 'apply', pin_map: 'apply', tool: 'apply',
 };
@@ -288,6 +289,7 @@ function boardParts(meta, text) {
     read: asList(meta.read),
     pins: asList(meta.pins),
     thread: asList(meta.thread),   // 0.27.0: the red thread, cards in your own order
+    threads: threadsOfMeta(meta),  // 0.47: any number of red threads (the first is `thread`)
     due: isDate(meta.due) ? String(meta.due) : '',
     dueWhat: meta.due_what ? String(meta.due_what) : '',
     links2: links,
@@ -509,10 +511,80 @@ const toggleIn = (key) => (path, slug, on) => changeProject(path, (text, p) => {
 });
 // The red thread of a project (0.27.0, ENTE: "wie ein roter Faden"): the cards in the order you tapped them, one line
 // `thread: [slugs]` in the project. An empty thread removes the line.
-export const setThread = (path, list) => changeProject(path, (text, p) => {
+// 0.47 (ENTE 07.12.: "mehrere rote Fäden in Projekten … zusammenführbar … zu jedem auf Wunsch ein Dokument"): a project
+// has any number of threads. The first is the one it always had (`thread`, id "main"), so nothing is lost; every other
+// one keeps its cards in `thread_<id>`, and `threads: ["id|name|document"]` names them all (like the sections).
+export const MAIN_THREAD = 'main';
+const threadKey = (id) => (id === MAIN_THREAD ? 'thread' : `thread_${id}`);
+function threadsOfMeta(meta) {
+  const named = new Map();
+  for (const line of asList(meta.threads)) {
+    const [id, name = '', doc = ''] = String(line).split('|');
+    if (/^[a-z0-9-]{1,40}$/.test(id)) named.set(id, { name: name.trim(), doc: doc.trim() });
+  }
+  const out = [{ id: MAIN_THREAD, name: named.get(MAIN_THREAD)?.name || '', doc: named.get(MAIN_THREAD)?.doc || '', cards: asList(meta.thread) }];
+  for (const [id, x] of named) if (id !== MAIN_THREAD) out.push({ id, name: x.name, doc: x.doc, cards: asList(meta[threadKey(id)]) });
+  // a thread whose cards stand there without a name line (written elsewhere) still counts
+  for (const k of Object.keys(meta)) { const m = /^thread_([a-z0-9-]{1,40})$/.exec(k); if (m && !named.has(m[1])) out.push({ id: m[1], name: '', doc: '', cards: asList(meta[k]) }); }
+  return out;
+}
+const writeThreadNames = (text, list) => {
+  const lines = list.filter((x) => x.id !== MAIN_THREAD || x.name || x.doc).map((x) => `${x.id}|${String(x.name || '').replace(/\|/g, '/')}|${x.doc || ''}`.replace(/\|+$/, ''));
+  return lines.length ? setField(text, 'threads', yamlValue(lines), AFTER_LINKS) : removeField(text, 'threads');
+};
+export const threadsOf = (p) => p.threads || [{ id: MAIN_THREAD, name: '', doc: '', cards: p.thread || [] }];
+
+export const setThread = (path, list, id = MAIN_THREAD) => changeProject(path, (text, p) => {
+  const th = threadsOf(p).find((x) => x.id === id);
+  if (!th) return null;
   const next = [...new Set(asList(list).filter((x) => p.links.includes(x)))];
-  if (next.length === p.thread.length && next.every((x, i) => x === p.thread[i])) return null;
-  return next.length ? setField(text, 'thread', yamlValue(next), AFTER_LINKS) : removeField(text, 'thread');
+  if (next.length === th.cards.length && next.every((x, i) => x === th.cards[i])) return null;
+  return next.length ? setField(text, threadKey(id), yamlValue(next), AFTER_LINKS) : removeField(text, threadKey(id));
+});
+// A new thread; returns its id.
+export async function addThread(path, name, cards = []) {
+  let id = '';
+  await changeProject(path, (text, p) => {
+    const list = threadsOf(p);
+    id = freeId(name || 'thread', [MAIN_THREAD, ...list.map((x) => x.id)]);
+    let next = writeThreadNames(text, [...list, { id, name: String(name || '').trim(), doc: '' }]);
+    const own = [...new Set(asList(cards).filter((x) => p.links.includes(x)))];
+    if (own.length) next = setField(next, threadKey(id), yamlValue(own), AFTER_LINKS);
+    return next;
+  });
+  return id;
+}
+// Name and document of a thread (the document: the slug of a document node, or '' for none).
+export const updateThread = (path, id, { name, doc } = {}) => changeProject(path, (text, p) => {
+  const list = threadsOf(p);
+  const th = list.find((x) => x.id === id);
+  if (!th) return null;
+  if (name != null) th.name = String(name).trim();
+  if (doc != null) th.doc = /^[a-z0-9][a-z0-9-]{0,120}$/.test(String(doc)) ? String(doc) : '';
+  return writeThreadNames(text, list);
+});
+// A thread goes; the first one cannot go, it is emptied instead.
+export const removeThread = (path, id) => changeProject(path, (text, p) => {
+  const list = threadsOf(p);
+  if (!list.some((x) => x.id === id)) return null;
+  if (id === MAIN_THREAD) return removeField(text, 'thread');
+  return writeThreadNames(removeField(text, threadKey(id)), list.filter((x) => x.id !== id));
+});
+// Threads together into the first of ids: its cards first, then those of the others not in it yet, in their order;
+// the others go. The document stays with the first (or comes from another when the first has none).
+export const mergeThreads = (path, ids, name = null) => changeProject(path, (text, p) => {
+  const list = threadsOf(p);
+  const parts = ids.map((id) => list.find((x) => x.id === id)).filter(Boolean);
+  if (parts.length < 2) return null;
+  const into = parts[0];
+  const cards = [...new Set(parts.flatMap((x) => x.cards))];
+  into.doc = into.doc || parts.find((x) => x.doc)?.doc || '';
+  if (name != null) into.name = String(name).trim();
+  let next = text;
+  for (const x of parts.slice(1)) next = removeField(next, threadKey(x.id));
+  next = setField(next, threadKey(into.id), yamlValue(cards), AFTER_LINKS);
+  const drop = new Set(parts.slice(1).map((x) => x.id).filter((id) => id !== MAIN_THREAD));
+  return writeThreadNames(next, list.filter((x) => !drop.has(x.id)));
 });
 // Where a card stands in the red thread: { index, prev, next, list } or null
 export function threadPlace(p, slug) {
@@ -637,7 +709,7 @@ export const removeFromProject = (path, slug) => change(path, (text) => {
   let next = setLinks(text, before.filter((s) => s !== slug));
   // its place on the board, read and pinned go with it (0.18.0)
   for (const k of Object.keys(meta)) {
-    if ((/^board_/.test(k) || k === 'read' || k === 'pins' || k === 'thread') && asList(meta[k]).includes(slug)) next = setField(next, k, yamlValue(asList(meta[k]).filter((s) => s !== slug)), AFTER_LINKS);
+    if ((/^board_/.test(k) || /^thread_/.test(k) || k === 'read' || k === 'pins' || k === 'thread') && asList(meta[k]).includes(slug)) next = setField(next, k, yamlValue(asList(meta[k]).filter((s) => s !== slug)), AFTER_LINKS);
   }
   return next;
 });

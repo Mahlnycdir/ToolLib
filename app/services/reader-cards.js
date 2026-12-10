@@ -5,7 +5,7 @@
 // The card is a normal node (nodes/formulas|terms/<name>.md, source: you, verified: false) that names the work it comes
 // from (sources) and links to its clip, so it shows up in the formulary, the search and next to the work.
 import { KNOWLEDGE, exists } from './storage.js';
-import { slugify, writeNode } from './nodes.js';
+import { setPitfalls, slugify, writeNode } from './nodes.js';
 import { allNodes, nodeBySlug, refreshNode, searchNodes } from './search.js';
 import { noteChange } from './sync.js';
 import { announce } from './channel.js';
@@ -14,8 +14,15 @@ import { normArxiv, normDoi } from './research-merge.js';
 const q = (v) => JSON.stringify(String(v));
 const today = () => new Date().toISOString().slice(0, 10);
 
-export const CARD_KINDS = ['formula', 'definition', 'theorem', 'term'];
-const FOLDER = { formula: 'formulas', definition: 'formulas', theorem: 'formulas', term: 'terms' };
+// 0.47: a Rechnung (calc: proof, derivation, solution of a task, calculation) and a Hänger (stuck) are made the same way
+export const CARD_KINDS = ['formula', 'definition', 'theorem', 'term', 'calc', 'stuck'];
+const FOLDER = { formula: 'formulas', definition: 'formulas', theorem: 'formulas', term: 'terms', calc: 'calcs', stuck: 'stuck' };
+const CALC_ART = ['proof', 'derivation', 'solution', 'calc'];
+// The questions of a Hänger (hub-gehirn.md, H0), filled in later; "Gelöst durch" becomes solved_by when it is solved.
+const STUCK = {
+  de: ['Lage: Was habe ich? (Objekte, Eigenschaften, Konvention)', 'Ziel:', 'Versucht:', 'Hängt an:', 'Vermutung:'],
+  en: ['Situation: what do I have? (objects, properties, convention)', 'Goal:', 'Tried:', 'Stuck at:', 'Hunch:'],
+};
 
 const plain = (s) => String(s).replace(/\$\$?[^$]*\$\$?/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -23,6 +30,7 @@ const plain = (s) => String(s).replace(/\$\$?[^$]*\$\$?/g, ' ').replace(/\s+/g, 
 export function guessKind(text, section = '') {
   const t = String(text).trim();
   const words = plain(t).split(/\s+/).filter(Boolean).length;
+  if (/^(proof|beweis)\b/i.test(t)) return 'calc';
   if (/^(theorem|lemma|proposition|corollary|satz|korollar)\b/i.test(t) || /\b(theorem|lemma|proposition|satz)\b/i.test(section)) return 'theorem';
   if (/\b(is called|are called|we (call|define|say)|is defined|defined (as|by)|heißt|heißen|nennt|definiert)\b/i.test(t) || /^definition\b/i.test(t)) return 'definition';
   if (/\$/.test(t) && words <= 40) return 'formula';
@@ -43,7 +51,7 @@ export function guessLang(text) {
 // The topics your cards already use, the ones used most first (for the topic field).
 export function knownTopics() {
   const n = new Map();
-  for (const d of allNodes()) if (!d.conflict && ['formula', 'definition', 'theorem', 'term'].includes(d.type)) for (const x of d.topics) n.set(x, (n.get(x) || 0) + 1);
+  for (const d of allNodes()) if (!d.conflict && CARD_KINDS.includes(d.type)) for (const x of d.topics) n.set(x, (n.get(x) || 0) + 1);
   return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k]) => k);
 }
 const areaOf = (topic) => {
@@ -61,15 +69,23 @@ async function freePath(dir, title) {
 }
 
 // values: { kind, title, topic, text, lang, section, work: {title, url}, clipSlug }
+//   0.47: art (a Rechnung: proof, derivation, solution, calc), proves (slugs), ai: { needs, gives, useWhen, pitfalls }
 export function cardText(v, date = today()) {
   const lang = v.lang === 'de' ? 'de' : 'en';
+  const list = (xs) => `[${xs.map(q).join(', ')}]`;
+  const ai = v.ai || {};
   const head = [
     `type: ${v.kind}`,
+    v.kind === 'calc' ? `kind: ${CALC_ART.includes(v.art) ? v.art : 'calc'}` : null,
     `title: ${q(v.title)}`,   // the title alone stands in the title field, in either language (nodes.js, titleFields)
     `area: [${areaOf(v.topic).map(q).join(', ')}]`,
     v.topic ? `topic: [${q(v.topic)}]` : null,
     `${lang === 'de' ? 'problems_de' : 'problems'}: [${q(v.title)}]`,
     v.clipSlug ? `links: [${q(v.clipSlug)}]` : null,
+    v.kind === 'calc' && v.proves?.length ? `proves: ${list(v.proves)}` : null,
+    ai.needs?.length ? `needs: ${list(ai.needs)}` : null,
+    ai.gives?.length ? `gives: ${list(ai.gives)}` : null,
+    ai.useWhen?.length ? `use_when: ${list(ai.useWhen)}` : null,
     v.work ? `sources:\n  - title: ${q(v.work.title)}\n    url: ${q(v.work.url || '')}\n    at: ${q(v.section || '')}` : null,
     // 0.39.0: the collection of the archive it goes into (besides the one of its kind), and the tool it came from
     v.collection ? `collection: [${q(v.collection)}]` : null,
@@ -78,7 +94,9 @@ export function cardText(v, date = today()) {
     'verified: false',
     `created: ${date}`,
   ].filter(Boolean);
-  return `---\n${head.join('\n')}\n---\n::: ${lang}\n${String(v.text).trim()}\n:::\n`;
+  const text = v.kind === 'stuck' ? `${String(v.text).trim()}\n\n${STUCK[lang].map((x) => `- ${x}`).join('\n')}` : String(v.text).trim();
+  const card = `---\n${head.join('\n')}\n---\n::: ${lang}\n${text}\n:::\n`;
+  return ai.pitfalls?.length ? setPitfalls(card, lang, ai.pitfalls) : card;
 }
 
 export async function createCard(v) {

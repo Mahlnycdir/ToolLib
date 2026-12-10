@@ -191,7 +191,10 @@ export function projectSteps(body) {
 // Plain text of all languages for the search: prose, code and formulas.
 export function searchText(node) {
   // a kept full text can be long: the index takes the start (the abstract and the first pages)
-  return (node.type === 'clip' && node.body.length > 200000 ? node.body.slice(0, 200000) : node.body)
+  // 0.47: the AI fields are words for exactly this: finding a card by the situation it helps in
+  const m = node.meta || {};
+  const ai = [m.needs, m.gives, m.use_when].flatMap((v) => asList(v)).join(' ');
+  return `${node.type === 'clip' && node.body.length > 200000 ? node.body.slice(0, 200000) : node.body} ${ai}`
     .replace(/^:::.*$/gm, ' ')
     .replace(/^(```|~~~).*$/gm, ' ')
     .replace(/[#*_`>|$\\{}[\]()]/g, ' ')
@@ -246,6 +249,16 @@ export function summary(node) {
     area: asList(m.area),
     // formulary (0.12.0): topic (second level), derived_from ("follows from"), conventions, order of a topic in its area
     topics: asList(m.topic),
+    // 0.47 the data of the network: a topic can sit in a topic above it (parent, any depth); a Rechnung (calc) or any
+    // card names what it uses, a proof the statement it proves, a Hänger (stuck) the Rechnung that solved it;
+    // and the AI aspect of a card (hub-gehirn.md H3), in words: what it needs, what it gives, when it helps
+    parents: m.type === 'topic' ? asList(m.parent) : [],
+    uses: asList(m.uses),
+    proves: m.type === 'calc' ? asList(m.proves) : [],
+    solvedBy: m.type === 'stuck' ? asList(m.solved_by) : [],
+    needs: asList(m.needs),
+    gives: asList(m.gives),
+    useWhen: asList(m.use_when),
     derived: asList(m.derived_from),
     conventions: asList(m.conventions),
     order: Number.isFinite(Number(m.order)) && m.order !== '' && m.order != null ? Number(m.order) : null,
@@ -264,7 +277,7 @@ export function summary(node) {
     site: m.type === 'clip' && m.site ? String(m.site) : '',
     clips: m.type === 'research' ? asList(m.clips) : [],
     // going through a website (0.14.3): a clip is a page or a document of a run; a folder names its run
-    kind: (m.type === 'clip' || m.type === 'build') && m.kind ? String(m.kind) : '',   // build (0.40): wood, metal, electronics …
+    kind: (m.type === 'clip' || m.type === 'build' || m.type === 'calc') && m.kind ? String(m.kind) : '',   // build (0.40): wood, metal, electronics …; calc (0.47): proof, derivation, solution, calc
     crawl: m.type === 'research' && m.crawl && typeof m.crawl === 'object' ? {
       start: String(m.crawl.start || ''), scope: String(m.crawl.scope || ''), state: String(m.crawl_state || ''), pages: Number(m.crawl_pages) || 0, date: String(m.crawl_date || ''),
       // a run on the Mac (0.14.4): where it runs, what it was told, what waits, why it ended, when that was
@@ -594,6 +607,20 @@ export function setPitfalls(text, lang, list) {
   else part = block ? `${sp.part.replace(/\n*$/, '')}\n\n${block}\n` : sp.part;
   if (!part.trim()) return (text.slice(0, sp.sec[0]).replace(/\n*$/, '\n') + text.slice(sp.sec[1])).replace(/\n*$/, '\n');
   return text.slice(0, sp.from) + `\n\n${part.trim()}\n\n` + text.slice(sp.sec[1]).replace(/^\n+/, '');
+}
+
+// 0.47 the AI aspect of a card (hub-gehirn.md H3): needs, gives, use_when as lists in the head (words, not LaTeX:
+// search models read words better), pitfalls as "## Pitfalls" in the language you write in (as the snippets have them).
+export const AI_KEYS = [['needs', 'needs'], ['gives', 'gives'], ['use_when', 'useWhen']];
+export function setAiFields(text, lang, f) {
+  let next = text;
+  for (const [key, prop] of AI_KEYS) {
+    if (!(prop in f)) continue;
+    const list = (f[prop] || []).map((x) => String(x).trim()).filter(Boolean);
+    next = list.length ? setField(next, key, yamlValue(list), ['topic', 'area', 'title_de', 'title']) : removeField(next, key);
+  }
+  if ('pitfalls' in f) next = setPitfalls(next, lang, f.pitfalls);
+  return next;
 }
 
 // What the form shows for one of your snippets, in the language you write in.

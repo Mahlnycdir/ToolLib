@@ -39,6 +39,7 @@ const TYPE = {
   formula: 'rose', theorem: 'orange', definition: 'yellow', term: 'yellow', convention: 'teal', topic: 'indigo',
   snippet: 'sky', recipe: 'sky', clip: 'slate', research: 'slate', project: 'violet', note: 'green',
   page: 'lime', library: 'lime', part: 'orange', device: 'orange',
+  calc: 'violet', stuck: 'rose',   // 0.47
 };
 export const typeColour = (type) => TYPE[type] || known(accentOf(moduleOfType(type)).id);
 

@@ -4681,3 +4681,28 @@ li.task.done > .task-text { color: var(--muted); text-decoration: line-through; 
 .trash-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 220px; }
 .trash-title { overflow-wrap: anywhere; }
 .trash-btns { display: flex; gap: 6px; flex: none; }
+
+/* ------------------------------------------------------------------ 0.47 Netz- und Archiv-Daten */
+/* the AI fields: a fold in the card dialog, a section on the card */
+.ai-form { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.ai-form > summary { cursor: pointer; font-weight: 600; list-style: none; }
+.ai-form > summary::-webkit-details-marker { display: none; }
+.ai-form[open] > summary { margin-bottom: 8px; }
+.ai-row { display: grid; gap: 4px; margin: 0 0 8px; }
+.ai-label { font-size: 13px; color: var(--muted); }
+.ai-field { min-height: 2.6em; resize: vertical; }
+.ai-section { margin-top: 18px; }
+.ai-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ai-head h2 { margin: 0; font-size: 18px; }   /* like the other sections of a card (.node > h2) */
+.ai-list { display: grid; grid-template-columns: minmax(0, 8em) minmax(0, 1fr); gap: 6px 14px; margin: 10px 0 0; }
+.ai-list dt { color: var(--muted); font-size: 14px; }
+.ai-list dd { margin: 0; }
+.ai-list ul { margin: 0; padding-left: 1.1em; }
+@media (max-width: 520px) { .ai-list { grid-template-columns: minmax(0, 1fr); } .ai-list dd { margin-bottom: 6px; } }
+/* a Rechnung in the card dialog: its kind and the statement it proves */
+.cd-calc { flex-wrap: wrap; gap: 8px; }
+/* the kinds of card and of Rechnung wrap on a phone instead of running out of the dialog */
+.cd-kinds, .cd-arts { display: flex; flex-wrap: wrap; max-width: 100%; }
+.cd-calc[hidden] { display: none; }
+.cd-proves[hidden] { display: none; }
+.chip-calc { background: color-mix(in srgb, var(--accent) 18%, transparent); }

@@ -14,6 +14,7 @@ import { moduleOfType, paintAccent } from './modules.js';
 import { renderMarkdown } from './markdown.js';
 import { runControls } from './run-panel.js';
 import { CARD_TYPES, cardSections, topicChips } from './formulary.js';
+import { aiSection, editAiFields } from './ai-fields.js';
 import { choiceBox, choiceState, decide, pickedNode } from './choice-box.js';
 import { markSpots } from '../services/choices.js';
 import { conflictActions } from './conflict-actions.js';
@@ -32,6 +33,7 @@ const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(
 const TYPE_ICON = {
   snippet: 'code', recipe: 'list', path: 'route', topic: 'outline', formula: 'vars', convention: 'outline', definition: 'book', term: 'book', theorem: 'book',
   rule: 'warn', part: 'chip', device: 'chip', pin_map: 'board', tool: 'wand', note: 'edit', project: 'target',
+  calc: 'sigma', stuck: 'stuck',   // 0.47
   card: 'chalkboard', clip: 'globe', research: 'search', library: 'book', page: 'file', build: 'hammer', document: 'outline',
 };
 export const typeIcon = (type) => TYPE_ICON[type] || 'file';
@@ -315,6 +317,11 @@ export async function renderNode(main, path, ctx) {
 
   // Formulary: symbols, follows from, conventions; for a topic the cards its text does not name
   box.append(...cardSections(node, d, lang));
+  // 0.47: what the card says about itself for the AI (needs, gives, when it helps)
+  if (CARD_TYPES.has(d.type) || d.type === 'snippet' || d.type === 'recipe') {
+    const ai = aiSection(d, node, { lang, onEdit: editable ? async () => { if (await editAiFields(path, d, node, lang)) redraw(); } : null });
+    if (ai) box.append(ai);
+  }
 
 
   if (libInfo && d.type === 'library') {

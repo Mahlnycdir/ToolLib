@@ -24,7 +24,7 @@ const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(
 const nodeHref = (path) => `#/n/${path.split('/').map(encodeURIComponent).join('/')}`;
 const titleOf = (d, lang) => (lang === 'de' && d.title_de ? d.title_de : d.title);
 const typeName = (type) => (t(`type.${type}`) === `type.${type}` ? type : t(`type.${type}`));
-const TYPE_ICON = { path: 'route', recipe: 'list', snippet: 'code', project: 'target', formula: 'vars', definition: 'book', theorem: 'book', term: 'book', convention: 'outline', topic: 'outline', rule: 'warn' };
+const TYPE_ICON = { path: 'route', recipe: 'list', snippet: 'code', project: 'target', formula: 'vars', definition: 'book', theorem: 'book', term: 'book', convention: 'outline', topic: 'outline', rule: 'warn', calc: 'sigma', stuck: 'stuck' };
 
 // while the app is open: which theme is open on Start, which small step is shown
 const st = { theme: '', small: 0, query: '' };

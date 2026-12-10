@@ -613,3 +613,15 @@ Plan aller Etappen: claude/etappen-0712.md im Projekt „Tool“.
 - **Inbox** (start.js): Diktier-Knopf neben dem Feld; das Gesagte erscheint im Feld und wird beim zweiten Tippen eine Notiz in der Inbox.
 - **Karten-Dialog** (0.46.1): Vorschau zeigt den ganzen Text mit allen Formeln statt nur des ersten `$…$`.
 - sw.js 0.46.0. Test test-046.cjs (27).
+
+## 0.47 Netz- und Archiv-Daten
+
+Entscheidungen (ENTE, 10.12.): ein Typ „Rechnung“ (gelöstes Problem = Rechnung mit Aufgabe; auch Beweise, Herleitungen), Cluster bauen auf den Themen auf, im Wissen stehen nur Regeln und Seeds, Designentwürfe zum Ausprobieren (gewählt: A „Nebel“).
+
+- **Typen** `calc` (Rechnung, `kind: proof | derivation | solution | calc`, `proves: [Satz]`, Ordner nodes/calcs) und `stuck` (Hänger mit den Fragen aus hub-gehirn.md H0, `solved_by: [calc]`, Ordner nodes/stuck). Angemeldet in Icons, Farben, Station, Formelsammlung, Archiv, Netz-Gruppen, Kartenformular. `CALC_KINDS` in formulary.js.
+- **Kanten** (relations.js `KINDS`): `uses` (Kopf `uses:`; `[[…]]` im Text einer Rechnung), `proves`, `solved`, `parent` (Thema in Thema). link-ui.js zeigt sie von beiden Enden („nutzt“/„genutzt in“, „beweist“/„Beweis“, „gelöst durch“/„löst“, „gehört zu“/„Unterthema“).
+- **KI-Felder** (hub-gehirn.md H3): `needs`, `gives`, `use_when` als Listen im Kopf, Fallen als `## Pitfalls` (wie bei Snippets). nodes.js `setAiFields`, `AI_KEYS`; Suche liest die Felder mit. `app/shell/ai-fields.js`: ein Formular für Kartendialog und „Für die KI“ auf jeder Karte (`aiFieldsForm`, `aiSection`, `editAiFields`).
+- **Netz-Daten** `app/services/net-data.js`: `clusters()` (Bereich → Thema → Unterthema über `parent`, Karten in mehreren Themen; Karten ohne Thema zum stärksten Thema gezogen oder in benannte Gruppen `auto:<n>`), `weightOf(edge)` aus Grundgewichten je Art × gegenseitig 1,25 × gleiches Thema 1,2 (≤ 1), `seedOf`, `homotopySeed`, `rng` (mulberry32). Gespeichert wird nur `net/net.json` (Seeds, geänderte Grundgewichte; geprüft beim Lesen). Lerngewichte später in der Hub-Datenbank (Entscheidung 05.12.).
+- **Mehrere rote Fäden** (projects.js): `thread` bleibt der erste (id `main`), weitere in `thread_<id>`, Namen und Dokument in `threads: ["id|Name|dokument"]`. `threadsOf`, `setThread(path, list, id)`, `addThread`, `updateThread`, `removeThread` (der erste wird nur geleert), `mergeThreads`. Oberfläche in 0.48.1.
+- **loom.py 0.47.0**: Karten `calc`/`stuck` mit `kind`, `proves`, `uses`, `solved_by`, `parent`, KI-Feldern; SKILL.md beschreibt sie.
+- sw.js 0.47.0. Test test-047.cjs (19).

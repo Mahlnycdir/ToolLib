@@ -31,7 +31,7 @@ export const MODULES = [
   { id: 'scraper', icon: 'globe', accent: 'blue', types: ['clip', 'research'] },                    // research window (0.14.0)
   // 0.39.0: the archive, one place for every collection (archive-view.js); entries, collections and skills take its colour
   { id: 'archive', icon: 'cube', accent: 'orange', types: ['item', 'collection', 'skill'], keys: 'archiv archive sammlung sammlungen collection collections fähigkeit skill fundus drucklibrary' },
-  { id: 'formulary', icon: 'vars', accent: 'rose', inArchive: true, types: ['formula', 'convention', 'definition', 'theorem', 'term', 'topic'] },   // stage 3 (0.12.0)
+  { id: 'formulary', icon: 'vars', accent: 'rose', inArchive: true, types: ['formula', 'convention', 'definition', 'theorem', 'term', 'topic', 'calc', 'stuck'] },   // stage 3 (0.12.0); calc, stuck 0.47 (own archive Rechnungen in 0.48)
   { id: 'cheatsheet', icon: 'book', accent: 'sky', inArchive: true, types: ['snippet', 'recipe'] },
   { id: 'kobra', icon: 'code', accent: 'yellow', types: [] },   // Kobra, since 0.22.0 a view inside Toollib (before: its own page kobra/)
   { id: 'parts', icon: 'chip', accent: 'green', planned: true, types: ['part', 'device'] },

@@ -28,7 +28,7 @@ import { setTalkPlace } from './loom-talk.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 const sectionName = (s) => s.title || (['collect', 'keep', 'apply'].includes(s.id) ? t(`station.${s.id}`) : s.id);
-const DEEP_KINDS = new Set(['link', 'derived', 'convention', 'cite', 'page']);
+const DEEP_KINDS = new Set(['link', 'derived', 'convention', 'cite', 'page', 'uses', 'proves']);
 
 // 0.37.3: a note's title is its first line, so its lead often said the title again; only what comes after it shows
 function leadAfterTitle(d, lang) {
