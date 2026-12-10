@@ -659,3 +659,13 @@ ENTEs sechs Steps im Loom-Projekt „ToolLib“: Bauten löschen und bearbeiten,
 
 - `projectSteps` liefert `nextStatus`; `rowLight(p)` (steps-ui.js) zeigt in den Zeilen von Heute (focus-ui.js) und im Pult das Licht des angezeigten Schritts, ohne Schritt Gelb (wartet) oder Grün (fertig). Was wartet, steht als Chip daneben (jetzt auch in den Fokus-Zeilen). Die doppelte `projectLight` und die `pult.light.*`-Texte sind weg.
 - sw.js 0.47.4. Test in test-0472.cjs.
+
+## 0.48 Archiv (10.12.)
+
+- **Sammlungen übersichtlich** (archive-view.js `entryList`, archive.js `sectionsOf`): jede Sammlung hat eine eigene Suche, Abschnitte zum Auf- und Zuklappen (Rechnungen nach Art, Bestand nach Archiv, Spickzettel nach Gruppe, sonst nach Typ) und Seiten mit wählbarer Anzahl (20, 50, 100, alle; Pref `archive.pageSize`, zugeklappte Abschnitte `archive.closed.<id>`). Nach dem Neuladen wartet die Ansicht auf den Index (vorher kurz „Noch nichts drin“).
+- **Rechnungen** als eigene eingebaute Sammlung `calcs` (nicht mehr in der Formelsammlung); „Neuer Eintrag“ öffnet das Kartenformular als Rechnung (`newCard({ kind: 'calc' })`). **calc-book.js**: `#/m/archive/calcs/read` liest alle wie einen Buchabschnitt (Inhalt, Arten, KaTeX mit Kopieren, `[[…]]` springt zur Karte, darunter „beweist“/„nutzt“); „PDF“ über `openPdfStudio` (Stil-Pref `calcs.pdfStyle`).
+- **Teile**: `parts` heißt Elektronik-Bauteile, neu `hardware` (Holz und Beschläge) und `stock` (Bestand zu Hause: alles mit `have:` > 0). Fähigkeit `stock` (have, place); im Kasten „Im Archiv“ − und + (`setHave`). Index-Feld `have` (nodes.js `summary`).
+- **Probleme**: mehr als drei klappen zu (node-view.js, `details.solves-fold`).
+- **Verknüpfungen nach Art** (relations.js `CATEGORIES`, `categoryOf`, `groupRelations`; link-ui.js `relGroups`): Gruppen nach dem, wohin sie führen (Karten, Rechnungen, Hänger, Snippets, Pfade, Seiten, Notizen, Werke, Teile, Projekte), darin nach Art; lange Gruppen zu, ab zehn ein Filter. Ein Baustein für alle Listen.
+- **linksOf** zählt `[[…]]` in Code nicht mehr (Scheinverknüpfungen wie `y[[10, 40, 70]]`).
+- sw.js 0.48. Test test-048.cjs.

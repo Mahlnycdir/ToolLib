@@ -175,7 +175,12 @@ export async function renderNode(main, path, ctx) {
 
   // The problems this node solves: what the search matches first.
   const problems = problemsOf(d, lang);
-  if (problems.length) {
+  if (problems.length > 3) {
+    // 0.48: more than three fold, closed at first (ENTE 07.12., point 12); the summary names the first one
+    box.append(h('details', { class: 'solves solves-fold' },
+      h('summary', {}, h('span', { class: 'solves-label', text: t('node.solves') }), h('span', { class: 'count', text: String(problems.length) }), h('span', { class: 'muted small solves-first', text: problems[0] })),
+      h('ul', {}, problems.map((p) => h('li', { text: p })))));
+  } else if (problems.length) {
     box.append(h('div', { class: 'solves' }, h('span', { class: 'solves-label', text: t('node.solves') }),
       h('ul', {}, problems.map((p) => h('li', { text: p })))));
   }

@@ -117,9 +117,9 @@ export async function newEntry({ go } = {}) {
 }
 
 // A card without a work behind it: straight from your head.
-export async function newCard({ go, text = '' } = {}) {
+export async function newCard({ go, text = '', kind = '' } = {}) {
   if (needsKnowledge()) return null;
-  const values = await cardDialog({ text });
+  const values = await cardDialog({ text, kind });   // 0.48: kind 'calc' from the archive Rechnungen
   if (!values) return null;
   try {
     const path = await createCard({ ...values, section: '', work: null, clipSlug: '' });

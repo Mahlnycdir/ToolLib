@@ -156,7 +156,9 @@ export async function resolveNeeds(needs, load) {
 // [[name]] and [[name|label]] in the text plus the field links.
 export function linksOf(node) {
   const out = new Set(asList(node.meta.links));
-  for (const m of node.body.matchAll(/\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]/g)) out.add(m[1].trim());
+  // 0.48: not inside code (a Python list [[10, 40, 70]] is no link; the card check found such phantom names)
+  const prose = String(node.body).split(/^```/m).filter((_, i) => i % 2 === 0).join('\n').replace(/`[^`\n]*`/g, '');
+  for (const m of prose.matchAll(/\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]/g)) out.add(m[1].trim());
   return [...out];
 }
 
@@ -299,6 +301,7 @@ export function summary(node) {
     // the archive (0.39.0): the collections a node is in (besides those that take it by its type), and the tool it came from
     collection: asList(m.collection),
     fromTool: m.from_tool ? String(m.from_tool) : '',
+    have: m.have != null && m.have !== '' && Number.isFinite(Number(m.have)) ? Number(m.have) : null,   // 0.48: how many you have at home (stock)
     // a note with handwriting (0.21.0): its strokes in a .ink file beside it, and whether the Mac should read them
     ink: m.type === 'note' && typeof m.ink === 'string' && /^[a-z0-9][a-z0-9.-]{0,120}\.ink$/.test(m.ink) ? m.ink : '',
     inkRead: m.type === 'note' ? String(m.ink_read || '') : '',

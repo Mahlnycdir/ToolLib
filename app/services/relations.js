@@ -121,6 +121,45 @@ export function relationsOf(slug) {
 }
 
 // How many relations a node has, in both directions (the size of its dot in the network).
+// 0.48: the kinds of thing a connection leads to, so the list beside a node can be split by archive (ENTE 07.12.:
+// "nach Typ und Archiv getrennt"). A new type falls into 'other' until it gets a place here; the order is the order
+// of the groups in the panel.
+export const CATEGORIES = [
+  ['cards', ['formula', 'definition', 'theorem', 'convention', 'term', 'topic']],
+  ['calcs', ['calc']],
+  ['stuck', ['stuck']],
+  ['snippets', ['snippet', 'recipe']],
+  ['paths', ['path']],
+  ['pages', ['page', 'library', 'doc']],
+  ['notes', ['note']],
+  ['works', ['clip', 'research']],
+  ['parts', ['part', 'pin_map', 'rule', 'item', 'build']],
+  ['projects', ['project']],
+];
+export function categoryOf(d) {
+  const ty = d?.type || '';
+  for (const [key, types] of CATEGORIES) if (types.includes(ty)) return key;
+  return 'other';
+}
+// Rows [{ d, kind }] into groups by category, each with its rows split by kind (in the order the kinds first come):
+// [{ key, rows, kinds: [{ kind, rows }] }]
+export function groupRelations(rows) {
+  const order = [...CATEGORIES.map((c) => c[0]), 'other'];
+  const m = new Map();
+  for (const x of rows) {
+    if (!x?.d) continue;
+    const k = categoryOf(x.d);
+    if (!m.has(k)) m.set(k, []);
+    m.get(k).push(x);
+  }
+  return order.filter((k) => m.has(k)).map((key) => {
+    const list = m.get(key);
+    const kinds = new Map();
+    for (const x of list) { if (!kinds.has(x.kind)) kinds.set(x.kind, []); kinds.get(x.kind).push(x); }
+    return { key, rows: list, kinds: [...kinds.entries()].map(([kind, r]) => ({ kind, rows: r })) };
+  });
+}
+
 export function degree(slug) {
   const g = graph();
   return (g.out.get(slug)?.length || 0) + (g.in.get(slug)?.length || 0);

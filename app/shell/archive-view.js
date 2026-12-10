@@ -9,16 +9,16 @@
 //                        entries, "New entry"
 //   archiveBox(node)     on every node in a collection: its collections (+ add), where it came from, where it is used,
 //                        its fields, "Run in Kobra" for code
-import { h, toast, modal } from '../services/ui.js';
+import { h, toast, modal, debounce } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { allNodes, nodeBySlug, searchNodes } from '../services/search.js';
+import { allNodes, indexState, nodeBySlug, onIndexChange, searchNodes } from '../services/search.js';
 import { getNode } from '../services/nodes.js';
-import { savePref } from '../services/prefs.js';
+import { loadPref, savePref } from '../services/prefs.js';
 import {
   TOOLS, TEMPLATES, COLORS, PARTS, loadArchive, skillById, collectionById, nameOf, labelOf, fieldsOf, flowsOf, entriesOf,
   collectionsOfNode, recentEntries, cameFrom, setTarget, createCollection, acceptCollection, createEntry,
-  addToCollection, removeFromCollection, toolHere,
+  addToCollection, removeFromCollection, toolHere, sectionsOf, isEntryOf, setHave,
 } from '../services/archive.js';
 import { pageHead } from './views.js';
 import { nodeHref, nodeTitle } from './node-view.js';
@@ -43,11 +43,22 @@ const skillChip = (arc, id, lang) => { const s = skillById(arc, id); return s ? 
 // ------------------------------------------------------------------ the view
 export async function renderArchive(main, mod, { go }) {
   main.dataset.view = 'archive';
-  const sub = (() => { try { return decodeURIComponent((location.hash.split('/')[3] || '').split('?')[0]); } catch { return ''; } })();
+  const part = (i) => { try { return decodeURIComponent((location.hash.split('/')[i] || '').split('?')[0]); } catch { return ''; } };
+  const sub = part(3);
+  // 0.48: after a reload the index may still be filling; an empty "Nothing in it yet" was shown until you came again
+  const st = indexState();
+  if (!st.ready || st.building) {
+    main.append(h('p', { class: 'muted', text: t('commandbar.indexing') }));
+    await new Promise((res) => { const stop = onIndexChange((s) => { if (s.ready && !s.building) { stop(); res(); } }); setTimeout(res, 20000); });
+    if (!main.isConnected) return;
+    main.replaceChildren();
+  }
   const arc = await loadArchive();
   if (!main.isConnected) return;
   if (sub === 'new') return renderNew(main, arc, go);
   const col = sub ? collectionById(arc, sub) : null;
+  // 0.48: a collection to read like a section of a book (the Rechnungen)
+  if (col?.book && part(4) === 'read') { const { renderCalcBook } = await import('./calc-book.js'); return renderCalcBook(main, arc, col, { go }); }
   if (col) return renderCollection(main, arc, col, go);
   return renderOverview(main, arc, go);
 }
@@ -134,12 +145,17 @@ async function renderCollection(main, arc, col, go) {
   const items = entriesOf(col);
   const flows = flowsOf(arc, col);
   const newEntry = h('button', { type: 'button', class: 'btn primary ar-new-entry' }, iconEl('plus'), h('span', { text: t('archive.newEntry') }));
-  newEntry.addEventListener('click', () => entryForm(arc, col, go));
+  newEntry.addEventListener('click', async () => {
+    if (col.id === 'calcs') { const { newCard } = await import('./create.js'); return newCard({ go, kind: 'calc' }); }   // 0.48: the card form, kind Rechnung
+    return entryForm(arc, col, go);
+  });
+  // 0.48: the Rechnungen read like a section of a book, and print as PDF
+  const readBtn = col.book && items.length ? h('a', { class: 'btn ar-read', href: `#/m/archive/${encodeURIComponent(col.id)}/read` }, iconEl('book'), h('span', { text: t('archive.read') })) : null;
   const openView = col.view ? h('a', { class: 'btn ar-open-view', href: col.view }, h('span', { text: t('archive.openIn', { tool: t(`module.${col.view.split('/').pop()}.name`) }) })) : null;
   main.append(h('p', { class: 'lb-crumb small ar-crumb' }, h('a', { href: '#/m/archive', text: t('module.archive.name') })));
   const netBtn = h('button', { type: 'button', class: 'btn ar-net' }, iconEl('net'), h('span', { text: t('archive.inNet') }));
   netBtn.addEventListener('click', () => { showArchiveInNet(col.id, arc.collections.map((c) => c.id)); go('#/m/net'); });
-  main.append(pageHead({ kicker: t('archive.entries', { n: items.length }), title: nameOf(col, lang), lead: col.description || col.skills.map((s) => nameOf(skillById(arc, s) || { id: s }, lang)).join(' · '), actions: [col.match?.length || col.id === 'data' ? null : newEntry, openView, items.length ? netBtn : null] }));
+  main.append(pageHead({ kicker: t('archive.entries', { n: items.length }), title: nameOf(col, lang), lead: col.description || col.skills.map((s) => nameOf(skillById(arc, s) || { id: s }, lang)).join(' · '), actions: [(col.match?.length && col.id !== 'calcs') || col.id === 'data' || col.stock ? null : newEntry, readBtn, openView, items.length ? netBtn : null] }));
   main.querySelector('.page-head')?.style.setProperty('--col', colVar(col.color));
   main.querySelector('.page-head')?.classList.add('ar-head');
 
@@ -174,27 +190,98 @@ async function renderCollection(main, arc, col, go) {
   if (fields.length) main.append(h('div', { class: 'ar-fields' }, h('span', { class: 'ar-bar-label', text: t('archive.fields') }),
     ...fields.map((f) => { const sk = f.skill ? nameOf(skillById(arc, f.skill) || { id: f.skill }, lang) : ''; return h('span', { class: 'chip small', text: labelOf(f, lang) }, sk && sk !== labelOf(f, lang) ? h('span', { class: 'muted', text: ` · ${sk}` }) : null); })));
 
-  // the entries: title, a line of their text, where they came from; code runs in Kobra
+  // 0.48: the entries in sections (Rechnungen by kind …), each one folds; a search of its own, pages of a size you choose
+  if (!items.length) { main.append(h('div', { class: 'ar-entries' }, h('p', { class: 'muted ar-empty', text: t('archive.empty') }))); return; }
+  main.append(entryList(arc, col, items, lang));
+}
+
+const PAGE_SIZES = [20, 50, 100, 0];   // 0 = all
+const sectionName = (arc, sec, lang) => {
+  if (!sec.key) return '';
+  if (sec.kind === 'kind') return t(`archive.sec.${sec.key}`);
+  if (sec.kind === 'col') { const c = collectionById(arc, sec.key); return c ? nameOf(c, lang) : t('archive.sec.other'); }
+  if (sec.kind === 'type') return t(`type.${sec.key}`) === `type.${sec.key}` ? sec.key : t(`type.${sec.key}`);
+  return sec.key === 'other' ? t('archive.sec.other') : sec.key;
+};
+
+// The list of one collection: search field, page size, the sections. Exported for the tests' sake only in spirit:
+// it draws into a box and redraws itself when you type or page.
+function entryList(arc, col, items, lang) {
+  const box = h('div', { class: 'ar-entries-box' });
+  const search = h('input', { class: 'field ar-col-search', type: 'search', placeholder: t('archive.searchIn', { title: nameOf(col, lang) }), 'aria-label': t('archive.searchIn', { title: nameOf(col, lang) }) });
+  let size = Number(loadPref('archive.pageSize', 20));
+  if (!PAGE_SIZES.includes(size)) size = 20;
+  const sizeSel = h('select', { class: 'field small ar-page-size', 'aria-label': t('archive.pageSize') },
+    ...PAGE_SIZES.map((n) => h('option', { value: String(n), text: n ? t('archive.perPage', { n }) : t('archive.allPage'), selected: n === size })));
+  const closedKey = `archive.closed.${col.id}`;
+  const closed = new Set(loadPref(closedKey, null) || []);
+  const opened = new Set();          // sections opened in this visit (they win over the default)
+  const page = new Map();            // section key → page index
   const list = h('div', { class: 'ar-entries' });
-  main.append(list);
-  if (!items.length) { list.append(h('p', { class: 'muted ar-empty', text: t('archive.empty') })); return; }
-  const SHOW = 60;
-  for (const d of items.slice(0, SHOW)) {
-    const card = h('a', { class: 'ar-entry', href: nodeHref(d.path), dataset: { path: d.path } },
-      h('span', { class: 'ar-entry-title', text: nodeTitle(d, lang) }), h('span', { class: 'ar-entry-line muted small' }));
+  const lines = new Map();           // path → first line of text, read once
+  box.append(h('div', { class: 'ar-list-tools' }, h('span', { class: 'ar-col-search-wrap' }, iconEl('search'), search), sizeSel), list);
+
+  const fillLines = async (shown) => {
+    for (const d of shown) {
+      if (!lines.has(d.path)) {
+        const n = await getNode(d.path).catch(() => null);
+        lines.set(d.path, ((n?.body || '').split('\n').map((l) => l.trim()).find((l) => l && !/^(#|:::|```|!\[|\$\$|---|\|)/.test(l)) || '').replace(/[*_`]/g, '').slice(0, 140));
+      }
+      if (!box.isConnected) return;
+      const el = list.querySelector(`.ar-entry[data-path="${CSS.escape(d.path)}"] .ar-entry-line`);
+      if (el) el.textContent = lines.get(d.path);
+    }
+  };
+  const card = (d) => {
+    const el = h('a', { class: 'ar-entry', href: nodeHref(d.path), dataset: { path: d.path } },
+      h('span', { class: 'ar-entry-title', text: nodeTitle(d, lang) }), h('span', { class: 'ar-entry-line muted small', text: lines.get(d.path) || '' }));
+    if (d.have > 0) el.append(h('span', { class: 'chip small ar-have', title: t('archive.have'), text: `${d.have}×` }));
     const from = cameFrom(d)[0];
-    if (from) card.append(h('span', { class: 'ar-entry-from small', title: t('archive.from', { tool: toolName(from.tool) }), html: icon(TOOLS[from.tool].icon) }));
-    list.append(card);
+    if (from) el.append(h('span', { class: 'ar-entry-from small', title: t('archive.from', { tool: toolName(from.tool) }), html: icon(TOOLS[from.tool].icon) }));
+    return el;
+  };
+  const draw = () => {
+    const q = search.value.trim();
+    const pool = q ? searchNodes(q, { limit: 2000, filter: (d) => isEntryOf(col, d) }) : items;
+    const secs = sectionsOf(arc, col, pool);
+    const shown = [];
+    list.replaceChildren();
+    if (!pool.length) { list.append(h('p', { class: 'muted ar-empty', text: t('archive.noHits') })); return; }
+    for (const sec of secs) {
+      const p = Math.min(page.get(sec.key) || 0, size ? Math.max(0, Math.ceil(sec.items.length / size) - 1) : 0);
+      const slice = size ? sec.items.slice(p * size, (p + 1) * size) : sec.items;
+      const grid = h('div', { class: 'ar-entry-grid' }, ...slice.map(card));
+      const pager = size && sec.items.length > size ? pagerEl(sec, p) : null;
+      if (!sec.key) { list.append(grid, pager || ''); shown.push(...slice); continue; }
+      // open: while searching always; else what you opened, else not what you closed, else the first few
+      const open = !!q || opened.has(sec.key) || (!closed.has(sec.key) && (secs.length <= 4 || secs.indexOf(sec) === 0));
+      const det = h('details', { class: 'ar-sec', dataset: { sec: sec.key }, open },
+        h('summary', { class: 'ar-sec-head' }, h('span', { class: 'ar-sec-name', text: sectionName(arc, sec, lang) }), h('span', { class: 'count', text: String(sec.items.length) })),
+        grid, pager || '');
+      det.addEventListener('toggle', () => {
+        if (q) return;
+        if (det.open) { closed.delete(sec.key); opened.add(sec.key); } else { closed.add(sec.key); opened.delete(sec.key); }
+        savePref(closedKey, [...closed]);
+        if (det.open) fillLines(slice);
+      });
+      list.append(det);
+      if (open) shown.push(...slice);
+    }
+    fillLines(shown);
+  };
+  function pagerEl(sec, p) {
+    const n = Math.ceil(sec.items.length / size);
+    const go = (k) => { page.set(sec.key, k); draw(); };
+    const prev = h('button', { type: 'button', class: 'btn small ar-prev', disabled: p === 0, 'aria-label': t('archive.prevPage'), text: '‹' });
+    const next = h('button', { type: 'button', class: 'btn small ar-next', disabled: p >= n - 1, 'aria-label': t('archive.nextPage'), text: '›' });
+    prev.addEventListener('click', () => go(p - 1));
+    next.addEventListener('click', () => go(p + 1));
+    return h('div', { class: 'ar-pager' }, prev, h('span', { class: 'muted small ar-page-of', text: t('archive.pageOf', { a: p * size + 1, b: Math.min(sec.items.length, (p + 1) * size), n: sec.items.length }) }), next);
   }
-  if (items.length > SHOW) list.append(h('p', { class: 'muted small', text: t('archive.more', { n: items.length - SHOW }) }));
-  // the first line of each entry's text, filled in after the list stands
-  for (const d of items.slice(0, SHOW)) {
-    const n = await getNode(d.path);
-    if (!main.isConnected) return;
-    const line = (n?.body || '').split('\n').map((l) => l.trim()).find((l) => l && !/^(#|:::|```|!\[|\$\$|---|\|)/.test(l)) || '';
-    const el = list.querySelector(`.ar-entry[data-path="${CSS.escape(d.path)}"] .ar-entry-line`);
-    if (el) el.textContent = line.replace(/[*_`]/g, '').slice(0, 140);
-  }
+  search.addEventListener('input', debounce(() => { page.clear(); draw(); }, 150));
+  sizeSel.addEventListener('change', () => { size = Number(sizeSel.value); savePref('archive.pageSize', size); page.clear(); draw(); });
+  draw();
+  return box;
 }
 
 // ------------------------------------------------------------------ a new collection
@@ -388,7 +475,18 @@ export function archiveBox(node, d, { go }) {
     // values of head fields (measures, place, date, price)
     const vals = [];
     for (const c of cols) for (const f of fieldsOf(arc, c)) if (f.where === 'field' && node.meta[f.key] != null && node.meta[f.key] !== '' && !vals.some((v) => v.key === f.key)) vals.push({ key: f.key, label: labelOf(f, lang), value: String(node.meta[f.key]) });
-    if (vals.length) parts.push(h('dl', { class: 'ar-box-vals' }, ...vals.flatMap((v) => [h('dt', { text: v.label }), h('dd', { text: v.value })])));
+    const stockable = cols.some((c) => c.id === 'parts' || c.id === 'hardware');
+    const shownVals = stockable ? vals.filter((v) => v.key !== 'have') : vals;
+    if (shownVals.length) parts.push(h('dl', { class: 'ar-box-vals' }, ...shownVals.flatMap((v) => [h('dt', { text: v.label }), h('dd', { text: v.value })])));
+    // 0.48: the stock: how many you have at home, − and +; above 0 the thing is in "At home"
+    if (stockable && !node.conflict) {
+      let have = Number(node.meta.have) || 0;
+      const num = h('span', { class: 'ar-have-n', text: String(have) });
+      const step = (k) => async () => { have = await setHave(d.path, have + k); num.textContent = String(have); };
+      parts.push(h('div', { class: 'ar-box-row ar-stock' }, h('span', { class: 'ar-box-label', text: t('archive.have') }),
+        h('button', { type: 'button', class: 'btn small ar-have-minus', 'aria-label': t('archive.have.less'), text: '−', onclick: step(-1) }), num,
+        h('button', { type: 'button', class: 'btn small ar-have-plus', 'aria-label': t('archive.have.more'), text: '+', onclick: step(1) })));
+    }
     // came from
     const from = cameFrom(d);
     if (from.length) parts.push(h('div', { class: 'ar-box-row ar-came' }, h('span', { class: 'ar-box-label', text: t('archive.cameFrom') }),

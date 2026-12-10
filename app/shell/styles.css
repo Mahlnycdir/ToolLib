@@ -4085,7 +4085,8 @@ a.ar-tool:hover { color: var(--light); }
 .ar-bar .chip .icon svg { width: 15px; height: 15px; }
 
 .ar-fields { margin: 0 0 16px; }
-.ar-entries { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 10px; }
+.ar-entries { display: flex; flex-direction: column; gap: 10px; }
+.ar-entry-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 10px; }
 .ar-entry { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 12px 34px 12px 14px; border-radius: 14px; background: var(--panel); text-decoration: none; color: var(--fg); min-width: 0; }
 .ar-entry:hover { background: var(--panel-2); }
 .ar-entry-line { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -4761,3 +4762,49 @@ li.task.done > .task-text { color: var(--muted); text-decoration: line-through; 
 /* 0.47.2 (2.11, ENTE 10.12.): no text cursor in a light (Vivaldi's caret browsing put one there) */
 .light-btn, .light { -webkit-user-select: none; user-select: none; caret-color: transparent; }
 .light-btn:focus:not(:focus-visible) { outline: none; }
+
+/* ---------------------------------------------------------------- 0.48 Archiv */
+/* one collection: its own search, page size, sections that fold, pages */
+.ar-list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 12px; }
+.ar-col-search-wrap { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 260px; max-width: 520px; }
+.ar-col-search-wrap .icon { color: var(--muted); }
+.ar-col-search { flex: 1; min-width: 0; }
+.ar-sec { border-radius: 14px; background: color-mix(in srgb, var(--col, var(--accent)) 5%, transparent); padding: 4px 10px 10px; }
+.ar-sec > summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 8px; padding: 8px 2px; font-weight: 600; }
+.ar-sec > summary::-webkit-details-marker { display: none; }
+.ar-sec > summary::before { content: '▸'; color: var(--muted); transition: transform .15s; display: inline-block; }
+.ar-sec[open] > summary::before { transform: rotate(90deg); }
+.ar-sec .count, .solves-fold .count, .rel-cat-head .count { font-size: 12px; color: var(--muted); font-weight: 500; }
+.ar-pager { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 10px; }
+.ar-have { position: absolute; right: 10px; bottom: 10px; }
+.ar-stock { align-items: center; }
+.ar-have-n { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
+/* problems on a card: more than three fold */
+.solves-fold > summary { cursor: pointer; display: flex; align-items: baseline; gap: 8px; list-style: none; }
+.solves-fold > summary::-webkit-details-marker { display: none; }
+.solves-fold > summary::before { content: '▸'; color: var(--muted); display: inline-block; transition: transform .15s; }
+.solves-fold[open] > summary::before { transform: rotate(90deg); }
+.solves-fold[open] .solves-first { display: none; }
+.solves-first { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.solves-fold ul { display: flex; flex-wrap: wrap; gap: 4px 10px; list-style: none; padding: 6px 0 0; margin: 0; }
+/* connections by kind */
+.rel-filter { width: 100%; margin: 4px 0 6px; }
+.rel-cat { margin: 4px 0; }
+.rel-cat > summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 6px; font-size: 13px; font-weight: 600; padding: 4px 0; }
+.rel-cat > summary::-webkit-details-marker { display: none; }
+.rel-cat > summary::before { content: '▸'; color: var(--muted); display: inline-block; transition: transform .15s; }
+.rel-cat[open] > summary::before { transform: rotate(90deg); }
+.rel-kind-h { font-size: 11px; font-weight: 600; color: var(--muted); margin: 6px 0 2px 14px; text-transform: none; }
+.rel-cat .rel-list { padding-left: 10px; }
+/* the Rechnungen as a book */
+.cb-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.cb-toc { background: var(--panel); border-radius: 14px; padding: 12px 16px; margin: 8px 0 18px; }
+.cb-toc-h { font-size: 14px; margin: 0 0 6px; }
+.cb-toc ol { margin: 2px 0 6px; padding-left: 20px; }
+.cb-book { max-width: 760px; }
+.cb-kind { margin: 28px 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.cb-calc { margin: 14px 0 22px; scroll-margin-top: 70px; }
+.cb-title { margin: 0 0 6px; }
+.cb-title a { color: inherit; text-decoration: none; }
+.cb-title a:hover { text-decoration: underline; }
+.cb-links { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }

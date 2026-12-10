@@ -67,15 +67,22 @@ export const BUILTIN_SKILLS = [
   { id: 'shopping', icon: 'download', title: 'Shopping', title_de: 'Einkauf', what: 'where to buy, the price, a shopping list', what_de: 'Bezugsquelle, Preis, Einkaufszettel', parts: [P('buy', 'checklist', 'Shopping list', 'Einkaufszettel'), P('price', 'number', 'Price', 'Preis', { unit: '€' })], from: ['collect', 'workshop'], to: ['workshop', 'widget'] },
   { id: 'connect', icon: 'link', title: 'Connect', title_de: 'Verknüpfen', what: 'with cards, projects and the network', what_de: 'mit Karten, Projekten und dem Netz', parts: [P('links', 'link', 'Linked', 'Verknüpft')], from: ['net', 'project'], to: ['net', 'project'] },
   { id: 'sources', icon: 'book', title: 'Sources', title_de: 'Quellen', what: 'papers and pages it comes from', what_de: 'Paper und Seiten, aus denen es stammt', parts: [P('sources', 'source', 'Sources', 'Quellen')], from: ['scraper', 'reader', 'pdf'], to: ['library', 'concept'] },
+  // 0.48: what you have at home, for electronic parts and for wood and fittings alike (the stock)
+  { id: 'stock', icon: 'inbox', title: 'At home', title_de: 'Zu Hause', what: 'how many you have and where', what_de: 'wie viele du hast und wo', parts: [P('have', 'number', 'At home', 'Zu Hause', { unit: 'pcs' }), P('place', 'place', 'Place', 'Ort')], from: ['workshop'], to: ['workshop', 'project'] },
   { id: 'table', icon: 'list', title: 'Table', title_de: 'Tabelle', what: 'rows and columns, also collected from websites', what_de: 'Zeilen und Spalten, auch von Websites gesammelt', parts: [P('table', 'table', 'Table', 'Tabelle')], from: ['collect'], to: ['widget', 'concept'] },
 ];
 
 // ------------------------------------------------------------------ built-in collections
 export const BUILTIN_COLLECTIONS = [
-  { id: 'formulary', builtin: true, title: 'Formulary', title_de: 'Formelsammlung', color: 'rose', icon: 'vars', match: ['formula', 'convention', 'definition', 'theorem', 'topic', 'calc', 'stuck'], skills: ['latex', 'text', 'sources', 'connect'], view: '#/m/formulary' },
+  { id: 'formulary', builtin: true, title: 'Formulary', title_de: 'Formelsammlung', color: 'rose', icon: 'vars', match: ['formula', 'convention', 'definition', 'theorem', 'topic', 'stuck'], skills: ['latex', 'text', 'sources', 'connect'], view: '#/m/formulary' },
   { id: 'cheatsheet', builtin: true, title: 'Cheatsheet', title_de: 'Spickzettel', color: 'sky', icon: 'book', match: ['snippet', 'recipe'], skills: ['code', 'text', 'steps', 'sources'], view: '#/m/cheatsheet' },
   { id: 'terms', builtin: true, title: 'Terms', title_de: 'Begriffe', color: 'violet', icon: 'translate', match: ['term'], skills: ['text', 'sources', 'connect'], view: '#/m/formulary' },
-  { id: 'parts', builtin: true, title: 'Parts', title_de: 'Bauteile', color: 'yellow', icon: 'chip', match: ['part', 'pin_map', 'rule'], skills: ['photo', 'pins', 'datasheet', 'place', 'shopping'] },
+  // 0.48: parts in two archives (electronics; wood and fittings) and one stock for both (ENTE 07.12.)
+  { id: 'parts', builtin: true, title: 'Electronic parts', title_de: 'Elektronik-Bauteile', color: 'yellow', icon: 'chip', match: ['part', 'pin_map', 'rule'], skills: ['photo', 'pins', 'datasheet', 'stock', 'shopping'] },
+  { id: 'hardware', builtin: true, title: 'Wood and fittings', title_de: 'Holz und Beschläge', color: 'orange', icon: 'hammer', match: [], skills: ['photo', 'measures', 'stock', 'shopping'] },
+  { id: 'stock', builtin: true, title: 'At home', title_de: 'Bestand zu Hause', color: 'green', icon: 'inbox', match: [], stock: true, skills: ['stock'] },
+  // 0.48: the Rechnungen (appendix): proofs, derivations, solutions, calculations, readable like a section of a book
+  { id: 'calcs', builtin: true, title: 'Calculations', title_de: 'Rechnungen', color: 'violet', icon: 'sigma', match: ['calc'], skills: ['latex', 'steps', 'sources', 'connect'], sections: 'kind', book: true },
   // 0.40: every build of the workshop (nodes/builds), with its own view
   { id: 'builds', builtin: true, title: 'Builds', title_de: 'Bauten', color: 'sky', icon: 'hammer', match: ['build'], skills: ['measures', 'shopping', 'steps', 'photo'], view: '#/m/workshop' },
   { id: 'data', builtin: true, title: 'Collected data', title_de: 'Gesammelte Daten', color: 'blue', icon: 'list', match: [], skills: ['table', 'sources'] },
@@ -177,7 +184,27 @@ export function flowsOf(arc, col) {
   return { from: sort(from), to: sort(to) };
 }
 
-export const isEntryOf = (col, d) => !!d && !d.conflict && (col.match?.includes(d.type) || (d.collection || []).includes(col.id));
+export const isEntryOf = (col, d) => !!d && !d.conflict && (col.match?.includes(d.type) || (d.collection || []).includes(col.id) || (!!col.stock && d.have > 0));
+
+// 0.48: the sections of a collection, so a long one stays clear: Rechnungen by kind (proofs, derivations …), the
+// stock by the archive a thing belongs to, the cheatsheet by group, others by type when they mix types, else by
+// group. Returns [{ key, kind: 'kind' | 'col' | 'type' | 'group' | '', items }]; one section with key '' = no sections.
+export const CALC_ORDER = ['proof', 'derivation', 'solution', 'calc'];
+export function sectionsOf(arc, col, items) {
+  const by = (keyOf, kind, order = []) => {
+    const m = new Map();
+    for (const d of items) { const k = keyOf(d) || ''; if (!m.has(k)) m.set(k, []); m.get(k).push(d); }
+    const keys = [...m.keys()].sort((a, b) => ((order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99)) || a.localeCompare(b));
+    return keys.map((key) => ({ key, kind, items: m.get(key) }));
+  };
+  if (col.sections === 'kind') return by((d) => (CALC_ORDER.includes(d.kind) ? d.kind : 'calc'), 'kind', CALC_ORDER);
+  if (col.stock) return by((d) => arc.collections.find((c) => !c.stock && isEntryOf(c, d))?.id || '', 'col', ['parts', 'hardware']);
+  const types = new Set(items.map((d) => d.type));
+  if (types.size > 1) return by((d) => d.type, 'type', col.match || []);
+  const groups = new Set(items.map((d) => d.group || ''));
+  if (groups.size > 1) return by((d) => d.group || 'other', 'group');
+  return [{ key: '', kind: '', items }];
+}
 export const entriesOf = (col, nodes = allNodes()) => nodes.filter((d) => isEntryOf(col, d)).sort((a, b) => String(b.at).localeCompare(String(a.at)) || a.title.localeCompare(b.title));
 export const collectionsOfNode = (arc, d) => arc.collections.filter((c) => isEntryOf(c, d));
 
@@ -336,6 +363,15 @@ export async function removeFromCollection(path, colId) {
   await writeNode(path, rest.length ? setField(text, 'collection', yamlValue(rest)) : removeField(text, 'collection'));
   await refreshNode(path); await noteChange(path, 'edited'); announce([path]);
   return true;
+}
+
+// 0.48: how many of a thing you have at home (the stock); 0 or less takes the line away.
+export async function setHave(path, n) {
+  const text = await readNodeText(path);
+  const v = Math.max(0, Math.round(Number(n) || 0));
+  await writeNode(path, v > 0 ? setField(text, 'have', String(v)) : removeField(text, 'have'));
+  await refreshNode(path); await noteChange(path, 'edited'); announce([path]);
+  return v;
 }
 
 // A new skill as a file (also for Claude later): archive/skills/<id>.md.
