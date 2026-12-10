@@ -4744,3 +4744,17 @@ li.task.done > .task-text { color: var(--muted); text-decoration: line-through; 
 .project-steps .step-sub.done .step-text { text-decoration: line-through; opacity: .6; }
 .project-steps .step-sub .step-more { width: 26px; height: 26px; }
 .project-steps .step-edit { flex: 1; min-width: 0; height: auto; min-height: 34px; margin: 2px 0; padding: 6px 10px; line-height: 1.4; resize: none; overflow: hidden; font-size: inherit; }
+
+/* 0.47.2: steps between levels: onto the middle of a step = its sub-step; sub-steps are dragged like steps */
+.project-steps .steps-list li.drop-into { background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: 8px; }
+.project-steps .step-sub.drag-item { cursor: grab; border-radius: 6px; }
+.project-steps .step-sub.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.project-steps .step-sub.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+
+/* 0.47.2 (ENTE 10.12.: "the right hand side and left hand side cannot be scrolled independently next to the card
+   collection"): beside the cards, structure and the right side stay in view and scroll on their own */
+@media (min-width: 900px) {
+  .lp-side { max-height: var(--side-max, calc(var(--app-h, 100vh) - 96px)); }
+  .lp-side, .lp-struct { max-height: var(--side-max, calc(var(--app-h, 100vh) - 96px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+}
+@media (min-width: 900px) and (max-width: 1279px) { .lp-struct { max-height: none; overflow: visible; } }

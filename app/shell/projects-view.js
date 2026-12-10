@@ -606,5 +606,23 @@ function projectSide(p, ctx) {
   const all = (p.steps || []).length;
   const done = (p.steps || []).filter((x) => x.done).length;
   const steps = h('section', { class: 'lp-steps' }, h('h2', { class: 'lp-h', text: all ? t('lp.steps.h', { done, all }) : t('lp.steps.none') }), stepsEditor(p, ctx));
-  return h('aside', { class: 'lp-side' }, h('section', { class: 'lp-loom' }, talkPanel({ go, project: path, embedded: true })), steps);
+  const side = h('aside', { class: 'lp-side' }, h('section', { class: 'lp-loom' }, talkPanel({ go, project: path, embedded: true })), steps);
+  fitBeside(side);
+  return side;
+}
+
+// 0.47.2 (ENTE 10.12.: the sides could not be scrolled on their own beside the cards): a side column is never taller
+// than what is visible of the page below its top, so it scrolls by itself and its end (e.g. "Add a step") is in reach.
+function fitBeside(el) {
+  const fit = () => {
+    if (!el.isConnected) { off(); return; }
+    const main = el.closest('.main') || document.scrollingElement;
+    const box = main.getBoundingClientRect();
+    const top = Math.max(el.getBoundingClientRect().top, box.top);
+    el.style.setProperty('--side-max', `${Math.max(240, Math.floor(box.bottom - top - 12))}px`);
+  };
+  const off = () => { window.removeEventListener('resize', fit); document.removeEventListener('scroll', fit, true); };
+  window.addEventListener('resize', fit);
+  document.addEventListener('scroll', fit, { capture: true, passive: true });
+  requestAnimationFrame(fit);
 }

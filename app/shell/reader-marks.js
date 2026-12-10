@@ -59,10 +59,17 @@ export function findQuote(index, quote) {
   if (!q) return null;
   const n = normalize(index.full);
   const at = n.out.indexOf(q);
-  if (at < 0) return null;
-  const start = n.map[at];
-  const end = n.map[at + q.length - 1] + 1;
-  return { start, end };
+  if (at >= 0) return { start: n.map[at], end: n.map[at + q.length - 1] + 1 };
+  // 0.47.2 (ENTE 10.12.: "it's saved on the right-hand side menu, but isn't highlighted in the text"): the selection and
+  // the page may break between blocks differently (a heading, table cells, a formula: "FooBar" against "Foo Bar"), so
+  // the quote is looked for once more without any whitespace
+  const bare = (s0) => { let out = ''; const map = []; for (let i = 0; i < s0.length; i++) if (!/\s/.test(s0[i])) { out += s0[i]; map.push(i); } return { out, map }; };
+  const qb = bare(q).out;
+  if (!qb) return null;
+  const b = bare(index.full);
+  const k = b.out.indexOf(qb);
+  if (k < 0) return null;
+  return { start: b.map[k], end: b.map[k + qb.length - 1] + 1 };
 }
 
 // Wraps [start, end) in marks made by make(); returns the marks.

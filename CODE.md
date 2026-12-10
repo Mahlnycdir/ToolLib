@@ -638,3 +638,13 @@ ENTEs sechs Steps im Loom-Projekt „ToolLib“: Bauten löschen und bearbeiten,
 - **Pins:** „Neu, angepinnt“ im Pins-Widget (project-board.js `pinFresh`): Karte oder Notiz (man bleibt im Projekt) oder Snippet (`pinNext(path, ['snippet'])`: das nächste neue Snippet in zehn Minuten kommt ins Projekt und wird angepinnt). projects.js `pinNew`.
 - **Bauten** (workshop-view.js): im Kopf „Bearbeiten“ (Titel, Art, Projekt; Projektwechsel nimmt den Bau aus dem alten und fügt ihn ins neue) und Löschen (delete-node.js `askDelete`: Papierkorb, Rückgängig). ui.js `debounce().flush()` gibt jetzt das Promise zurück, damit vorher alles gespeichert ist.
 - sw.js 0.47.1. Test test-0471.cjs (30).
+
+## 0.47.2 Bugfixes aus den Loom-Steps 2.0 bis 2.11 (10.12.)
+
+- **Steps** (steps-ui.js, projects.js): „Als Text kopieren“ gibt nur den Text (`stepPlain`, Unterschritte als „- …“-Zeilen). Ein leeres Unterschritt-Feld schließt beim Verlassen. Zwischen den Ebenen: `relocateStep(path, from, to)` (`{i}` oder `{i, j}` nach `{i, place: before|after|into}` oder `{i, j, place}`); ein Schritt, der Unterschritt wird, nimmt seine Unterschritte als Unterschritte mit. Ziehen: Mitte eines Schritts = sein Unterschritt (`drop-into`), oberer/unterer Rand = Schritt davor/danach; Unterschritte sind ziehbar. Menü: „Unterschritt des Schritts darüber“, beim Unterschritt „Zum Schritt machen“.
+- **Projektseite** (projects-view.js `fitBeside`, styles.css): die rechte Seite ist nie höher als der sichtbare Teil unter ihrem Anfang (`--side-max`) und scrollt für sich; die Struktur links ebenso.
+- **Leser:** `findQuote` sucht eine Markierung ein zweites Mal ohne Leerraum (Auswahl und Seite brechen zwischen Blöcken und Formeln verschieden). `outlineOf` zeigt bei Überschriften, die Links sind, nur die Wörter (`headingText`).
+- **Netz:** gesammelte Webseiten (`clip`) sind wie Recherche-Ordner aus, bis man sie im Filter einschaltet (einmalig auch für gespeicherte Zustände, `clips0472`).
+- **Werkzeugleiste** (shell.js): pro Werkzeug die letzte Adresse (`rail.last`); ein Klick von woanders führt dorthin, ein Doppelklick ins Hauptfenster (`toolHome`, legt `research.read`, `collect.open`, `crawl.open`, `library.open`, `shelf.project` beiseite unter `<key>.aside`).
+- **Daten sammeln** (collect.js): Adressen, die du selbst eingetragen hast, fragen robots.txt nicht (Open-Meteo sperrt Crawler); Suche und Links schon. `listedOffers(html, base, name)` liest Angebotslisten (Amazon `.a-price`, Geizhals `.gh_price`, Klassen mit „price“) je Produktkarte, ohne Streichpreise, mit Namensfilter; ohne Preis aus den Maschinendaten gilt die günstigste passende Karte, bei „eine Zeile je Treffer“ jede Karte mit eigener Adresse.
+- sw.js 0.47.2. Test test-0472.cjs.

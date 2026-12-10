@@ -96,6 +96,7 @@ export const canRead = (settings = researchSettings()) => hasFetcher(settings);
 
 // ------------------------------------------------------------------ outline
 // Headings of the stored text: "###" first level, "####" second level. Code and display formulas are skipped.
+export const headingText = (md) => String(md).replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]+>/g, '').replace(/(\*\*|__|`)/g, '').replace(/\s+/g, ' ').trim();
 export function outlineOf(markdown) {
   const out = [];
   let fence = false;
@@ -108,7 +109,9 @@ export function outlineOf(markdown) {
     if (t === '$$') { math = !math; continue; }
     if (math) continue;
     const m = line.match(/^(#{3,4})\s+(.+?)\s*$/);
-    if (m) out.push({ level: m[1].length - 2, title: m[2] });
+    // 0.47.2 (ENTE 10.12.: chapter names in the left bar read "[Map](https://javascript.info/map-set#map)"): a heading
+    // that is a link (pages taken with JavaScript put an anchor link into every heading) shows its words only
+    if (m) out.push({ level: m[1].length - 2, title: headingText(m[2]) || m[2] });
   }
   return out;
 }

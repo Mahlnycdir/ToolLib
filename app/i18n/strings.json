@@ -4096,7 +4096,7 @@
   "steps.copy.hint": { "en": "As text, below, or into another project", "de": "Als Text, darunter oder in ein anderes Projekt" },
   "steps.copy.title": { "en": "Copy: {step}", "de": "Kopieren: {step}" },
   "steps.copy.text": { "en": "Copy as text", "de": "Als Text kopieren" },
-  "steps.copy.text.hint": { "en": "With its sub-steps, as a Markdown list", "de": "Mit Unterschritten, als Markdown-Liste" },
+  "steps.copy.text.hint": { "en": "Plain text, sub-steps as lines below", "de": "Nur der Text, Unterschritte als Zeilen darunter" },
   "steps.copy.here": { "en": "Duplicate below", "de": "Darunter verdoppeln" },
   "steps.copy.here.hint": { "en": "A new open step with the same text and sub-steps", "de": "Ein neuer offener Schritt mit demselben Text und Unterschritten" },
   "steps.copy.to": { "en": "Into {project}", "de": "Nach {project}" },
@@ -4106,7 +4106,7 @@
   "steps.removed": { "en": "Removed: {step}", "de": "Entfernt: {step}" },
   "steps.remove.subs": { "en": "With {n} sub-steps", "de": "Mit {n} Unterschritten" },
   "steps.sub.add.menu": { "en": "Add a sub-step", "de": "Unterschritt hinzufügen" },
-  "steps.sub.toStep": { "en": "Make a step of its own", "de": "Als eigenen Schritt" },
+  "steps.sub.toStep": { "en": "Copy as a step", "de": "Als Schritt kopieren" },
   "steps.sub.toStep.hint": { "en": "A copy below this step", "de": "Eine Kopie unter diesem Schritt" },
   "pins.new": { "en": "New, pinned", "de": "Neu, angepinnt" },
   "pins.new.title": { "en": "New and pinned here", "de": "Neu und hier angepinnt" },
@@ -4120,5 +4120,9 @@
   "ws.edit": { "en": "Edit", "de": "Bearbeiten" },
   "ws.edit.title": { "en": "Edit build", "de": "Bau bearbeiten" },
   "ws.delete": { "en": "Delete build", "de": "Bau löschen" },
-  "ws.edited": { "en": "Saved", "de": "Gespeichert" }
+  "ws.edited": { "en": "Saved", "de": "Gespeichert" },
+  "steps.indent": { "en": "Make a sub-step of the step above", "de": "Unterschritt des Schritts darüber" },
+  "steps.indent.hint": { "en": "Goes under „{step}“, with its own sub-steps", "de": "Kommt unter „{step}“, mit seinen Unterschritten" },
+  "steps.sub.outdent": { "en": "Make it a step", "de": "Zum Schritt machen" },
+  "steps.sub.outdent.hint": { "en": "Moves out, right below this step", "de": "Rückt heraus, direkt unter diesen Schritt" }
 }

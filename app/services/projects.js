@@ -896,6 +896,9 @@ const stepBlock = (step, fresh = false) => {
   return [`- [${mark(step)}] ${oneLine(step.text)}`, ...(step.subs || []).map((x) => `  - [${mark(x)}] ${oneLine(x.text)}`)];
 };
 export const stepMarkdown = (step) => stepBlock(step).join('\n');
+// 0.47.2 (ENTE 10.12.: "Wenn ich den Text eines steps kopiere wird auch '- [ ]' mitkopiert"): the plain text; sub-steps
+// follow as simple list lines
+export const stepPlain = (step) => [oneLine(step.text), ...(step.subs || []).map((x) => `- ${oneLine(x.text)}`)].join('\n');
 // … and copied into a project: behind step `after` (−1: at the end). fresh: the copy starts open (lights reset).
 // A sub-step alone ({text, status}) becomes a step of its own. Resolves to the index of the copy (−1: nothing done).
 export async function copyStep(path, step, { after = -1, fresh = false } = {}) {
@@ -927,6 +930,57 @@ export async function copyStep(path, step, { after = -1, fresh = false } = {}) {
   });
   return index;
 }
+
+// 0.47.2 (ENTE 10.12.: "steps auch untereinander schieben … sub steps unter einen anderen hauptstep oder ein hauptstep
+// als sub step unter anderen hauptstep"). from: { i } a step (with its sub-steps) or { i, j } a sub-step.
+// to: { i, place: 'before' | 'after' } as a step beside step i, or { i, place: 'into' } as the last sub-step of step i,
+// or { i, j, place: 'before' | 'after' } as a sub-step beside sub-step j of step i. A step that becomes a sub-step
+// brings its own sub-steps along as sub-steps (one level only). Lights stay. Only the lines of the steps change.
+export const relocateStep = (path, from, to) => change(path, (text) => {
+  const s = sections(text);
+  if (s.next < 0) return null;
+  const at = [];
+  for (let k = s.next + 1; k < s.nextEnd; k++) if (STEP_LINE.test(s.lines[k]) || SUB_LINE.test(s.lines[k])) at.push(k);
+  if (!at.length) return null;
+  const first = at[0];
+  const last = at[at.length - 1];
+  // anything else between the steps (text you wrote there): leave the file alone
+  for (let k = first; k <= last; k++) if (s.lines[k].trim() && !STEP_LINE.test(s.lines[k]) && !SUB_LINE.test(s.lines[k])) return null;
+  const items = [];
+  for (const k of at) {
+    const m = s.lines[k].match(STEP_LINE);
+    if (m) { items.push({ mark: m[1], text: m[2], subs: [] }); continue; }
+    const sub = s.lines[k].match(SUB_LINE);
+    if (items.length) items.at(-1).subs.push({ mark: sub[1], text: sub[2] });
+  }
+  const src = items[from.i];
+  const dst = items[to.i];
+  if (!src || !dst) return null;
+  let moving;
+  if (from.j == null) {
+    if (src === dst) return null;
+    moving = { ...src, subs: [...src.subs] };
+    items.splice(items.indexOf(src), 1);
+  } else {
+    const sub = src.subs[from.j];
+    if (!sub) return null;
+    if (to.j != null && src === dst && to.j === from.j) return null;
+    src.subs.splice(from.j, 1);
+    moving = { ...sub, subs: [] };
+  }
+  const di = items.indexOf(dst);
+  if (to.place === 'into') dst.subs.push({ mark: moving.mark, text: moving.text }, ...moving.subs);
+  else if (to.j != null) {
+    let j = to.j;
+    if (from.j != null && src === dst && from.j < j) j -= 1;
+    const add = [{ mark: moving.mark, text: moving.text }, ...moving.subs];
+    dst.subs.splice(Math.max(0, Math.min(dst.subs.length, to.place === 'after' ? j + 1 : j)), 0, ...add);
+  } else items.splice(to.place === 'after' ? di + 1 : di, 0, moving);
+  const out = items.flatMap((x) => [`- [${x.mark}] ${x.text}`, ...x.subs.map((y) => `  - [${y.mark}] ${y.text}`)]);
+  const lines = [...s.lines];
+  lines.splice(first, last - first + 1, ...out);
+  return lines.join('\n');
+});
 
 export const saveProjectNotes = (path, notes) => change(path, (text) => {
   const s = sections(text);

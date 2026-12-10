@@ -34,7 +34,7 @@ const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(
 
 // ------------------------------------------------------------------ settings of the picture
 export const LIMITS = { depth: [1, 8], nodes: [50, 1500] };
-const DEFAULT = { mode: 'all', focus: '', depth: 2, kinds: KINDS, hideTypes: ['research'], hideAreas: [], hideCols: [], project: '', colourBy: 'type', lonely: false, planes: 'auto' };
+const DEFAULT = { mode: 'all', focus: '', depth: 2, kinds: KINDS, hideTypes: ['research', 'clip'], hideAreas: [], hideCols: [], project: '', colourBy: 'type', lonely: false, planes: 'auto' };
 // planes in depth (ENTE, 13.11.): auto = by steps around a node, by area for everything; or by type, or none
 export const PLANES = ['auto', 'steps', 'area', 'type', 'collection', 'none'];   // collection: 0.39.1, a plane per collection of the archive
 function loadState() {
@@ -43,6 +43,10 @@ function loadState() {
   if (!PLANES.includes(s.planes)) s.planes = 'auto';
   if (!Array.isArray(s.hideCols)) s.hideCols = [];
   if (!['type', 'area', 'collection'].includes(s.colourBy)) s.colourBy = 'type';
+  // 0.47.2 (ENTE 10.12.: "JavaScript wurde auf einmal ins Netz aufgenommen? Dort sollen doch nur die Sachen aus den
+  // Archiven sein"): kept web pages (clips, e.g. a run through javascript.info) are sources, not knowledge of yours;
+  // they stay out of the net unless you switch them on in the filter (once for views saved before)
+  if (!s.clips0472) { s.clips0472 = true; if (!s.hideTypes.includes('clip')) s.hideTypes = [...s.hideTypes, 'clip']; }
   return s;
 }
 export const maxDepth = () => clampInt(loadPref('net.maxDepth', 4), ...LIMITS.depth);
@@ -336,7 +340,7 @@ export function renderNet(main, { slug = '' } = {}) {
     depthIn.max = String(maxDepth());
     depthIn.value = String(Math.min(state.depth, maxDepth()));
     depthVal.textContent = `${depthIn.value} / ${maxDepth()}`;
-    const active = (KINDS.length - state.kinds.length) + state.hideTypes.filter((x) => x !== 'research').length + state.hideAreas.length + (state.hideCols || []).length + (state.project ? 1 : 0) + (state.lonely ? 1 : 0);
+    const active = (KINDS.length - state.kinds.length) + state.hideTypes.filter((x) => x !== 'research' && x !== 'clip').length + state.hideAreas.length + (state.hideCols || []).length + (state.project ? 1 : 0) + (state.lonely ? 1 : 0);
     const c = filterBtn.querySelector('.count');
     c.hidden = !active; c.textContent = String(active);
     planesBtn.replaceChildren(iconEl('blocks'), h('span', { text: t(`net.planes.short.${state.planes}`) }));
@@ -518,7 +522,7 @@ export function renderNet(main, { slug = '' } = {}) {
 // 0.39.1: open the network showing the archive: coloured and in planes by collection; with only: just that collection
 export function showArchiveInNet(only = '', allIds = []) {
   const s = { ...DEFAULT, ...loadPref('net.view', {}) };
-  Object.assign(s, { mode: 'all', focus: '', colourBy: 'collection', planes: only ? 'auto' : 'collection', hideCols: only ? [...allIds.filter((id) => id !== only), '-'] : [], hideTypes: ['research'], project: '', lonely: !!only });
+  Object.assign(s, { mode: 'all', focus: '', colourBy: 'collection', planes: only ? 'auto' : 'collection', hideCols: only ? [...allIds.filter((id) => id !== only), '-'] : [], hideTypes: ['research', 'clip'], project: '', lonely: !!only });
   savePref('net.view', s);
 }
 

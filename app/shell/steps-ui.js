@@ -22,7 +22,7 @@ import { h, toast, actionSheet, copyText } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { stepJob } from '../services/ai.js';
 import { t } from '../i18n/i18n.js';
-import { addStep, loadProject, moveStep, nextUp, removeStep, setStepStatus, toggleStep, addSubStep, toggleSubStep, setSubStepStatus, removeSubStep, moveSubStep, renameStep, renameSubStep, copyStep, stepMarkdown, projects } from '../services/projects.js';
+import { addStep, loadProject, moveStep, nextUp, removeStep, setStepStatus, toggleStep, addSubStep, toggleSubStep, setSubStepStatus, removeSubStep, moveSubStep, renameStep, renameSubStep, copyStep, stepPlain, relocateStep, projects } from '../services/projects.js';
 import { draggable, dropZone, half } from './drag.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
@@ -67,11 +67,19 @@ const isFolded = (path, s) => folded.has(foldKey(path, s)) || (s.status === 'don
 // Enter keeps, Escape cancels, leaving the field keeps.
 function stepText(text, key, { onEdit }) {
   const el = h('span', { class: `step-text${opened.has(key) ? ' open' : ''}`, text, title: text });
+  // 0.47.2: the second click of a double-click is caught here (the dblclick event did not always come once the first
+  // click had folded a long text: the list moved under the pointer). So a single click folds a moment later, once it is
+  // clear that no second click follows.
+  let wait = 0;
   el.addEventListener('click', () => {
-    if (el.classList.contains('open')) { el.classList.remove('open'); opened.delete(key); return; }
-    if (el.scrollHeight > el.clientHeight + 2) { el.classList.add('open'); opened.add(key); }
+    if (wait) { clearTimeout(wait); wait = 0; if (el.isConnected) onEdit(); return; }
+    wait = setTimeout(() => {
+      wait = 0;
+      if (el.classList.contains('open')) { el.classList.remove('open'); opened.delete(key); return; }
+      if (el.scrollHeight > el.clientHeight + 2) { el.classList.add('open'); opened.add(key); }
+    }, 300);
   });
-  el.addEventListener('dblclick', (e) => { e.preventDefault(); onEdit(); });
+  el.addEventListener('dblclick', (e) => e.preventDefault());
   return el;
 }
 export function editInPlace(el, value, save) {
@@ -112,7 +120,7 @@ async function copyMenu(p, step, { path, redraw, after }) {
     ...(others.length ? ['-', ...others.map((x) => ({ label: t('steps.copy.to', { project: x.title }), value: x.path, icon: 'target' }))] : []),
   ]);
   if (!pick) return;
-  if (pick === 'text') { copied(await copyText(stepMarkdown(step))); return; }
+  if (pick === 'text') { copied(await copyText(stepPlain(step))); return; }
   if (pick === 'here') { await copyStep(path, step, { after, fresh: true }); toast(t('steps.copy.done.here'), 'ok'); redraw(); return; }
   const target = others.find((x) => x.path === pick);
   await copyStep(pick, step, { fresh: true });
@@ -153,6 +161,7 @@ function subList(p, i, { path, redraw }) {
       const pick = await actionSheet(x.text, [
         { label: t('steps.edit'), value: 'edit', icon: 'edit' },
         { label: t('steps.copy.text'), value: 'copy', icon: 'copy' },
+        { label: t('steps.sub.outdent'), detail: t('steps.sub.outdent.hint'), value: 'out', icon: 'chevronLeft' },
         { label: t('steps.sub.toStep'), detail: t('steps.sub.toStep.hint'), value: 'step', icon: 'plus' },
         { label: t('doc.up'), value: 'up', icon: 'chevronUp', disabled: j === 0 },
         { label: t('doc.down'), value: 'down', icon: 'chevronDown', disabled: j === subs.length - 1 },
@@ -162,13 +171,22 @@ function subList(p, i, { path, redraw }) {
       if (pick === 'edit') edit();
       else if (pick === 'copy') copied(await copyText(x.text));
       else if (pick === 'step') { await copyStep(path, { text: x.text, status: 'open' }, { after: i }); toast(t('steps.copy.done.here'), 'ok'); redraw(); }
+      else if (pick === 'out') { if (await relocateStep(path, { i, j }, { i, place: 'after' })) redraw(); }
       else if (pick === 'up' || pick === 'down') { if (await moveSubStep(path, i, j, pick === 'up' ? -1 : 1)) redraw(); }
       else if (pick === 'remove') {
         await removeSubStep(path, i, j); redraw();
         toast(t('steps.removed', { step: x.text.slice(0, 60) }), 'ok', 8000, { label: t('delete.undo'), run: async () => { await addSubStep(path, i, x.text); for (let k = subs.length - 1; k > j; k--) await moveSubStep(path, i, k, -1); if (x.status !== 'open') await setSubStepStatus(path, i, j, x.status); redraw(); } });
       }
     });
-    ul.append(h('li', { class: `step-sub s-${x.status}${x.status === 'done' ? ' done' : ''}` }, dot, h('label', { class: 'step-check' }, box), text, more));
+    const li = h('li', { class: `step-sub s-${x.status}${x.status === 'done' ? ' done' : ''}` }, dot, h('label', { class: 'step-check' }, box), text, more);
+    // 0.47.2: a sub-step can be dragged: beside another sub-step (also of another step) or onto a step (see below)
+    draggable(li, { data: { kind: 'sub', path, i, j }, label: x.text });
+    dropZone(li, {
+      accept: (d) => (d.kind === 'sub' || d.kind === 'step') && d.path === path && !(d.kind === 'sub' && d.i === i && d.j === j) && !(d.kind === 'step' && d.i === i),
+      place: (d, e, el) => half(e, el),
+      drop: async (d, place) => { if (await relocateStep(path, { i: d.i, j: d.kind === 'sub' ? d.j : undefined }, { i, j, place })) redraw(); },
+    });
+    ul.append(li);
   });
   const input = h('input', { class: 'field step-sub-input', type: 'text', placeholder: t('steps.sub.add'), 'aria-label': t('steps.sub.addTo', { step: s.text }), enterkeyhint: 'done' });
   input.addEventListener('keydown', async (e) => {
@@ -183,7 +201,16 @@ function subList(p, i, { path, redraw }) {
     redraw();
     setTimeout(() => document.querySelector(`.steps-list li[data-step="${i}"] + .steps-sub-wrap .step-sub-input`)?.focus(), 60);
   });
-  input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input && !input.value.trim()) adding.delete(foldKey(path, s)); }, 300));
+  // 0.47.2 (ENTE 10.12.: "soll sich auch wieder schließen, wenn der Fokus verloren geht, ohne dass etwas geschrieben
+  // wurde"): an empty field closes when you leave it
+  input.addEventListener('blur', () => setTimeout(() => {
+    if (document.activeElement === input || input.value.trim() || !input.isConnected) return;
+    adding.delete(foldKey(path, s));
+    const box = input.closest('.steps-sub-add');
+    box?.setAttribute('hidden', '');
+    const wrap = box?.closest('.steps-sub-wrap');
+    if (wrap && !subs.length) wrap.hidden = true;
+  }, 250));
   return { ul, input };
 }
 
@@ -234,6 +261,7 @@ export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {}
           { label: t('steps.edit'), value: 'edit', icon: 'edit' },
           { label: t('steps.sub.add.menu'), value: 'sub', icon: 'plus' },
           { label: t('steps.copy'), detail: t('steps.copy.hint'), value: 'copy', icon: 'copy' },
+          ...(i > 0 ? [{ label: t('steps.indent'), detail: t('steps.indent.hint', { step: p.steps[i - 1].text.slice(0, 50) }), value: 'indent', icon: 'chevronRight' }] : []),
           ...(s.status === 'done' ? [] : [{ label: t('ai.step.btn'), value: 'ai', icon: 'sparkle' }]),
           '-',
           { label: t('action.remove'), detail: subs.length ? t('steps.remove.subs', { n: subs.length }) : '', value: 'remove', icon: 'trash', danger: true },
@@ -242,16 +270,22 @@ export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {}
         else if (pick === 'sub') openAdd();
         else if (pick === 'copy') copyMenu(p, s, { path, redraw, after: i });
         else if (pick === 'ai') openAi();
+        else if (pick === 'indent') { if (await relocateStep(path, { i }, { i: i - 1, place: 'into' })) { const k = foldKey(path, p.steps[i - 1]); unfolded.add(k); folded.delete(k); redraw(); } }
         else if (pick === 'remove') removeWithUndo(path, i, s, redraw);
       });
       const tools = h('span', { class: 'step-tools' }, ai, addSub, del);
       const row = h('li', { class: `step-main s-${s.status}${s.status === 'done' ? ' done' : ''}${subs.length ? ' has-subs' : ''}${aiBusy ? ' ai-busy' : ''}`, dataset: { step: String(i) } }, grip, dot, h('label', { class: 'step-check' }, box), text, count, tools, more);
       // drag a step onto another: it goes in front of or behind it (the upper or lower half)
       draggable(row, { data: { kind: 'step', path, i }, label: s.text });
+      // 0.47.2: onto the middle of a step: it becomes its sub-step (a sub-step dragged here, or a whole step); upper or
+      // lower part: a step of its own in front of or behind it
       dropZone(row, {
-        accept: (x) => x.kind === 'step' && x.path === path && x.i !== i,
-        place: (x, e, el) => half(e, el),
-        drop: async (x, place) => { if (await moveStep(path, x.i, i, place)) redraw(); },
+        accept: (x) => (x.kind === 'step' || x.kind === 'sub') && x.path === path && !(x.kind === 'step' && x.i === i),
+        place: (x, e, el) => { const r = el.getBoundingClientRect(); const y = (e.clientY - r.top) / r.height; return y < 0.3 ? 'before' : y > 0.7 ? 'after' : 'into'; },
+        drop: async (x, place) => {
+          const ok = x.kind === 'step' && place !== 'into' ? await moveStep(path, x.i, i, place) : await relocateStep(path, { i: x.i, j: x.kind === 'sub' ? x.j : undefined }, { i, place });
+          if (ok) { if (place === 'into') { unfolded.add(foldKey(path, s)); folded.delete(foldKey(path, s)); } redraw(); }
+        },
       });
       list.append(row);
       const { ul, input: subInput } = subList(p, i, { path, redraw });

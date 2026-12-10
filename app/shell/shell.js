@@ -311,6 +311,7 @@ export function startShell(root) {
       renderAnyNode(route.path, { isCurrent: () => token === renderToken, go, onSync: runSync }).then(() => restoreScroll(entry, token, { again: true }));
     } else renderStart(main, { go, onSync: runSync, onSetup: () => go('#/settings/sync'), focusCommand: () => input.focus() });
     app.dataset.route = route.kind;
+    notePlace(route);
     renderRail(route);
     renderTabs();
     renderTabbar(route);
@@ -385,6 +386,32 @@ export function startShell(root) {
     return b;
   }
 
+  // 0.47.2 (ENTE 10.12.: "Irgendwie soll der Weg genau gespeichert sein … Wenn ich zweimal auf ein Tool klicke, dann
+  // möchte ich im Hauptfenster des Tools landen, alles andere wird erstmal so gelassen und kann wieder aufgerufen
+  // werden"): the last address per tool (a node counts for the tool it belongs to), kept on this device.
+  const toolOfRoute = (route) => (route.kind === 'module' ? route.mod.id : route.kind === 'node' ? (route.path.startsWith('projects/') || route.path.startsWith('notes/') ? 'projects' : typeAccent(nodeByPath(route.path)?.type)) : route.kind === 'write' ? 'projects' : '');
+  function notePlace(route) {
+    const tool = toolOfRoute(route);
+    if (!tool || tool === 'shell' || !location.hash.startsWith('#/')) return;
+    const all = loadPref('rail.last', {}) || {};
+    if (all[tool] === location.hash) return;
+    all[tool] = location.hash;
+    savePref('rail.last', all);
+  }
+  function lastPlaceIn(id) {
+    const at = (loadPref('rail.last', {}) || {})[id];
+    if (typeof at !== 'string' || !at.startsWith('#/')) return `#/m/${id}`;
+    // a node that is gone: the tool's main window
+    if (at.startsWith('#/n/')) { try { if (!nodeByPath(at.slice(4).split('/').map(decodeURIComponent).join('/'))) return `#/m/${id}`; } catch { return `#/m/${id}`; } }
+    return at;
+  }
+  // the main window: what the tool had open is put aside (it stays in the list and in your history), then its start
+  const TOOL_OPEN = { library: ['library.open'], scraper: ['research.read', 'collect.open', 'crawl.open'], shelf: ['shelf.project'] };
+  function toolHome(id) {
+    for (const k of TOOL_OPEN[id] || []) { const v = loadPref(k, null); if (v) savePref(`${k}.aside`, v); savePref(k, k === 'library.open' ? null : ''); }
+    if (location.hash === `#/m/${id}`) render(); else go(`#/m/${id}`);
+  }
+
   function renderRail(route = currentRoute()) {
     rail.replaceChildren();
     rail.append(h('button', { type: 'button', class: 'brand', 'aria-label': t('nav.home'), title: t('nav.home'), onclick: () => go('#/home') },
@@ -406,7 +433,11 @@ export function startShell(root) {
         const inArc = (id) => !!READY.find((x) => x.id === id)?.inArchive;
         const active = (route.kind === 'module' && (route.mod.id === m.id || (m.id === 'archive' && inArc(route.mod.id)))) || nodeModule === m.id || (m.id === 'archive' && inArc(nodeModule)) || (route.kind === 'form' && m.id === 'archive') || (route.kind === 'write' && m.id === 'projects');
         // 0.39.1: under the heading "Archiv" the button is called "Übersicht" (beside "Netz")
-        list.append(railButton({ id: m.id, iconName: m.icon, label: m.id === 'archive' ? t('rail.archive') : t(`module.${m.id}.name`), active, accentId: m.id, onclick: () => (m.href ? location.assign(m.href) : go(`#/m/${m.id}`)) }));
+        // 0.47.2 (ENTE 10.12.): a tool opens where you last were in it; a double-click opens its main window (the
+        // last place stays and comes back with the next single click from elsewhere)
+        const b = railButton({ id: m.id, iconName: m.icon, label: m.id === 'archive' ? t('rail.archive') : t(`module.${m.id}.name`), active, accentId: m.id, onclick: () => (m.href ? location.assign(m.href) : go(active ? `#/m/${m.id}` : lastPlaceIn(m.id))) });
+        if (!m.href) b.addEventListener('dblclick', () => toolHome(m.id));
+        list.append(b);
       }
     });
     rail.append(list);

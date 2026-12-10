@@ -224,6 +224,44 @@ export function offeredPrices(html) {
   return [...new Set(out)].sort((a, b) => a - b);
 }
 
+// 0.47.2 (ENTE 10.12.: "bei Amazon oder Geizhals kann er ganz oft nicht die Angebotspreise herausholen … beim ESP32 gab
+// es eine Vielzahl an Angeboten, aber es stand nur eins in Loom, mit einem komplett falschen Preis"): a list of
+// offers (a shop's search, a price comparison) has one price per product card; the first price in the page text was
+// often a filter ("bis 399 €") or an advertisement. listedOffers finds the cards: an element that holds a price
+// (Amazon .a-price, Geizhals .gh_price, any class with "price") inside a repeated block with a link and a title.
+// With a name, only cards whose title names it count. Returns [{ title, price, url }], the cheapest first.
+const PRICE_SEL = '.a-price .a-offscreen, .gh_price, [class*="price" i]:not(:has([class*="price" i])), [data-price]';
+const CARD_SEL = '[data-asin]:not([data-asin=""]), [data-component-type="s-search-result"], li, article, tr, [class*="product" i], [class*="item" i], [class*="offer" i]';
+export function listedOffers(html, base = '', name = '') {
+  let dom;
+  try { dom = new DOMParser().parseFromString(String(html || ''), 'text/html'); } catch { return []; }
+  const nre = name ? nameRegex(name, 'i') : null;
+  const priceRe = new RegExp(VALUE.price, 'i');
+  const out = new Map();
+  let els = [];
+  try { els = [...dom.querySelectorAll(PRICE_SEL)].slice(0, 400); } catch { els = [...dom.querySelectorAll('.a-price .a-offscreen, .gh_price, [data-price]')]; }
+  for (const el of els) {
+    const raw = el.getAttribute('data-price') || el.textContent || '';
+    const m = raw.match(priceRe);
+    const n = toNumber(m ? m.slice(1).find((x) => x != null) : el.getAttribute('data-price'));
+    if (n == null || n <= 0) continue;
+    if (el.closest('[class*="strike" i], s, del, [class*="old" i], [class*="uvp" i], [data-a-strike="true"]')) continue;   // the price before
+    const card = el.closest(CARD_SEL);
+    if (!card || card === dom.body) continue;
+    const a = card.querySelector('h2 a[href], h3 a[href], a[href] h2, a[href] h3, a[title][href], a[href]');
+    const link = a?.closest('a[href]') || a;
+    const title = (card.querySelector('h2, h3, [class*="title" i], [class*="name" i]')?.textContent || link?.getAttribute('title') || link?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!title || !link) continue;
+    if (nre && !(nre instanceof Error) && !nre.test(title)) continue;
+    let url = '';
+    try { url = new URL(link.getAttribute('href'), base || undefined).href; } catch { url = ''; }
+    const key = url || title;
+    if (!out.has(key) || out.get(key).price > n) out.set(key, { title, price: n, url });
+  }
+  // one card alone is no list (a product page): those have offeredPrices
+  return out.size >= 2 ? [...out.values()].sort((x, y) => x.price - y.price).slice(0, 60) : [];
+}
+
 // The values of one page: { name → [values …] } (each value as found, as text)
 export function findValues(text, vars) {
   const out = {};
@@ -276,7 +314,7 @@ export function fixedFor(q) {
 }
 
 // The rows of one page
-export function rowsOf(q, page, title, text, { offered = [] } = {}) {
+export function rowsOf(q, page, title, text, { offered = [], listed = [] } = {}) {
   // 0.40.4: a page must name what you look for (in its text or title); "near": only the text around the name counts
   const nre = q.name?.text ? nameRegex(q.name.text) : null;
   if (nre && !(nre instanceof Error)) {
@@ -290,6 +328,17 @@ export function rowsOf(q, page, title, text, { offered = [] } = {}) {
   // 0.37.4: the price the shop states for its product (schema.org offers, meta tags) comes first for a price without
   // its own expression: it is the price of the product, not of a delivery, an accessory or an advertisement
   for (const v of q.vars) if (v.kind === 'price' && !v.expr && offered.length) found[v.name] = [...offered.map(String), ...found[v.name]];
+  // 0.47.2: on a list of offers the prices of the product cards, not any number in the text; one row per offer
+  // (with its title and address) when the query makes a row per hit, else the cheapest offer
+  if (!offered.length && listed.length && q.vars.some((v) => v.kind === 'price' && !v.expr)) {
+    const fixed = fixedFor(q);
+    const one = (o, n) => {
+      const values = {};
+      for (const v of q.vars) values[v.name] = v.kind === 'price' && !v.expr ? o.price : valueOf(found[v.name]?.[0], v.kind);
+      return { page: q.rows === 'match' && o.url ? o.url : page, title: q.rows === 'match' ? o.title : `${title} · ${o.title}`.slice(0, 300), n, ok: false, values: { ...values, ...fixed.run(values) } };
+    };
+    return q.rows === 'match' ? listed.slice(0, 200).map(one) : [one(listed[0], 0)];
+  }
   const fixed = fixedFor(q);
   const make = (pick, n) => {
     const values = {};
@@ -374,6 +423,7 @@ export async function runQuery(q0, { onProgress } = {}) {
   // a history keeps one row per page and fetch, with its time
   const stamp = (list) => (q.rows === 'history' ? list.slice(0, 1).map((r) => ({ ...r, at: now })) : list);
   try {
+    const mine = new Set(q.where.pages);
     const queue = (await startPages(q, { signal })).map((url) => ({ url, depth: 0 }));
     running.total = queue.length;
     while (queue.length && pages < q.where.max) {
@@ -383,7 +433,10 @@ export async function runQuery(q0, { onProgress } = {}) {
       seen.add(key);
       if (q.hidden.includes(url) || q.hidden.includes(key)) continue;   // hidden by you: not fetched again
       onProgress?.({ done: pages, total: running.total, url });
-      if (!(await allowed(url, signal))) { errors.push({ url, code: 'robots' }); continue; }
+      // 0.47.2 (ENTE 10.12.: "das Beispiel mit der Temperatur in Jena findet nichts"): robots.txt is for pages a crawler
+      // finds by itself; an address you typed into the query is fetched like in a browser (Open-Meteo's API is closed
+      // to crawlers in its robots.txt). Pages from the search and the links found on a page still ask robots.txt.
+      if (!(depth === 0 && mine.has(url)) && !(await allowed(url, signal))) { errors.push({ url, code: 'robots' }); continue; }
       let page;
       try { page = await fetchPage(url, { signal }); } catch (e) { if (signal.aborted) break; errors.push({ url, code: e?.code || 'network' }); continue; }
       pages += 1;
@@ -396,7 +449,7 @@ export async function runQuery(q0, { onProgress } = {}) {
       if (/json|text\/plain|csv/.test(ct)) { const got = rowsOf(q, url, hostOf(url), html); if (got) rows.push(...stamp(got)); else without += 1; continue; }
       let doc = null;
       try { doc = await htmlToDoc(html, page.finalUrl || url); } catch { errors.push({ url, code: 'parse' }); continue; }
-      const got = rowsOf(q, url, doc.title || hostOf(url), plainOf(doc.markdown), { offered: offeredPrices(html) });
+      const got = rowsOf(q, url, doc.title || hostOf(url), plainOf(doc.markdown), { offered: offeredPrices(html), listed: listedOffers(html, page.finalUrl || url, q.name?.text || '') });
       if (got) rows.push(...stamp(got)); else without += 1;   // 0.40.4: the page does not name what you look for
       // depth 1: the links of this page on its own site (the whole site: a list at /liste links products at /p/…)
       if (depth < q.where.depth) {
