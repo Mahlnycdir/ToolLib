@@ -185,7 +185,7 @@ export function projectSteps(body) {
   const items = [...part.matchAll(/^- \[([ xX!>])\] (.*)$/gm)].map((x) => ({ status: STEP_STATUS_OF[x[1]], text: x[2].trim() }));
   const count = (st) => items.filter((x) => x.status === st).length;
   const next = items.find((x) => x.status === 'next') || items.find((x) => x.status === 'open');
-  return { open: items.length - count('done'), done: count('done'), wait: count('wait'), red: count('next'), next: next?.text || '', list: items.slice(0, 40) };
+  return { open: items.length - count('done'), done: count('done'), wait: count('wait'), red: count('next'), next: next?.text || '', nextStatus: next?.status || '', list: items.slice(0, 40) };
 }
 
 // Plain text of all languages for the search: prose, code and formulas.

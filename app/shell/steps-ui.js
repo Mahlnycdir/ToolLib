@@ -40,6 +40,14 @@ export async function hintNext(p) {
   toast(step ? t('steps.goOn', { step: step.text }) : t('steps.allDone'), 'ok', 6000);
 }
 
+// 0.47.3 (ENTE 10.12.: on Today a yellow light stood beside an open step): the light in a project's line is the light
+// of the step shown there; only when no step is left, the project's (green: all done). What waits is a chip beside it.
+export function rowLight(p) {
+  const s = p.steps || {};
+  const st = s.next ? (s.nextStatus || 'open') : s.wait ? 'wait' : s.done && !s.open ? 'done' : 'open';
+  return light(st);
+}
+
 // The light of step i as a button: a tap offers the four lights.
 export function lightButton(p, i, { path, redraw, after = hintNext }) {
   const s = p.steps[i];

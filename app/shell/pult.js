@@ -21,7 +21,7 @@ import { openFocusSheet } from './focus-ui.js';
 import { trail } from '../services/trail.js';
 import { nodeHref, nodeTitle, typeTile } from './node-view.js';
 import { paintProject } from './projects-view.js';
-import { stepsEditor, light, lightButton } from './steps-ui.js';
+import { stepsEditor, lightButton, rowLight } from './steps-ui.js';
 import { projectWidgetBody } from './project-board.js';
 import { openWriting } from './library-home.js';
 import { CREATORS } from './create.js';
@@ -32,15 +32,6 @@ const days = (date) => Math.round((new Date(`${date}T00:00:00`) - new Date(new D
 
 // The projects in the panel: the ones in focus, priority 1 first (0.33.7).
 export function pultProjects() { return focusList(); }
-
-// The light of a whole project: red when a step is next, yellow when something waits, green when all is done.
-function projectLight(p) {
-  const s = p.steps || {};
-  if (s.red) return 'next';
-  if (s.wait) return 'wait';
-  if (s.done && !s.open) return 'done';
-  return 'open';
-}
 
 // 0.33.7: the panel draws itself again when the focus or its order changes
 export function pultWidget(args) {
@@ -150,7 +141,7 @@ function pultBox({ go, openPath, setOpen }) {
       const total = (s.open || 0) + (s.done || 0);
       const row = h('div', { class: 'pult-row', dataset: { path: p.path } },
         h('span', { class: 'focus-rank', text: String(list.findIndex((x) => x.path === p.path) + 1) }),
-        light(projectLight(p), t(`pult.light.${projectLight(p)}`)),
+        rowLight(p),
         h('button', { type: 'button', class: 'pult-row-main', title: t('pult.show'), onclick: () => setOpen(p.path) },
           h('span', { class: 'pult-row-title', text: p.title }),
           h('span', { class: 'muted small pult-row-next', text: s.next ? s.next : t(total ? 'steps.allDone' : 'pult.noSteps') })),

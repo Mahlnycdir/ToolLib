@@ -19,21 +19,13 @@ import { t } from '../i18n/i18n.js';
 import { addToFocus, focusList, focusPath, focusRank, moveFocus, nextUp, loadProject, onFocusChange, projects, removeFromFocus, setFocus, setStepStatus } from '../services/projects.js';
 import { nodeHref } from './node-view.js';
 import { paintProject } from './projects-view.js';
-import { light } from './steps-ui.js';
+import { rowLight } from './steps-ui.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 
 export function rankBadge(path) {
   const r = focusRank(path);
   return r ? h('span', { class: 'focus-rank', title: t('focus.rank', { n: r }), text: String(r) }) : null;
-}
-
-function projectLight(p) {
-  const s = p.steps || {};
-  if (s.red) return 'next';
-  if (s.wait) return 'wait';
-  if (s.done && !s.open) return 'done';
-  return 'open';
 }
 
 // ------------------------------------------------------------------ the sheet
@@ -104,10 +96,11 @@ export function focusRows({ go, skipFirst = false, max = 0 }) {
       });
       const row = h('div', { class: `focus-row${d.path === focusPath() ? ' here' : ''}`, dataset: { path: d.path } },
         h('span', { class: 'focus-rank', text: String(i + 1) }),
-        light(projectLight(d), t(`pult.light.${projectLight(d)}`)),
+        rowLight(d),
         h('button', { type: 'button', class: 'focus-row-main', onclick: () => { setFocus(d.path); go(nodeHref(d.path)); } },
           h('span', { class: 'focus-row-title', text: d.title }),
           h('span', { class: 'muted small focus-row-next', text: s.next || t(total ? 'steps.allDone' : 'pult.noSteps') })),
+        s.wait ? h('span', { class: 'chip pult-wait-chip', text: t('pult.waiting', { n: s.wait }) }) : null,
         total ? h('span', { class: 'meter focus-row-meter', title: t('pult.progress', { n: s.done, of: total }) }, h('span', { style: { width: `${Math.round((s.done / total) * 100)}%` } })) : null,
         done);
       paintProject(row, d.slug);

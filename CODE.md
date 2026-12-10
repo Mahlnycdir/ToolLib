@@ -654,3 +654,8 @@ ENTEs sechs Steps im Loom-Projekt „ToolLib“: Bauten löschen und bearbeiten,
 - **Kladde** (kladde-view.js `down`): mit Maus oder Trackpad schreibt man auf der Seite direkt, auch mit Lupe; nur der Rand des Lupenrahmens verschiebt sie dort, Trackpad und Mausrad schieben die Seite. Mit dem Finger bleibt die Seite zum Navigieren.
 - **Lichter** (styles.css): kein Textcursor und keine Auswahl im Licht (`user-select: none`, `caret-color: transparent`); der Fokusring nur bei Tastatur.
 - sw.js 0.47.3. Test in test-0472.cjs (2.10).
+
+## 0.47.4 Licht in der Projektzeile auf Heute (10.12.)
+
+- `projectSteps` liefert `nextStatus`; `rowLight(p)` (steps-ui.js) zeigt in den Zeilen von Heute (focus-ui.js) und im Pult das Licht des angezeigten Schritts, ohne Schritt Gelb (wartet) oder Grün (fertig). Was wartet, steht als Chip daneben (jetzt auch in den Fokus-Zeilen). Die doppelte `projectLight` und die `pult.light.*`-Texte sind weg.
+- sw.js 0.47.4. Test in test-0472.cjs.
