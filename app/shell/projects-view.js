@@ -567,6 +567,7 @@ function projectStructure(p, ctx) {
   const { path } = ctx;
   const lang = getLang();
   const aside = h('aside', { class: 'lp-struct', 'aria-label': t('lp.structure', { title: p.title }) });
+  keepSideScroll(aside, `${path}#struct`);
   const draw = () => {
     const secs = boardOf(p, projectNodes(p.links));
     const d = diveOf(path);
@@ -612,7 +613,28 @@ function projectSide(p, ctx) {
   const steps = h('section', { class: 'lp-steps' }, h('h2', { class: 'lp-h', text: all ? t('lp.steps.h', { done, all }) : t('lp.steps.none') }), stepsEditor(p, ctx));
   const side = h('aside', { class: 'lp-side' }, h('section', { class: 'lp-loom' }, talkPanel({ go, project: path, embedded: true })), steps);
   fitBeside(side);
+  keepSideScroll(side, `${path}#side`);
   return side;
+}
+
+// 0.48.0.3 (ENTE 11.12.: "Im Projekt springe ich immer wieder nach oben, also in der Spalte der Steps"): the side columns
+// scroll on their own, and the project draws itself anew after every tick; each column comes back where it was
+// (for a moment, while its content still grows, until you scroll it yourself)
+const sideScroll = new Map();
+function keepSideScroll(el, key) {
+  const want = sideScroll.get(key) || 0;
+  let mine = false;
+  let took = false;
+  el.addEventListener('scroll', () => { if (!mine) sideScroll.set(key, el.scrollTop); }, { passive: true });
+  for (const e of ['wheel', 'touchstart', 'keydown', 'pointerdown']) el.addEventListener(e, () => { took = true; }, { passive: true });
+  if (!want) return;
+  const until = Date.now() + 1500;
+  const put = () => {
+    if (took || !el.isConnected || Date.now() > until) return;
+    if (Math.abs(el.scrollTop - want) > 1) { mine = true; el.scrollTop = want; mine = false; }
+    requestAnimationFrame(put);
+  };
+  requestAnimationFrame(put);
 }
 
 // 0.47.2 (ENTE 10.12.: the sides could not be scrolled on their own beside the cards): a side column is never taller

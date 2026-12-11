@@ -686,3 +686,7 @@ ENTEs sechs Steps im Loom-Projekt „ToolLib“: Bauten löschen und bearbeiten,
 - **Widget-Raster** (widget-frame.js `pack`): behält beim Vermessen seine Höhe, sonst fiel die Seite kurz zusammen und landete oben (Heute, Projekt-Widgets; Handy und Mac).
 - **Zurück an die alte Stelle** (shell.js): steht derselbe Link mehrmals da und sind noch nicht alle gezeichnet, gilt der Abstand statt einer anderen Kopie (`of`); während die Stelle gesetzt wird, ist das Scroll-Anchoring des Browsers aus (`overflow-anchor: none`), sonst brach das Setzen auf halbem Weg ab. `redrawInPlace` setzt die Stelle nicht mehr nachträglich (das stritt mit dem Zurück).
 - sw.js 0.48.0.2. Test test-0481.cjs (21).
+
+## 0.48.0.3 Nachtrag (11.12.): die Spalten eines Projekts behalten ihre Stelle
+
+- projects-view.js `keepSideScroll(el, key)`: die rechte Seite (Loom und Schritte) und die Struktur links scrollen für sich; nach dem Neuzeichnen (jeder Haken) kommt jede an ihre Stelle zurück, kurz lang, bis du selbst scrollst. sw.js 0.48.0.3. Test in test-0481.cjs.
