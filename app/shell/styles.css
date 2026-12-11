@@ -4822,3 +4822,20 @@ textarea.step-sub-input { min-height: 32px; padding: 6px 10px; font-size: 13.5px
 .steps-clear { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); margin-left: auto; }
 .steps-clear .icon { width: 14px; height: 14px; }
 .steps-clear:hover { color: var(--danger); }
+
+/* ---------------------------------------------------------------- 0.48.1 several red threads */
+.thread-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 6px 0 10px; }
+.thread-chip-wrap { display: inline-flex; align-items: center; gap: 2px; }
+.thread-chip { display: inline-flex; align-items: center; gap: 6px; }
+.thread-chip.on { background: color-mix(in srgb, var(--accent) 16%, var(--mix)); font-weight: 650; }
+.thread-chip.hidden-thread { opacity: 0.5; }
+.thread-chip .count { font-size: 11px; color: var(--muted); }
+.thread-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.thread-new { opacity: 0.85; }
+.board-thread-nums { position: absolute; left: -8px; top: -8px; z-index: 1; display: flex; gap: 2px; }
+.board-thread-nums .board-thread-num { position: static; }
+.pc-thread-other { fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: 7 5; opacity: 0.85; pointer-events: none; }
+.thread-merge { display: flex; flex-direction: column; gap: 10px; }
+.thread-merge-preview { margin: 0; padding-left: 22px; max-height: 220px; overflow: auto; }
+.thread-merge-preview li.twice { color: var(--muted); }
+.pc-hint .thread-bar { flex-basis: 100%; margin: 0 0 4px; }

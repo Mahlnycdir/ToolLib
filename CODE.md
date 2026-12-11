@@ -690,3 +690,10 @@ ENTEs sechs Steps im Loom-Projekt „ToolLib“: Bauten löschen und bearbeiten,
 ## 0.48.0.3 Nachtrag (11.12.): die Spalten eines Projekts behalten ihre Stelle
 
 - projects-view.js `keepSideScroll(el, key)`: die rechte Seite (Loom und Schritte) und die Struktur links scrollen für sich; nach dem Neuzeichnen (jeder Haken) kommt jede an ihre Stelle zurück, kurz lang, bis du selbst scrollst. sw.js 0.48.0.3. Test in test-0481.cjs.
+
+## 0.48.1 Mehrere rote Fäden (11.12.)
+
+- **thread-pick.js** (neu): welcher Faden bearbeitet wird (Pref `thread.active`, je Projekt), welche zu sehen sind (`thread.hidden`), Farben (der erste rot, die anderen Abschnittsfarben), `threadBar` (Chips: tippen = daran arbeiten, Auge = ein/aus, „+ Neuer Faden“, ⋯ mit Umbenennen, Zusammenführen mit Reihenfolge und Doppelten, Dokument, Löschen), `threadDocument` (Dokument aus dem Faden, im Faden gemerkt, danach „Dokument öffnen“), `threadPlaces`.
+- **thread-sheet.js**: die Übersicht arbeitet am gewählten Faden, Chips oben. **project-board.js**: Knopf nennt den Faden, Chips bei mehreren Fäden, je Faden eine Nummer in seiner Farbe, Linien beim Zeigen je Faden. **project-canvas.js**: im Modus „Roter Faden“ Chips; andere sichtbare Fäden gestrichelt in ihrer Farbe; Nummern und Linie im Farbton des bearbeiteten Fadens. **context.js**: eine Faden-Zeile je Faden, in dem die Karte steht.
+- `threadsOfMeta` liegt jetzt in nodes.js; die Index-Zusammenfassung eines Projekts trägt `threads`.
+- Icons `eye`, `eyeOff`. sw.js 0.48.1. Test test-0481f.cjs.

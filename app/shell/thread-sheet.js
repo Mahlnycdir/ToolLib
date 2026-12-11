@@ -16,6 +16,7 @@ import { h, toast, promptDialog, openSheet, confirmDialog } from '../services/ui
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { loadProject, projectNodes, setThread, suggestThreadWhy, threadClashes } from '../services/projects.js';
+import { activeThread, threadBar, threadDocument } from './thread-pick.js';
 import { nodeBySlug } from '../services/search.js';
 import { capture } from '../services/notes.js';
 import { nodeTitle, typeLabel, typeTile } from './node-view.js';
@@ -36,7 +37,9 @@ export async function openThread({ path, title = '', onChange = () => {}, onClos
   let p;
   try { p = await loadProject(path); } catch { p = null; }
   if (!p) { toast(t('create.failed'), 'error'); return null; }
-  let list = [...p.thread];
+  // 0.48.1: the sheet works on the thread you chose (thread-pick.js); the chips on top switch it
+  let th = activeThread(p);
+  let list = [...th.cards];
   let insertAt = -1;          // where new cards go: an index, -1 = at the end
   let proposal = null;        // the suggestion while it is shown
   const body = h('div', { class: 'thread-sheet' });
@@ -50,7 +53,7 @@ export async function openThread({ path, title = '', onChange = () => {}, onClos
     list = next;
     if (insertAt > list.length) insertAt = -1;
     draw();
-    try { await setThread(path, list); p = (await loadProject(path)) || p; list = [...p.thread]; } catch { toast(t('canvas.saveFailed'), 'error', 5000); }
+    try { await setThread(path, list, th.id); p = (await loadProject(path)) || p; th = activeThread(p); list = [...th.cards]; } catch { toast(t('canvas.saveFailed'), 'error', 5000); }
     onChange(list);
     draw();
     if (undo) toast(undo, 'ok', 6000, { label: t('delete.undo'), run: () => save(was) });
@@ -98,20 +101,17 @@ export async function openThread({ path, title = '', onChange = () => {}, onClos
 
   function drawList() {
     const clashes = threadClashes({ ...p, thread: list }, members());
+    const chips = threadBar(p, { onChange: (np) => { p = np; th = activeThread(p); list = [...th.cards]; insertAt = -1; proposal = null; draw(); onChange(list, th.id); } });
     const top = h('div', { class: 'thread-top' },
       h('span', { class: 'small thread-count', text: list.length ? t('thread.count', { n: list.length }) : t('thread.empty') }),
       h('span', { class: 'grow' }));
     const sug = h('button', { type: 'button', class: 'btn small thread-suggest', title: t('canvas.thread.suggest.hint') }, iconEl('wand'), h('span', { text: t('canvas.thread.suggest') }));
     sug.addEventListener('click', () => showSuggestion());
     top.append(sug);
-    // 0.40.3: the thread as a document (A4, PDF), its cards in this order
-    if (list.length) {
-      const asDoc = h('button', { type: 'button', class: 'btn small thread-doc' }, iconEl('outline'), h('span', { text: t('doc.fromThread') }));
-      asDoc.addEventListener('click', async () => {
-        const { newDocument } = await import('./doc-view.js');
-        const made = await newDocument({ project: path, title: t('doc.threadTitle', { project: p.title }), items: list.map((slug) => ({ kind: 'card', slug, show: null })), go: (href) => { sheet.close?.(); location.hash = href.slice(1); } });
-        if (made) toast(t('doc.made'), 'ok');
-      });
+    // 0.40.3: the thread as a document (A4, PDF), its cards in this order; 0.48.1: kept with the thread, opened again
+    if (list.length || th.doc) {
+      const asDoc = h('button', { type: 'button', class: 'btn small thread-doc' }, iconEl('outline'), h('span', { text: t(th.doc && nodeBySlug(th.doc) ? 'thread.doc.open' : 'doc.fromThread') }));
+      asDoc.addEventListener('click', () => threadDocument(p, th, (href) => { sheet.close?.(); location.hash = href.slice(1); }));
       top.append(asDoc);
     }
     if (list.length) {
@@ -145,7 +145,7 @@ export async function openThread({ path, title = '', onChange = () => {}, onClos
     const restBox = h('section', { class: 'thread-out' },
       h('div', { class: 'thread-out-head' }, h('h3', { class: 'small', text: t('thread.notIn', { n: out.length }) }), h('span', { class: 'muted small thread-where', text: t('thread.goesTo', { where }) })),
       note, out.length ? rest : h('p', { class: 'muted small', text: t('thread.allIn') }));
-    body.replaceChildren(top, ol, restBox);
+    body.replaceChildren(chips, top, ol, restBox);
   }
 
   function showSuggestion() {

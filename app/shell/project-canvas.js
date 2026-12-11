@@ -47,6 +47,7 @@ import { PALETTE, COLOURS, colourVar, typeColour } from './colors.js';
 import { tension } from './net-view.js';
 import { arrangeCtx, frameRects, resizeGroup, restore, settleGroup, snapshot, tidyAll, tidyOne } from './canvas-arrange.js';
 import { openThread, threadWith } from './thread-sheet.js';
+import { activeThread, shownThreads, threadBar, threadCss, threadDocument } from './thread-pick.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const svg = (name, attrs = {}) => { const el = document.createElementNS(SVG, name); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); return el; };
@@ -73,7 +74,7 @@ export function projectCanvas(p, ctx) {
   const lang = getLang();
   let cur = p;   // the project as it stands now (its sections change while the canvas is open)
   const secName = (x) => x.title || (['collect', 'keep', 'apply'].includes(x.id) ? t(`station.${x.id}`) : x.id);
-  const state = { cards: new Map(), frames: new Map(), k: 1, tx: 40, ty: 40, thread: [...(p.thread || [])], insertAt: -1, mode: '', selected: null, hover: null, loaded: false, fitted: false, auto: false };
+  const state = { cards: new Map(), frames: new Map(), k: 1, tx: 40, ty: 40, thread: [...activeThread(p).cards], insertAt: -1, mode: '', selected: null, hover: null, loaded: false, fitted: false, auto: false };
   const wrap = h('section', { class: 'pc', tabindex: '0', 'aria-label': t('canvas.title') });
   const world = h('div', { class: 'pc-world' });
   const lines = svg('svg', { class: 'pc-lines', 'aria-hidden': 'true' });
@@ -122,12 +123,6 @@ export function projectCanvas(p, ctx) {
     hint.hidden = !m;
     if (m === 'thread') { state.insertAt = -1; threadHint(); }
     else if (m === 'link') {
-      // 0.40.4: the thread as a document
-    const asDoc = state.thread.length ? h('button', { type: 'button', class: 'btn small pc-doc', title: t('doc.fromThread.hint') }, iconEl('outline'), h('span', { text: t('doc.fromThread') })) : null;
-    asDoc?.addEventListener('click', async () => {
-      const { newDocument } = await import('./doc-view.js');
-      await newDocument({ project: p.path, title: t('doc.threadTitle', { project: p.title }), items: state.thread.map((slug) => ({ kind: 'card', slug, show: null })), go: ctx.go || ((x) => { location.hash = x.slice(1); }) });
-    });
     const ready = h('button', { type: 'button', class: 'btn small primary pc-done', text: t('canvas.done') });
       ready.addEventListener('click', () => setMode(''));
       hint.replaceChildren(h('span', { text: t('canvas.link.on') }), ready);
@@ -293,6 +288,7 @@ export function projectCanvas(p, ctx) {
       const num = el.querySelector('.pc-num');
       num.hidden = n < 0;
       num.textContent = n < 0 ? '' : String(n + 1);
+      num.style.background = n < 0 ? '' : threadCss(cur, activeThread(cur).id);   // 0.48.1: the colour of the thread you work on
       el.classList.toggle('in-thread', n >= 0);
     }
     drawGroups();
@@ -371,14 +367,25 @@ export function projectCanvas(p, ctx) {
         svg('path', { d, class: `pc-line k-${e.kind}${on ? ' lit' : ''}${lit && !on ? ' dim' : ''}`, stroke: `url(#${id})`, 'stroke-width': (0.9 + 0.8 * e.strength).toFixed(2) }),
         svg('path', { d, class: 'pc-hit', 'data-from': e.from, 'data-to': e.to, 'data-both': e.both ? '1' : null }));
     });
+    // 0.48.1: the other threads you show, thinner and in their colour, below the one you work on
+    const act = activeThread(cur).id;
+    for (const th of shownThreads(cur)) {
+      if (th.id === act) continue;
+      const ps = th.cards.map((s) => state.cards.get(s)).filter(Boolean);
+      for (let i = 0; i + 1 < ps.length; i++) {
+        const a = edgePoint(ps[i], centre(ps[i + 1])); const b = edgePoint(ps[i + 1], centre(ps[i]));
+        lines.append(svg('path', { d: curve(a, b, 0.1).d, class: 'pc-thread-other', 'data-thread': th.id, style: `stroke: ${threadCss(cur, th.id)}` }));
+      }
+    }
     // the red thread on top: a soft glow below, the line above, small arrows that show its direction
+    const colour = act === 'main' ? '' : `stroke: ${threadCss(cur, act)}`;
     const pts = state.thread.map((s) => state.cards.get(s)).filter(Boolean);
     for (let i = 0; i + 1 < pts.length; i++) {
       const a = edgePoint(pts[i], centre(pts[i + 1])); const b = edgePoint(pts[i + 1], centre(pts[i]));
       const { d, mid } = curve(a, b, 0.06);
       const ang = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
-      lines.append(svg('path', { d, class: 'pc-red-glow', filter: `url(#${glowId})` }), svg('path', { d, class: 'pc-red' }),
-        svg('path', { d: 'M-6,-5 L5,0 L-6,5 Z', class: 'pc-red-arrow', transform: `translate(${mid.x.toFixed(1)},${mid.y.toFixed(1)}) rotate(${ang.toFixed(1)})` }),
+      lines.append(svg('path', { d, class: 'pc-red-glow', filter: `url(#${glowId})`, style: colour || null }), svg('path', { d, class: 'pc-red', style: colour || null, 'data-thread': act }),
+        svg('path', { d: 'M-6,-5 L5,0 L-6,5 Z', class: 'pc-red-arrow', style: colour ? colour.replace('stroke', 'fill') : null, transform: `translate(${mid.x.toFixed(1)},${mid.y.toFixed(1)}) rotate(${ang.toFixed(1)})` }),
         // 0.34.0: tap the red line between two cards: new cards go in there
         svg('path', { d, class: 'pc-red-hit', 'data-at': String(i + 1) }));
       if (state.mode === 'thread' && state.insertAt === i + 1) lines.append(svg('circle', { cx: mid.x.toFixed(1), cy: mid.y.toFixed(1), r: '9', class: 'pc-insert-mark' }));
@@ -478,7 +485,7 @@ export function projectCanvas(p, ctx) {
     scheduleSave();
   }
   async function reloadProject() {
-    try { const fresh = await loadProject(path); if (fresh) { cur = fresh; state.thread = [...fresh.thread]; } } catch { /* keeps the old one */ }
+    try { const fresh = await loadProject(path); if (fresh) { cur = fresh; state.thread = [...activeThread(fresh).cards]; } } catch { /* keeps the old one */ }
     layout();
   }
   // Groups from a canvas of before 0.33.0 (frames of their own) become sections, with the cards inside them.
@@ -579,15 +586,15 @@ export function projectCanvas(p, ctx) {
     });
     const suggest = h('button', { type: 'button', class: 'btn small pc-suggest', title: t('canvas.thread.suggest.hint') }, iconEl('wand'), h('span', { text: t('canvas.thread.suggest') }));
     suggest.addEventListener('click', () => suggestNow());
-    // 0.40.4: the thread as a document
-    const asDoc = state.thread.length ? h('button', { type: 'button', class: 'btn small pc-doc', title: t('doc.fromThread.hint') }, iconEl('outline'), h('span', { text: t('doc.fromThread') })) : null;
-    asDoc?.addEventListener('click', async () => {
-      const { newDocument } = await import('./doc-view.js');
-      await newDocument({ project: p.path, title: t('doc.threadTitle', { project: p.title }), items: state.thread.map((slug) => ({ kind: 'card', slug, show: null })), go: ctx.go || ((x) => { location.hash = x.slice(1); }) });
-    });
+    // 0.40.4: the thread as a document; 0.48.1: kept with its thread (thread-pick.js)
+    const th = activeThread(cur);
+    const asDoc = state.thread.length || th.doc ? h('button', { type: 'button', class: 'btn small pc-doc', title: t('doc.fromThread.hint') }, iconEl('outline'), h('span', { text: t(th.doc && nodeBySlug(th.doc) ? 'thread.doc.open' : 'doc.fromThread') })) : null;
+    asDoc?.addEventListener('click', () => threadDocument(cur, activeThread(cur), ctx.go || ((x) => { location.hash = x.slice(1); })));
+    // 0.48.1: which thread you order, which you see, a new one
+    const chips = threadBar(cur, { onChange: async () => { state.insertAt = -1; await reloadProject(); threadHint(); scheduleSave(); }, go: ctx.go });
     const ready = h('button', { type: 'button', class: 'btn small primary pc-done', text: t('canvas.done') });
     ready.addEventListener('click', () => setMode(''));
-    hint.replaceChildren(...[h('span', { class: 'pc-hint-t', text: t('canvas.thread.on') }), place, over, asDoc, suggest, clear, ready].filter(Boolean));
+    hint.replaceChildren(...[chips, h('span', { class: 'pc-hint-t', text: t('canvas.thread.on') }), place, over, asDoc, suggest, clear, ready].filter(Boolean));
   }
   function setInsert(at) {
     state.insertAt = at < 0 || at >= state.thread.length ? -1 : at;
@@ -605,13 +612,13 @@ export function projectCanvas(p, ctx) {
     state.thread = list;
     layout();
     threadHint();
-    try { await setThread(path, list); } catch { toast(t('canvas.saveFailed'), 'error', 5000); }
+    try { await setThread(path, list, activeThread(cur).id); cur = (await loadProject(path).catch(() => null)) || cur; } catch { toast(t('canvas.saveFailed'), 'error', 5000); }
     scheduleSave();   // the canvas file carries the red thread as lines for Obsidian
   }
   // "Suggest" (0.27.1): since 0.34.0 the overview shows the order along the derivations with the reason for every
   // place; "Übernehmen" takes it (with Undo)
   function threadSheet(suggest = false) {
-    return openThread({ path, title: cur.title, suggest, onChange: (list) => { state.thread = [...list]; if (state.insertAt > list.length) state.insertAt = -1; layout(); threadHint(); scheduleSave(); } });
+    return openThread({ path, title: cur.title, suggest, onChange: async (list) => { state.thread = [...list]; if (state.insertAt > list.length) state.insertAt = -1; await reloadProject(); threadHint(); scheduleSave(); } });
   }
   const suggestNow = () => threadSheet(true);
   function tapCard(slug) {

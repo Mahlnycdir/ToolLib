@@ -23,6 +23,8 @@ import {
   pinNew, pinNext, routeNextTo,
 } from '../services/projects.js';
 import { openThread } from './thread-sheet.js';
+import { activeThread, shownThreads, threadBar, threadCss, threadDocument, threadName } from './thread-pick.js';
+import { threadsOf } from '../services/projects.js';
 import { newBlockId } from '../services/widget-store.js';
 import { widgetGrid } from './widget-frame.js';
 import { BLOCK_ICON, blockBody, blockChoices, blockHasContent, blockTitle, editBlock } from './widget-blocks.js';
@@ -220,17 +222,19 @@ function board(p, members, ctx, sw = null) {
   });
   // 0.34.0: the red thread as a list to reorder and insert into (thread-sheet.js), and "Ausrichten": the cards of
   // every section in the order of the thread
-  const threadBtn = h('button', { type: 'button', class: 'btn small board-thread', title: t('thread.overview.hint') }, iconEl('thread'), h('span', { text: p.thread?.length ? t('board.thread.btn', { n: p.thread.length }) : t('canvas.thread') }));
+  // 0.48.1: the button names the thread you work on (thread-pick.js); with several threads their chips stand below
+  const act = activeThread(p);
+  const actName = threadsOf(p).length > 1 ? threadName(p, act) : t('canvas.thread');
+  const threadBtn = h('button', { type: 'button', class: 'btn small board-thread', title: t('thread.overview.hint') }, iconEl('thread'), h('span', { text: act.cards.length ? `${actName} · ${act.cards.length}` : actName }));
   threadBtn.addEventListener('click', () => { let changed = false; openThread({ path, title: p.title, onChange: () => { changed = true; }, onClose: () => { if (changed) redraw(); } }); });
   // 0.40.4: the red thread as a document (A4, PDF) right here, its cards in this order
-  const docBtn = p.thread?.length ? h('button', { type: 'button', class: 'btn small board-doc', title: t('doc.fromThread.hint') }, iconEl('outline'), h('span', { text: t('doc.fromThread') })) : null;
-  docBtn?.addEventListener('click', async () => {
-    const { newDocument } = await import('./doc-view.js');
-    await newDocument({ project: path, title: t('doc.threadTitle', { project: p.title }), items: p.thread.map((slug) => ({ kind: 'card', slug, show: null })), go: ctx.go || ((x) => { location.hash = x.slice(1); }) });
-  });
+  const hasDoc = act.doc && nodeBySlug(act.doc);
+  const docBtn = act.cards.length || hasDoc ? h('button', { type: 'button', class: 'btn small board-doc', title: t('doc.fromThread.hint') }, iconEl('outline'), h('span', { text: t(hasDoc ? 'thread.doc.open' : 'doc.fromThread') })) : null;
+  docBtn?.addEventListener('click', () => threadDocument(p, activeThread(p), ctx.go || ((x) => { location.hash = x.slice(1); })));
+  const chips = threadsOf(p).length > 1 ? threadBar(p, { onChange: () => redraw(), go: ctx.go }) : null;
   const alignBtn = h('button', { type: 'button', class: 'btn small board-align', title: t('board.align.hint') }, iconEl('format'), h('span', { text: t('board.align') }));
   alignBtn.addEventListener('click', () => alignBoard(p, ctx));
-  const section = h('section', { class: 'board-wrap' }, h('div', { class: 'board-top' }, h('h2', { class: 'board-h' }, h('span', { text: t('board.title') }), h('span', { class: 'muted small board-hint', text: t(narrow() ? 'board.hint.touch' : 'board.hint') })), h('div', { class: 'board-top-end' }, sw, threadBtn, docBtn, alignBtn, newSec)), topScroller(wrap), wrap);
+  const section = h('section', { class: 'board-wrap' }, h('div', { class: 'board-top' }, h('h2', { class: 'board-h' }, h('span', { text: t('board.title') }), h('span', { class: 'muted small board-hint', text: t(narrow() ? 'board.hint.touch' : 'board.hint') })), h('div', { class: 'board-top-end' }, sw, threadBtn, docBtn, alignBtn, newSec)), chips || '', topScroller(wrap), wrap);
   boardThreads(section, wrap, p);
   return section;
 }
@@ -362,16 +366,17 @@ function boardThreads(section, boardEl, p) {
       const r = rectOf(el);
       if (visible(r)) line(r, `board-line k-${kind}`, colourVar(typeColour(el.dataset.type)));
     }
-    // the red thread: to the card before and the card after
-    const i = (p.thread || []).indexOf(lit);
-    if (i >= 0) {
-      for (const s of [p.thread[i - 1], p.thread[i + 1]]) {
+    // the red threads you show (0.48.1: each in its colour): to the card before and the card after
+    for (const th of shownThreads(p)) {
+      const i = th.cards.indexOf(lit);
+      if (i < 0) continue;
+      for (const s of [th.cards[i - 1], th.cards[i + 1]]) {
         const el = s && cardOf(s);
         if (!el) continue;
         el.classList.remove('far');
         el.classList.add('near');
         const r = rectOf(el);
-        if (visible(r)) line(r, 'board-red', null);
+        if (visible(r)) line(r, 'board-red', th.id === 'main' ? null : threadCss(p, th.id));
       }
     }
   };
@@ -390,7 +395,7 @@ function boardThreads(section, boardEl, p) {
     if (!touch || !card || e.target.closest('button')) return;
     const slug = card.dataset.slug;
     if (lit === slug) return;
-    const has = tiesOf(slug).size || (p.thread || []).includes(slug);
+    const has = tiesOf(slug).size || shownThreads(p).some((th) => th.cards.includes(slug));
     if (!has) return;
     e.preventDefault();
     light(slug);
@@ -431,8 +436,10 @@ function cardRow(n, index, s, p, ctx, lang) {
     const lead = n.type === 'research' ? t('research.kept', { n: n.clips.length }) : n.type === 'note' ? `${typeLabel('note')}${n.at ? `, ${new Date(n.at).toLocaleDateString(lang === 'de' ? 'de-DE' : 'en-GB')}` : ''}` : nodeLead(n, lang) || typeLabel(n.type);
     const read = n.type === 'clip' && p.read.includes(n.slug) ? h('span', { class: 'board-read', title: t('reading.read'), html: icon('check') }) : null;
     // its place in the red thread (0.27.0)
-    const step = (p.thread || []).indexOf(n.slug);
-    const num = step < 0 ? null : h('span', { class: 'board-thread-num', title: t('board.thread.n', { n: step + 1 }), 'aria-label': t('board.thread.n', { n: step + 1 }), text: String(step + 1) });
+    // 0.48.1: one number for each thread you show that holds the card, in the thread's colour
+    const nums = shownThreads(p).map((th) => ({ th, step: th.cards.indexOf(n.slug) })).filter((x) => x.step >= 0);
+    const num = nums.length ? h('span', { class: 'board-thread-nums' }, ...nums.map(({ th, step }) => h('span', { class: 'board-thread-num', dataset: { thread: th.id }, style: th.id === 'main' ? {} : { background: threadCss(p, th.id) },
+      title: `${threadName(p, th)}: ${t('board.thread.n', { n: step + 1 })}`, 'aria-label': `${threadName(p, th)}: ${t('board.thread.n', { n: step + 1 })}`, text: String(step + 1) }))) : null;
     li = h('li', { class: `member board-card type-${n.type}`, dataset: { slug: n.slug, type: n.type } }, num, h('a', { class: 'member-main', href: nodeHref(n.path) }, typeTile(n.type, 'small'),
       h('span', { class: 'member-text' }, h('span', { class: 'member-title', text: nodeTitle(n, lang) }), h('span', { class: 'muted small member-lead', text: lead }))), read, pin, rm);
   }

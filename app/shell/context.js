@@ -5,7 +5,8 @@
 import { h, toast, actionSheet } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { addToProject, focusProject, projects, projectsWith, removeFromProject, threadPlace } from '../services/projects.js';
+import { addToProject, focusProject, projects, projectsWith, removeFromProject } from '../services/projects.js';
+import { threadName, threadPlaces } from './thread-pick.js';
 import { nodeBySlug } from '../services/search.js';
 import { relationsOf } from '../services/relations.js';
 import { nodeHref, nodeTitle } from './node-view.js';
@@ -35,10 +36,8 @@ export function contextBox(d, { go, redraw, node = null }) {
   // projects
   const inProjects = projectsWith(d.slug);
   // the red thread (0.27.0): where this card stands in the order you gave a project's cards, with back and next
-  for (const p of inProjects) {
-    const at = threadPlace(p, d.slug);
-    if (at) box.append(threadNav(p, at, lang));
-  }
+  // 0.48.1: a card can stand in several threads of a project; one line for each
+  for (const p of inProjects) for (const at of threadPlaces(p, d.slug)) box.append(threadNav(p, at, lang));
   const focus = focusProject();
   const chips = h('div', { class: 'ctx-projects' });
   for (const p of inProjects) {
@@ -99,7 +98,7 @@ function threadNav(p, at, lang) {
       dir === 'prev' ? iconEl('arrowLeft') : null, h('span', { class: 'ctx-thread-name', text: nodeTitle(n, lang) }), dir === 'next' ? iconEl('arrowRight') : null);
   };
   const nav = h('nav', { class: 'ctx-thread', 'aria-label': t('thread.ctx', { project: p.title }) },
-    h('a', { class: 'ctx-thread-t', href: nodeHref(p.path) }, iconEl('thread'), h('span', { text: t('thread.ctx', { project: p.title }) })),
+    h('a', { class: 'ctx-thread-t', href: nodeHref(p.path) }, iconEl('thread', at.thread && at.thread.id !== 'main' ? 'thread-other' : ''), h('span', { text: at.thread && (at.thread.id !== 'main' || at.thread.name) ? `${threadName(p, at.thread)} · ${p.title}` : t('thread.ctx', { project: p.title }) })),
     h('div', { class: 'ctx-thread-row' }, step(at.prev, 'prev'), h('span', { class: 'ctx-thread-n', text: t('thread.of', { i: at.index + 1, n: at.list.length }) }), step(at.next, 'next')));
   paintProject(nav, p.slug);
   return nav;

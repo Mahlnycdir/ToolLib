@@ -13,7 +13,7 @@
 // project does not join one by one: pages of a run through a website (their folder does), works kept into a folder of
 // the project, pages of a library of the project.
 import { KNOWLEDGE, exists } from './storage.js';
-import { parseNode, readNodeText, removeField, setField, slugify, splitDue, writeNode, yamlValue } from './nodes.js';
+import { parseNode, readNodeText, removeField, setField, slugify, splitDue, threadsOfMeta, writeNode, yamlValue } from './nodes.js';
 import { allNodes, nodeByPath, nodeBySlug, refreshNode } from './search.js';
 import { noteChange, onNoteChange } from './sync.js';
 import { announce } from './channel.js';
@@ -521,18 +521,6 @@ const toggleIn = (key) => (path, slug, on) => changeProject(path, (text, p) => {
 // one keeps its cards in `thread_<id>`, and `threads: ["id|name|document"]` names them all (like the sections).
 export const MAIN_THREAD = 'main';
 const threadKey = (id) => (id === MAIN_THREAD ? 'thread' : `thread_${id}`);
-function threadsOfMeta(meta) {
-  const named = new Map();
-  for (const line of asList(meta.threads)) {
-    const [id, name = '', doc = ''] = String(line).split('|');
-    if (/^[a-z0-9-]{1,40}$/.test(id)) named.set(id, { name: name.trim(), doc: doc.trim() });
-  }
-  const out = [{ id: MAIN_THREAD, name: named.get(MAIN_THREAD)?.name || '', doc: named.get(MAIN_THREAD)?.doc || '', cards: asList(meta.thread) }];
-  for (const [id, x] of named) if (id !== MAIN_THREAD) out.push({ id, name: x.name, doc: x.doc, cards: asList(meta[threadKey(id)]) });
-  // a thread whose cards stand there without a name line (written elsewhere) still counts
-  for (const k of Object.keys(meta)) { const m = /^thread_([a-z0-9-]{1,40})$/.exec(k); if (m && !named.has(m[1])) out.push({ id: m[1], name: '', doc: '', cards: asList(meta[k]) }); }
-  return out;
-}
 const writeThreadNames = (text, list) => {
   const lines = list.filter((x) => x.id !== MAIN_THREAD || x.name || x.doc).map((x) => `${x.id}|${String(x.name || '').replace(/\|/g, '/')}|${x.doc || ''}`.replace(/\|+$/, ''));
   return lines.length ? setField(text, 'threads', yamlValue(lines), AFTER_LINKS) : removeField(text, 'threads');

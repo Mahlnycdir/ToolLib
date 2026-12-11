@@ -237,6 +237,20 @@ export function pathStepsOf(list) {
 }
 
 // Everything the search and the lists need, without the body.
+// 0.47/0.48.1: the red threads of a project from its head (projects.js writes them): the first is `thread` (id main),
+// others `thread_<id>`, named in `threads: ["id|name|document"]`. Here so the index summary carries them too.
+export function threadsOfMeta(meta) {
+  const named = new Map();
+  for (const line of asList(meta.threads)) {
+    const [id, name = '', doc = ''] = String(line).split('|');
+    if (/^[a-z0-9-]{1,40}$/.test(id)) named.set(id, { name: name.trim(), doc: doc.trim() });
+  }
+  const out = [{ id: 'main', name: named.get('main')?.name || '', doc: named.get('main')?.doc || '', cards: asList(meta.thread) }];
+  for (const [id, x] of named) if (id !== 'main') out.push({ id, name: x.name, doc: x.doc, cards: asList(meta[`thread_${id}`]) });
+  // a thread whose cards stand there without a name line (written elsewhere) still counts
+  for (const k of Object.keys(meta)) { const m = /^thread_([a-z0-9-]{1,40})$/.exec(k); if (m && !named.has(m[1])) out.push({ id: m[1], name: '', doc: '', cards: asList(meta[k]) }); }
+  return out;
+}
 export function summary(node) {
   const m = node.meta;
   const blocks = m.type === 'snippet' ? codeBlocks(node.body) : [];
@@ -323,6 +337,7 @@ export function summary(node) {
     } : null,
     // the red thread of a project (0.27.0): its cards in your own order, so every card can show back / next
     thread: m.type === 'project' ? asList(m.thread) : [],
+    threads: m.type === 'project' ? threadsOfMeta(m) : null,   // 0.48.1: all threads, for the panel beside a card
     readSlugs: m.type === 'project' ? asList(m.read) : [],   // 0.29.0: the works you read in the project (for the library)
     fromPath: m.type === 'project' && m.from_path ? String(m.from_path) : '',   // 0.30.0: the path a project was begun from
     // a path (0.30.0): its themes, level and steps (the step texts are parts "## Step <id>" of the body)
