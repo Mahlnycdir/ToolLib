@@ -17,7 +17,7 @@
 // For Python readers: renderStart draws the fixed parts at once and the board from the last start it read (cache),
 // then reads start.md again and draws the board anew if something changed; every change to the board writes the file
 // and draws again (start-store.js onStartChange).
-import { h, toast, savePref, loadPref } from '../services/ui.js';
+import { h, toast, savePref, loadPref, redrawInPlace } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { PLANNED, READY, paintAccent } from './modules.js';
@@ -94,7 +94,7 @@ export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
     const key = JSON.stringify([s.widgets, s.size, s.pult, s.themes, arranging, [...s.blocks].map(([id, b]) => [id, b])]);
     if (!force && key === shown && board.firstChild) return;
     shown = key;
-    board.replaceChildren(startGrid(s, { go, ready, arranging, onArrange: setArranging }));
+    redrawInPlace(board, () => board.replaceChildren(startGrid(s, { go, ready, arranging, onArrange: setArranging })));
   }
   if (cachedStart()) draw(cachedStart());
   loadStart().then((s) => { if (board.isConnected) { draw(s); tellNewOrder(s); } });

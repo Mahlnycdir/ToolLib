@@ -13,13 +13,13 @@
 // For Python readers: the list itself lives in services/projects.js (focusList, moveFocus, addToFocus,
 // removeFromFocus); this file only draws it. Every change there calls onFocusChange, so whoever shows the list
 // (tabs, Heute, the projects page) draws again.
-import { h, openSheet, actionSheet, toast } from '../services/ui.js';
+import { h, openSheet, actionSheet, toast, redrawInPlace } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t } from '../i18n/i18n.js';
 import { addToFocus, focusList, focusPath, focusRank, moveFocus, nextUp, loadProject, onFocusChange, projects, removeFromFocus, setFocus, setStepStatus } from '../services/projects.js';
 import { nodeHref } from './node-view.js';
 import { paintProject } from './projects-view.js';
-import { rowLight } from './steps-ui.js';
+import { rowLight, dueLabel } from './steps-ui.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 
@@ -99,7 +99,7 @@ export function focusRows({ go, skipFirst = false, max = 0 }) {
         rowLight(d),
         h('button', { type: 'button', class: 'focus-row-main', onclick: () => { setFocus(d.path); go(nodeHref(d.path)); } },
           h('span', { class: 'focus-row-title', text: d.title }),
-          h('span', { class: 'muted small focus-row-next', text: s.next || t(total ? 'steps.allDone' : 'pult.noSteps') })),
+          h('span', { class: 'muted small focus-row-next', text: s.next ? `${s.next}${s.nextDue ? ` · 📅 ${dueLabel(s.nextDue)}` : ''}` : t(total ? 'steps.allDone' : 'pult.noSteps') })),
         s.wait ? h('span', { class: 'chip pult-wait-chip', text: t('pult.waiting', { n: s.wait }) }) : null,
         total ? h('span', { class: 'meter focus-row-meter', title: t('pult.progress', { n: s.done, of: total }) }, h('span', { style: { width: `${Math.round((s.done / total) * 100)}%` } })) : null,
         done);
@@ -108,7 +108,7 @@ export function focusRows({ go, skipFirst = false, max = 0 }) {
     });
     const more = max && list.length > max ? h('button', { type: 'button', class: 'btn small ghost focus-more', text: open ? t('focus.less') : t('focus.more', { n: list.length - max }), onclick: () => { open = !open; draw(); } }) : null;
     const manage = h('button', { type: 'button', class: 'btn small ghost focus-manage', onclick: () => openFocusSheet() }, iconEl('edit'), h('span', { text: t('focus.manage') }));
-    box.replaceChildren(...rows, h('div', { class: 'focus-rows-foot' }, more, manage));
+    redrawInPlace(box, () => box.replaceChildren(...rows, h('div', { class: 'focus-rows-foot' }, more, manage)));
   };
   draw();
   const stop = onFocusChange(() => { if (!box.isConnected) { stop(); return; } draw(); });

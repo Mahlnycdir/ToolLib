@@ -4151,5 +4151,20 @@
   "steps.indent": { "en": "Make a sub-step of the step above", "de": "Unterschritt des Schritts darüber" },
   "steps.indent.hint": { "en": "Goes under „{step}“, with its own sub-steps", "de": "Kommt unter „{step}“, mit seinen Unterschritten" },
   "steps.sub.outdent": { "en": "Make it a step", "de": "Zum Schritt machen" },
-  "steps.sub.outdent.hint": { "en": "Moves out, right below this step", "de": "Rückt heraus, direkt unter diesen Schritt" }
+  "steps.sub.outdent.hint": { "en": "Moves out, right below this step", "de": "Rückt heraus, direkt unter diesen Schritt" },
+  "steps.move": { "en": "Move …", "de": "Verschieben …" },
+  "steps.move.hint": { "en": "Under another step or as a step of its own anywhere", "de": "Unter einen anderen Schritt oder als eigener Schritt an jede Stelle" },
+  "steps.move.title": { "en": "Move “{step}”", "de": "„{step}“ verschieben" },
+  "steps.move.into": { "en": "Under “{step}”", "de": "Unter „{step}“" },
+  "steps.move.after": { "en": "As a step after “{step}”", "de": "Als Schritt nach „{step}“" },
+  "steps.move.top": { "en": "As the first step", "de": "Als ersten Schritt" },
+  "steps.due.set": { "en": "Set a deadline …", "de": "Deadline setzen …" },
+  "steps.due.change": { "en": "Change the deadline …", "de": "Deadline ändern …" },
+  "steps.due.short": { "en": "Deadline", "de": "Deadline" },
+  "steps.due.title": { "en": "Deadline for “{step}”", "de": "Deadline für „{step}“" },
+  "steps.due.project": { "en": "Deadline of “{project}”", "de": "Deadline von „{project}“" },
+  "steps.due.until": { "en": "by {day}", "de": "bis {day}" },
+  "steps.due.over": { "en": "overdue since {day}", "de": "überfällig seit {day}" },
+  "project.merge": { "en": "A git merge left its marks in this project (<<<<<<< … >>>>>>>), so steps there cannot be changed. Tidy the file in the Knowledge repo or ask Claude.", "de": "Ein git-Merge hat in diesem Projekt seine Markierungen hinterlassen (<<<<<<< … >>>>>>>), deshalb lassen sich die Schritte dort nicht ändern. Räume die Datei im Knowledge-Repo auf oder frag Claude." },
+  "steps.move.failed": { "en": "Could not move it: there is other text between the steps", "de": "Ging nicht: zwischen den Schritten steht anderer Text" }
 }

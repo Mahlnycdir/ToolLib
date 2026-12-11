@@ -308,6 +308,22 @@ export function pickFiles({ accept = '', multiple = true, directory = false } = 
   });
 }
 
+// 0.48.0.1 (ENTE 11.12., phone: "wenn man bei der Liste etwas abhakt … wird man immer wieder nach oben gebracht"): draw a
+// part anew where it is. While its children are swapped it keeps its height, and the box that scrolls keeps its place.
+export function redrawInPlace(el, fn) {
+  let sc = el.parentElement;
+  while (sc && !(sc.scrollHeight > sc.clientHeight && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
+  sc = sc || document.scrollingElement;
+  const top = sc ? sc.scrollTop : 0;
+  const hold = el.offsetHeight;
+  if (hold) el.style.minHeight = `${hold}px`;
+  const out = fn();
+  const back = () => { if (sc && Math.abs(sc.scrollTop - top) > 1) sc.scrollTop = top; };
+  back();
+  requestAnimationFrame(() => { back(); el.style.minHeight = ''; requestAnimationFrame(back); });
+  return out;
+}
+
 // A box that scrolls and is hidden now and then (a pane on the phone): when it shows again it is where you left it.
 // Browsers forget the place of a box that was display:none (0.22.0).
 export function keepScroll(el) {

@@ -722,6 +722,8 @@ def check_file(k, idx, rel):
         problems.append(f'{rel}: an odd number of $$ (a display formula is not closed)')
     if len(re.findall(r'^::: ?\w+\s*$', body, re.M)) != len(re.findall(r'^:::\s*$', body, re.M)):
         problems.append(f'{rel}: ::: blocks are not closed')
+    if re.search(r'^<{7} ', text, re.M) and re.search(r'^>{7} ', text, re.M):
+        problems.append(f'{rel}: git conflict marks (<<<<<<< … >>>>>>>) from a merge are still in the file')
     if kind == 'project':
         lines, at, end = part(text, 'Next')
         for i in range(at + 1, end) if at >= 0 else []:

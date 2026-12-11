@@ -16,7 +16,7 @@ import { allNodes, nodeByPath, nodeBySlug, searchNodes } from '../services/searc
 import { getNode } from '../services/nodes.js';
 import {
   WIDGETS, addLink, addSection, addToProject, boardOf, focusPath, loadProject, moveSectionTo, placeItem, projectWorks,
-  removeFromProject, removeLink, removeSection, saveCalc, saveProjectNotes, sectionsOf, setDue, setFocus, setPinned, setRead,
+  removeFromProject, removeLink, removeSection, saveCalc, saveProjectNotes, sectionsOf, setFocus, setPinned, setRead,
   setWidgets, updateSection, widgetsOf, SECTION_COLOURS, focusProject, projectNodes, nextUp,
   addProjectBlock, saveProjectBlock, saveProjectBlockContent, removeProjectWidget,
   sectionTree, depthOfSection, setSectionParent, setProjectLayout, projectSnapshot, restoreProjectWidget, orderByThread,
@@ -26,7 +26,7 @@ import { openThread } from './thread-sheet.js';
 import { newBlockId } from '../services/widget-store.js';
 import { widgetGrid } from './widget-frame.js';
 import { BLOCK_ICON, blockBody, blockChoices, blockHasContent, blockTitle, editBlock } from './widget-blocks.js';
-import { stepsEditor } from './steps-ui.js';
+import { stepsEditor, editProjectDue } from './steps-ui.js';
 import { capture } from '../services/notes.js';
 import { nodeHref, nodeLead, nodeTitle, typeLabel, typeTile } from './node-view.js';
 import { newCard, newCrawl, newNote, newSnippet } from './create.js';
@@ -706,13 +706,7 @@ const WIDGET_BODY = {
         h('p', { class: 'small', text: `${p.dueWhat ? `${p.dueWhat} · ` : ''}${new Date(`${p.due}T00:00:00`).toLocaleDateString(getLang() === 'de' ? 'de-DE' : 'en-GB', { dateStyle: 'medium' })}` }));
     } else box.append(h('p', { class: 'muted small', text: t('due.none') }));
     const edit = h('button', { type: 'button', class: 'btn small due-edit' }, iconEl('edit'), h('span', { text: t(p.due ? 'due.change' : 'due.set') }));
-    edit.addEventListener('click', async () => {
-      const date = h('input', { class: 'field', type: 'date', id: 'due-date', value: p.due || '' });
-      const what = h('input', { class: 'field', type: 'text', id: 'due-what', value: p.dueWhat, placeholder: t('due.whatHint') });
-      const ok = await modal({ title: t('widget.due'), body: h('div', { class: 'due-form' }, h('label', { class: 'set-field', for: 'due-date' }, h('span', { class: 'field-label', text: t('due.date') }), date), h('label', { class: 'set-field', for: 'due-what' }, h('span', { class: 'field-label', text: t('due.what') }), what)),
-        actions: [...(p.due ? [{ label: t('due.clear'), value: 'clear' }] : []), { label: t('action.cancel'), value: null }, { label: t('action.save'), value: 'save', kind: 'primary' }] });
-      if (ok === 'clear') { await setDue(path, ''); redraw(); } else if (ok === 'save' && await setDue(path, date.value, what.value)) redraw();
-    });
+    edit.addEventListener('click', () => editProjectDue(p, path, redraw));
     box.append(edit);
     return box;
   },

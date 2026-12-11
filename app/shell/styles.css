@@ -4808,3 +4808,13 @@ li.task.done > .task-text { color: var(--muted); text-decoration: line-through; 
 .cb-title a { color: inherit; text-decoration: none; }
 .cb-title a:hover { text-decoration: underline; }
 .cb-links { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
+/* 0.48.0.1: the fields for a new step grow with the text, a few lines at most, then scroll */
+textarea.step-input, textarea.step-sub-input { display: block; width: 100%; min-width: 0; height: auto; min-height: 36px; padding: 7px 12px; line-height: 1.4; resize: none; overflow-y: hidden; font: inherit; }
+textarea.step-sub-input { min-height: 32px; padding: 6px 10px; font-size: 13.5px; }
+.project-steps .step-edit { max-height: 168px; }
+/* 0.48.0.1: deadlines of steps and in a project's head */
+.step-due { flex: none; align-self: flex-start; margin: 5px 6px 0 0; white-space: nowrap; cursor: pointer; }
+.step-due.soon, .project-due.soon { color: var(--warn); }
+.step-due.over { color: var(--danger); }
+.due-form { display: grid; gap: 12px; }
+.project-merge { margin: 0 0 14px; padding: 12px 14px; border-left: 3px solid var(--warn); color: var(--warn); font-size: 13.5px; line-height: 1.45; }

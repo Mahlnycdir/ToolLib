@@ -18,11 +18,11 @@
 //
 // For Python readers: the lights are stored in the Markdown itself ("- [!]", "- [>]", "- [x]", "- [ ]"); the
 // functions only change one line of the file (projects.js setStepStatus, toggleStep).
-import { h, toast, actionSheet, copyText } from '../services/ui.js';
+import { h, toast, actionSheet, copyText, modal } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { stepJob } from '../services/ai.js';
-import { t } from '../i18n/i18n.js';
-import { addStep, loadProject, moveStep, nextUp, removeStep, setStepStatus, toggleStep, addSubStep, toggleSubStep, setSubStepStatus, removeSubStep, moveSubStep, renameStep, renameSubStep, copyStep, stepPlain, relocateStep, projects } from '../services/projects.js';
+import { t, getLang } from '../i18n/i18n.js';
+import { addStep, loadProject, moveStep, nextUp, removeStep, setStepStatus, toggleStep, addSubStep, toggleSubStep, setSubStepStatus, removeSubStep, moveSubStep, renameStep, renameSubStep, copyStep, stepPlain, relocateStep, setStepDue, setDue, projects } from '../services/projects.js';
 import { draggable, dropZone, half } from './drag.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
@@ -90,10 +90,27 @@ function stepText(text, key, { onEdit }) {
   el.addEventListener('dblclick', (e) => e.preventDefault());
   return el;
 }
+// 0.48.0.1 (ENTE 11.12.: "bei der Eingabe eines Steps den ganzen Text sehen … eher eine Textbox … gewisse Max Größe
+// … dann eine Scrollbar"): a field that grows with its text up to a few lines, then scrolls. A step stays one line in
+// the file: Enter adds it, a line break becomes a space.
+const STEP_FIELD_MAX = 168;
+export function fitStepField(area) {
+  area.style.height = 'auto';
+  const full = area.scrollHeight + 2;
+  area.style.height = `${Math.min(full, STEP_FIELD_MAX)}px`;
+  area.style.overflowY = full > STEP_FIELD_MAX ? 'auto' : 'hidden';
+}
+export function stepField(attrs) {
+  const area = h('textarea', { rows: '1', enterkeyhint: 'done', ...attrs });
+  area.addEventListener('input', () => { if (/\n/.test(area.value)) area.value = area.value.replace(/\s*\n\s*/g, ' '); fitStepField(area); });
+  area.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) e.preventDefault(); });
+  return area;
+}
+
 export function editInPlace(el, value, save) {
-  const area = h('textarea', { class: 'field step-edit', rows: '1', enterkeyhint: 'done', 'aria-label': t('steps.edit') });
+  const area = stepField({ class: 'field step-edit', 'aria-label': t('steps.edit') });
   area.value = value;
-  const fit = () => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight + 2}px`; };
+  const fit = () => fitStepField(area);
   let done = false;
   const finish = async (keepIt) => {
     if (done) return;
@@ -102,9 +119,8 @@ export function editInPlace(el, value, save) {
     if (keepIt && v && v !== value) await save(v);
     else area.replaceWith(el);
   };
-  area.addEventListener('input', fit);
   area.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); finish(true); }
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); finish(true); }
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
   });
   area.addEventListener('blur', () => finish(true));
@@ -133,6 +149,62 @@ async function copyMenu(p, step, { path, redraw, after }) {
   const target = others.find((x) => x.path === pick);
   await copyStep(pick, step, { fresh: true });
   toast(t('steps.copy.done.to', { project: target?.title || '' }), 'ok', 5000, { label: t('steps.copy.open'), run: () => { location.hash = `#/n/${pick.split('/').map(encodeURIComponent).join('/')}`; } });
+}
+
+// 0.48.0.1 (ENTE 11.12.: "Ich möchte die Deadline für jeden Punkt freier setzen … nach Setzen editieren und neu setzen"):
+// one dialog for every deadline (a project's, with "what is due"; a step's), and a small chip that opens it again.
+export const daysTo = (date) => Math.round((new Date(`${date}T00:00:00`) - new Date(new Date().toDateString())) / 864e5);
+const dueDay = (date) => new Date(`${date}T00:00:00`).toLocaleDateString(getLang() === 'de' ? 'de-DE' : 'en-GB', { day: 'numeric', month: 'short' });
+export const dueLabel = (date) => {
+  const n = daysTo(date);
+  const day = dueDay(date);
+  return n === 0 ? t('due.today') : n < 0 ? t('steps.due.over', { day }) : t('steps.due.until', { day });
+};
+export function dueChip(date, onClick) {
+  const n = daysTo(date);
+  return h('button', { type: 'button', class: `chip small step-due no-drag${n < 0 ? ' over' : n <= 3 ? ' soon' : ''}`, title: `${dueLabel(date)} · ${t('steps.due.change')}`, text: `📅 ${daysTo(date) === 0 ? t('due.today') : dueDay(date)}`, onclick: (e) => { e.stopPropagation(); onClick(); } });
+}
+// → { date, what } to save, 'clear' to take it away, or null
+export async function dueDialog({ title, date = '', what = null }) {
+  const day = h('input', { class: 'field', type: 'date', id: 'due-date', value: date || '' });
+  const whatField = what == null ? null : h('input', { class: 'field', type: 'text', id: 'due-what', value: what, placeholder: t('due.whatHint') });
+  const body = h('div', { class: 'due-form' }, h('label', { class: 'set-field', for: 'due-date' }, h('span', { class: 'field-label', text: t('due.date') }), day),
+    whatField ? h('label', { class: 'set-field', for: 'due-what' }, h('span', { class: 'field-label', text: t('due.what') }), whatField) : null);
+  const ok = await modal({ title, body, onOpen: () => day.focus(),
+    actions: [...(date ? [{ label: t('due.clear'), value: 'clear' }] : []), { label: t('action.cancel'), value: null }, { label: t('action.save'), value: 'save', kind: 'primary' }] });
+  if (ok === 'clear') return 'clear';
+  if (ok !== 'save' || !day.value) return null;
+  return { date: day.value, what: whatField ? whatField.value : '' };
+}
+export async function editProjectDue(p, path, redraw) {
+  const r = await dueDialog({ title: t('steps.due.project', { project: p.title }), date: p.due, what: p.dueWhat || '' });
+  if (!r) return;
+  if (await setDue(path, r === 'clear' ? '' : r.date, r === 'clear' ? '' : r.what)) redraw();
+}
+async function editStepDue(path, i, j, step, redraw) {
+  const r = await dueDialog({ title: t('steps.due.title', { step: step.text.length > 48 ? `${step.text.slice(0, 47)}…` : step.text }), date: step.due });
+  if (!r) return;
+  if (await setStepDue(path, i, j, r === 'clear' ? '' : r.date)) redraw();
+}
+
+// 0.48.0.1 (ENTE 11.12.: "steps unter andere steps verschieben … quasi volle Freiheit", also on the phone where dragging is
+// fiddly): "Verschieben …" lists every place: under any step (as its last sub-step), as a step after any step, first.
+async function moveMenu(p, from, { path, redraw }) {
+  const self = p.steps[from.i];
+  const name = from.j == null ? self.text : self.subs?.[from.j]?.text || '';
+  const cut = (x) => (x.length > 48 ? `${x.slice(0, 47)}…` : x);
+  const into = [], beside = [];
+  p.steps.forEach((s, k) => {
+    if (k !== from.i || from.j != null) into.push({ label: t('steps.move.into', { step: cut(s.text) }), value: `into:${k}`, icon: 'chevronRight', disabled: from.j != null && k === from.i && from.j === (s.subs?.length || 0) - 1 });
+    if (from.j != null || (k !== from.i && k !== from.i - 1)) beside.push({ label: t('steps.move.after', { step: cut(s.text) }), value: `after:${k}`, icon: 'chevronDown' });
+  });
+  const top = from.j != null || from.i > 0 ? [{ label: t('steps.move.top'), value: 'top', icon: 'chevronUp' }] : [];
+  const pick = await actionSheet(t('steps.move.title', { step: cut(name) }), [...into, '-', ...top, ...beside]);
+  if (!pick) return;
+  const [how, k] = pick === 'top' ? ['before', 0] : [pick.split(':')[0], Number(pick.split(':')[1])];
+  if (!(await relocateStep(path, from, { i: k, place: how }))) { toast(t('steps.move.failed'), 'error'); return; }
+  if (how === 'into') { const key = foldKey(path, p.steps[k]); unfolded.add(key); folded.delete(key); }
+  redraw();
 }
 
 // Removing a step (with its sub-steps) can be undone: it comes back where it was, with its lights.
@@ -169,6 +241,8 @@ function subList(p, i, { path, redraw }) {
       const pick = await actionSheet(x.text, [
         { label: t('steps.edit'), value: 'edit', icon: 'edit' },
         { label: t('steps.copy.text'), value: 'copy', icon: 'copy' },
+        { label: t(x.due ? 'steps.due.change' : 'steps.due.set'), value: 'due', icon: 'calendar' },
+        { label: t('steps.move'), detail: t('steps.move.hint'), value: 'move', icon: 'arrowRight' },
         { label: t('steps.sub.outdent'), detail: t('steps.sub.outdent.hint'), value: 'out', icon: 'chevronLeft' },
         { label: t('steps.sub.toStep'), detail: t('steps.sub.toStep.hint'), value: 'step', icon: 'plus' },
         { label: t('doc.up'), value: 'up', icon: 'chevronUp', disabled: j === 0 },
@@ -180,13 +254,16 @@ function subList(p, i, { path, redraw }) {
       else if (pick === 'copy') copied(await copyText(x.text));
       else if (pick === 'step') { await copyStep(path, { text: x.text, status: 'open' }, { after: i }); toast(t('steps.copy.done.here'), 'ok'); redraw(); }
       else if (pick === 'out') { if (await relocateStep(path, { i, j }, { i, place: 'after' })) redraw(); }
+      else if (pick === 'move') moveMenu(p, { i, j }, { path, redraw });
+      else if (pick === 'due') editStepDue(path, i, j, x, redraw);
       else if (pick === 'up' || pick === 'down') { if (await moveSubStep(path, i, j, pick === 'up' ? -1 : 1)) redraw(); }
       else if (pick === 'remove') {
         await removeSubStep(path, i, j); redraw();
         toast(t('steps.removed', { step: x.text.slice(0, 60) }), 'ok', 8000, { label: t('delete.undo'), run: async () => { await addSubStep(path, i, x.text); for (let k = subs.length - 1; k > j; k--) await moveSubStep(path, i, k, -1); if (x.status !== 'open') await setSubStepStatus(path, i, j, x.status); redraw(); } });
       }
     });
-    const li = h('li', { class: `step-sub s-${x.status}${x.status === 'done' ? ' done' : ''}` }, dot, h('label', { class: 'step-check' }, box), text, more);
+    const li = h('li', { class: `step-sub s-${x.status}${x.status === 'done' ? ' done' : ''}` }, dot, h('label', { class: 'step-check' }, box),
+      x.due ? dueChip(x.due, () => editStepDue(path, i, j, x, redraw)) : null, text, more);
     // 0.47.2: a sub-step can be dragged: beside another sub-step (also of another step) or onto a step (see below)
     draggable(li, { data: { kind: 'sub', path, i, j }, label: x.text });
     dropZone(li, {
@@ -196,13 +273,13 @@ function subList(p, i, { path, redraw }) {
     });
     ul.append(li);
   });
-  const input = h('input', { class: 'field step-sub-input', type: 'text', placeholder: t('steps.sub.add'), 'aria-label': t('steps.sub.addTo', { step: s.text }), enterkeyhint: 'done' });
+  const input = stepField({ class: 'field step-sub-input', placeholder: t('steps.sub.add'), 'aria-label': t('steps.sub.addTo', { step: s.text }) });
   input.addEventListener('keydown', async (e) => {
     if (e.key === 'Escape') { adding.delete(foldKey(path, s)); const box = input.closest('.steps-sub-add'); box?.setAttribute('hidden', ''); const wrap = box?.closest('.steps-sub-wrap'); if (wrap && !subs.length) wrap.hidden = true; return; }
     if (e.key !== 'Enter' || e.isComposing || !input.value.trim()) return;
     e.preventDefault();
     const v = input.value;
-    input.value = '';
+    input.value = ''; fitStepField(input);
     adding.add(foldKey(path, s));
     await addSubStep(path, i, v);
     unfolded.add(foldKey(path, s)); folded.delete(foldKey(path, s));
@@ -269,6 +346,8 @@ export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {}
           { label: t('steps.edit'), value: 'edit', icon: 'edit' },
           { label: t('steps.sub.add.menu'), value: 'sub', icon: 'plus' },
           { label: t('steps.copy'), detail: t('steps.copy.hint'), value: 'copy', icon: 'copy' },
+          { label: t(s.due ? 'steps.due.change' : 'steps.due.set'), value: 'due', icon: 'calendar' },
+          { label: t('steps.move'), detail: t('steps.move.hint'), value: 'move', icon: 'arrowRight' },
           ...(i > 0 ? [{ label: t('steps.indent'), detail: t('steps.indent.hint', { step: p.steps[i - 1].text.slice(0, 50) }), value: 'indent', icon: 'chevronRight' }] : []),
           ...(s.status === 'done' ? [] : [{ label: t('ai.step.btn'), value: 'ai', icon: 'sparkle' }]),
           '-',
@@ -279,10 +358,13 @@ export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {}
         else if (pick === 'copy') copyMenu(p, s, { path, redraw, after: i });
         else if (pick === 'ai') openAi();
         else if (pick === 'indent') { if (await relocateStep(path, { i }, { i: i - 1, place: 'into' })) { const k = foldKey(path, p.steps[i - 1]); unfolded.add(k); folded.delete(k); redraw(); } }
+        else if (pick === 'move') moveMenu(p, { i }, { path, redraw });
+        else if (pick === 'due') editStepDue(path, i, undefined, s, redraw);
         else if (pick === 'remove') removeWithUndo(path, i, s, redraw);
       });
       const tools = h('span', { class: 'step-tools' }, ai, addSub, del);
-      const row = h('li', { class: `step-main s-${s.status}${s.status === 'done' ? ' done' : ''}${subs.length ? ' has-subs' : ''}${aiBusy ? ' ai-busy' : ''}`, dataset: { step: String(i) } }, grip, dot, h('label', { class: 'step-check' }, box), text, count, tools, more);
+      const row = h('li', { class: `step-main s-${s.status}${s.status === 'done' ? ' done' : ''}${subs.length ? ' has-subs' : ''}${aiBusy ? ' ai-busy' : ''}`, dataset: { step: String(i) } }, grip, dot, h('label', { class: 'step-check' }, box),
+        s.due ? dueChip(s.due, () => editStepDue(path, i, undefined, s, redraw)) : null, text, count, tools, more);
       // drag a step onto another: it goes in front of or behind it (the upper or lower half)
       draggable(row, { data: { kind: 'step', path, i }, label: s.text });
       // 0.47.2: onto the middle of a step: it becomes its sub-step (a sub-step dragged here, or a whole step); upper or
@@ -312,7 +394,7 @@ export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {}
     }
   };
   draw();
-  const input = h('input', { class: 'field step-input', type: 'text', placeholder: t('project.step.add'), 'aria-label': t('project.step.add'), enterkeyhint: 'done' });
+  const input = stepField({ class: 'field step-input', placeholder: t('project.step.add'), 'aria-label': t('project.step.add') });
   input.addEventListener('keydown', async (e) => {
     if (e.key !== 'Enter' || !input.value.trim()) return;
     e.preventDefault();

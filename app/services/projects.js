@@ -13,7 +13,7 @@
 // project does not join one by one: pages of a run through a website (their folder does), works kept into a folder of
 // the project, pages of a library of the project.
 import { KNOWLEDGE, exists } from './storage.js';
-import { parseNode, readNodeText, removeField, setField, slugify, writeNode, yamlValue } from './nodes.js';
+import { parseNode, readNodeText, removeField, setField, slugify, splitDue, writeNode, yamlValue } from './nodes.js';
 import { allNodes, nodeByPath, nodeBySlug, refreshNode } from './search.js';
 import { noteChange, onNoteChange } from './sync.js';
 import { announce } from './channel.js';
@@ -30,6 +30,9 @@ const STEP_LINE = /^- \[([ xX!>])\] (.*)$/;
 const SUB_LINE = /^[ \t]{2,}- \[([ xX!>])\] (.*)$/;
 const STATUS_OF = { ' ': 'open', '!': 'next', '>': 'wait', x: 'done', X: 'done' };
 const MARK_OF = { open: ' ', next: '!', wait: '>', done: 'x' };
+// 0.48.0.1: a step's deadline at the end of its line (nodes.js splitDue)
+export { splitDue };
+const withDue = (line, due) => (due ? `${line} 📅 ${due}` : line);
 const today = () => new Date().toISOString().slice(0, 10);
 const asList = (v) => (Array.isArray(v) ? v.map(String) : v ? [String(v)] : []);
 const slugOf = (path) => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '');
@@ -190,9 +193,9 @@ export async function loadProject(path) {
   if (s.next >= 0) {
     for (let i = s.next + 1; i < s.nextEnd; i++) {
       const m = s.lines[i].match(STEP_LINE);
-      if (m) { const status = STATUS_OF[m[1]]; steps.push({ text: m[2].trim(), done: status === 'done', status, subs: [] }); continue; }
+      if (m) { const status = STATUS_OF[m[1]]; const [txt, due] = splitDue(m[2]); steps.push({ text: txt, due, done: status === 'done', status, subs: [] }); continue; }
       const sub = s.lines[i].match(SUB_LINE);
-      if (sub && steps.length) { const status = STATUS_OF[sub[1]]; steps.at(-1).subs.push({ text: sub[2].trim(), done: status === 'done', status }); }
+      if (sub && steps.length) { const status = STATUS_OF[sub[1]]; const [txt, due] = splitDue(sub[2]); steps.at(-1).subs.push({ text: txt, due, done: status === 'done', status }); }
     }
   }
   const notes = s.notes >= 0 ? s.lines.slice(s.notes + 1, s.notesEnd).join('\n').trim() : '';
@@ -201,6 +204,8 @@ export async function loadProject(path) {
     state: STATES.includes(node.meta.state) ? node.meta.state : 'active', links: asList(node.meta.links), steps, notes,
     repo: repoUrl(node.meta.repo),
     mac_repo: typeof node.meta.mac_repo === 'string' ? node.meta.mac_repo : '',   // 0.42
+    // 0.48.0.1 (ENTE 11.12.: two steps could be neither ticked nor removed): a git merge left its marks in the file
+    merge: /^<{7} /m.test(text) && /^>{7} /m.test(text),
     ...boardParts(node.meta, text),
   };
 }
@@ -874,8 +879,9 @@ export const renameStep = (path, index, step) => change(path, (text) => {
   if (i < 0) return null;
   const lines = [...s.lines];
   const m = lines[i].match(STEP_LINE);
-  if (!m || m[2].trim() === line) return null;
-  lines[i] = `- [${m[1]}] ${line}`;
+  const [was, due] = splitDue(m?.[2]);
+  if (!m || was === line) return null;
+  lines[i] = `- [${m[1]}] ${withDue(line, due)}`;
   return lines.join('\n');
 });
 export const renameSubStep = (path, index, j, step) => change(path, (text) => {
@@ -885,15 +891,30 @@ export const renameSubStep = (path, index, j, step) => change(path, (text) => {
   if (k < 0) return null;
   const lines = [...s.lines];
   const m = lines[k].match(/^([ \t]+)- \[([ xX!>])\] (.*)$/);
-  if (!m || m[3].trim() === line) return null;
-  lines[k] = `${m[1]}- [${m[2]}] ${line}`;
+  const [was, due] = splitDue(m?.[3]);
+  if (!m || was === line) return null;
+  lines[k] = `${m[1]}- [${m[2]}] ${withDue(line, due)}`;
+  return lines.join('\n');
+});
+// 0.48.0.1: the deadline of a step (j == null) or sub-step; '' takes it away
+export const setStepDue = (path, index, j, date) => change(path, (text) => {
+  if (date && !isDate(date)) return null;
+  const s = sections(text);
+  const k = s.next < 0 ? -1 : j == null ? stepLine(s, index) : subLine(s, index, j);
+  if (k < 0) return null;
+  const lines = [...s.lines];
+  const m = lines[k].match(/^([ \t]*- \[[ xX!>]\] )(.*)$/);
+  if (!m) return null;
+  const [txt, due] = splitDue(m[2]);
+  if (due === (date || '')) return null;
+  lines[k] = `${m[1]}${withDue(txt, date || '')}`;
   return lines.join('\n');
 });
 
 // 0.47.1 (ENTE 10.12.: "möchte steps kopieren können"): a step as Markdown, with its sub-steps and lights, …
 const stepBlock = (step, fresh = false) => {
   const mark = (x) => MARK_OF[fresh ? 'open' : x.status] ?? ' ';
-  return [`- [${mark(step)}] ${oneLine(step.text)}`, ...(step.subs || []).map((x) => `  - [${mark(x)}] ${oneLine(x.text)}`)];
+  return [`- [${mark(step)}] ${withDue(oneLine(step.text), step.due)}`, ...(step.subs || []).map((x) => `  - [${mark(x)}] ${withDue(oneLine(x.text), x.due)}`)];
 };
 export const stepMarkdown = (step) => stepBlock(step).join('\n');
 // 0.47.2 (ENTE 10.12.: "Wenn ich den Text eines steps kopiere wird auch '- [ ]' mitkopiert"): the plain text; sub-steps

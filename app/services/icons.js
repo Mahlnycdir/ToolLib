@@ -63,6 +63,7 @@ const P = {
   arrowDown: '<path d="M12 5v14M6.5 13.5 12 19l5.5-5.5"/>',
   arrowLeft: '<path d="M19 12H5M10.5 6.5 5 12l5.5 5.5"/>',
   arrowRight: '<path d="M5 12h14M13.5 6.5 19 12l-5.5 5.5"/>',
+  calendar: '<rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
   vars: '<path d="M7 4.5c-2 2-2 13 0 15M17 4.5c2 2 2 13 0 15M9.5 9l5 6M14.5 9l-5 6"/>',
   outline: '<path d="M4 6h16M8 12h12M8 18h12M4 12h.01M4 18h.01"/>',
   format: '<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>',

@@ -14,7 +14,7 @@ import {
   boardOf, parseSections, repoLabel, repoUrl,
 } from '../services/projects.js';
 import { projectBody, sectionTitle, keepView } from './project-board.js';
-import { stepsEditor } from './steps-ui.js';
+import { stepsEditor, editProjectDue, dueLabel, daysTo } from './steps-ui.js';
 import { talkPanel } from './loom-talk.js';
 import { diveOf, onDiveChange } from '../services/dive.js';
 import { colourVar } from './colors.js';
@@ -151,7 +151,6 @@ export function progressRing(done, all, size = 44) {
   return ring;
 }
 
-const daysTo = (date) => Math.round((new Date(`${date}T00:00:00`) - new Date(new Date().toDateString())) / 864e5);
 
 // A project as a tile (0.33.7). Also exported as projectCard for older callers.
 export function projectTile(d, { go } = {}) {
@@ -306,6 +305,10 @@ export async function renderProject(main, path, ctx) {
     go('#/m/projects');
   });
   // 0.33.0: this project beside the page you are on (Mac; the tab can be pulled to the right edge too)
+  // 0.48.0.1 (ENTE 11.12.): the project's deadline right in its head: set it, change it, take it away
+  const dueBtn = h('button', { type: 'button', class: `btn small project-due${p.due && daysTo(p.due) <= 3 ? ' soon' : ''}`, title: t(p.due ? 'steps.due.change' : 'steps.due.set') }, iconEl('calendar'),
+    h('span', { text: p.due ? dueLabel(p.due) : t('steps.due.short') }));
+  dueBtn.addEventListener('click', () => editProjectDue(p, path, redraw));
   const beside = h('button', { type: 'button', class: 'icon-btn project-beside', 'aria-label': t('side.open'), title: t('side.open'), html: icon('split') });
   beside.addEventListener('click', () => window.dispatchEvent(new CustomEvent('loom:side', { detail: nodeHref(path) })));
   const goal = h('button', { type: 'button', class: `project-goal-btn${p.goal ? '' : ' muted'}`, text: p.goal || t('project.goal.add') });
@@ -331,7 +334,8 @@ export async function renderProject(main, path, ctx) {
     ringSvg(partOf(p), 56),
     h('div', { class: 'project-names' }, h('span', { class: 'page-kicker project-kicker', text: kicker }), title, goal),
     nextBox,
-    h('div', { class: 'project-actions' }, focus, beside, more)));
+    h('div', { class: 'project-actions' }, dueBtn, focus, beside, more)));
+  if (p.merge) box.append(h('p', { class: 'card warn project-merge', role: 'alert', text: t('project.merge') }));
   if (p.repo) box.append(repoRow(p.repo, go));
 
   // 0.33.0 (Loom, entwurf J5): the structure on the left, the views in the middle (Fokus, Board, Leinwand, Widgets),

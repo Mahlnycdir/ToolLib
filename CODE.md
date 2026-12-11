@@ -669,3 +669,12 @@ ENTEs sechs Steps im Loom-Projekt „ToolLib“: Bauten löschen und bearbeiten,
 - **Verknüpfungen nach Art** (relations.js `CATEGORIES`, `categoryOf`, `groupRelations`; link-ui.js `relGroups`): Gruppen nach dem, wohin sie führen (Karten, Rechnungen, Hänger, Snippets, Pfade, Seiten, Notizen, Werke, Teile, Projekte), darin nach Art; lange Gruppen zu, ab zehn ein Filter. Ein Baustein für alle Listen.
 - **linksOf** zählt `[[…]]` in Code nicht mehr (Scheinverknüpfungen wie `y[[10, 40, 70]]`).
 - sw.js 0.48. Test test-048.cjs.
+
+## 0.48.0.1 Bugfixes aus der Loom-Liste vom 11.12.
+
+- **Heute bleibt, wo man ist** (ui.js `redrawInPlace(el, fn)`): beim Neuzeichnen behält der Teil seine Höhe und der scrollende Kasten seine Stelle; genutzt für das Brett auf Heute (start.js), Pult und Fokus-Zeilen.
+- **Schritte frei verschieben** (steps-ui.js `moveMenu`): „Verschieben …“ im Menü jedes Schritts und Unterschritts: unter jeden Schritt, als Schritt nach jedem Schritt, als ersten Schritt (über `relocateStep`; geht auch am Handy ohne Ziehen).
+- **Eingabe** (steps-ui.js `stepField`, `fitStepField`): neue Schritte, Unterschritte und das Bearbeiten sind Textfelder, die bis 168 px mitwachsen und dann scrollen; Enter legt an, ein Zeilenumbruch wird zum Leerzeichen.
+- **Deadlines**: ein Schritt trägt seine am Zeilenende als `📅 2026-12-20` (nodes.js `splitDue`, projects.js `setStepDue`; Umbenennen und Kopieren behalten sie; `projectSteps` gibt `nextDue`). Ein Dialog für alle (`dueDialog`, `editProjectDue`, Widget „Termin“ nutzt ihn), Chip vor dem Text, Knopf „Deadline“ im Kopf des Projekts, auf Heute hinter dem nächsten Schritt.
+- **Git-Merge-Reste**: `loadProject` meldet `merge`, die Projektseite sagt es; `loom check` meldet `<<<<<<< … >>>>>>>`.
+- sw.js 0.48.0.1. Test test-0481.cjs.

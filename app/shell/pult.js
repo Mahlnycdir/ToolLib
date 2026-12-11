@@ -12,7 +12,7 @@
 //
 // For Python readers: the open project is read from its file (loadProject); the others come from the index
 // (their summaries carry their steps), so the panel stays quick with several projects.
-import { h, toast, actionSheet, savePref } from '../services/ui.js';
+import { h, toast, actionSheet, savePref, redrawInPlace } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { nodeByPath, nodeBySlug, onNodesChange } from '../services/search.js';
@@ -21,7 +21,7 @@ import { openFocusSheet } from './focus-ui.js';
 import { trail } from '../services/trail.js';
 import { nodeHref, nodeTitle, typeTile } from './node-view.js';
 import { paintProject } from './projects-view.js';
-import { stepsEditor, lightButton, rowLight } from './steps-ui.js';
+import { stepsEditor, lightButton, rowLight, dueLabel } from './steps-ui.js';
 import { projectWidgetBody } from './project-board.js';
 import { openWriting } from './library-home.js';
 import { CREATORS } from './create.js';
@@ -129,14 +129,14 @@ function pultBox({ go, openPath, setOpen }) {
       h('a', { class: 'btn small', href: nodeHref(p.path) }, iconEl('board'), h('span', { text: t('pult.open') })),
       h('button', { type: 'button', class: 'btn small', onclick: () => openWriting(p.path, { go }) }, iconEl('pen'), h('span', { text: t('pult.write') })),
       h('a', { class: 'btn small', href: `#/m/net/${encodeURIComponent(p.slug)}` }, iconEl('net'), h('span', { text: t('net.title') }))));
-    openBox.replaceChildren(...parts);
+    redrawInPlace(openBox, () => openBox.replaceChildren(...parts));
     if (refocus.want === 'step') { refocus.want = ''; fields.step?.focus(); }
   }
 
   // ---------------------------------------------------------------- the others, one line each
   function drawOthers() {
     const rest = list.filter((p) => p.path !== open.path).map((p) => nodeByPath(p.path) || p);
-    others.replaceChildren(...rest.map((p) => {
+    redrawInPlace(others, () => others.replaceChildren(...rest.map((p) => {
       const s = p.steps || {};
       const total = (s.open || 0) + (s.done || 0);
       const row = h('div', { class: 'pult-row', dataset: { path: p.path } },
@@ -144,7 +144,7 @@ function pultBox({ go, openPath, setOpen }) {
         rowLight(p),
         h('button', { type: 'button', class: 'pult-row-main', title: t('pult.show'), onclick: () => setOpen(p.path) },
           h('span', { class: 'pult-row-title', text: p.title }),
-          h('span', { class: 'muted small pult-row-next', text: s.next ? s.next : t(total ? 'steps.allDone' : 'pult.noSteps') })),
+          h('span', { class: 'muted small pult-row-next', text: s.next ? `${s.next}${s.nextDue ? ` · 📅 ${dueLabel(s.nextDue)}` : ''}` : t(total ? 'steps.allDone' : 'pult.noSteps') })),
         h('span', { class: 'pult-row-meta small' },
           s.wait ? h('span', { class: 'chip pult-wait-chip', text: t('pult.waiting', { n: s.wait }) }) : null,
           total ? h('span', { class: 'meter pult-meter', title: t('pult.progress', { n: s.done, of: total }) }, h('span', { style: { width: `${Math.round((s.done / total) * 100)}%` } })) : null,
@@ -152,7 +152,7 @@ function pultBox({ go, openPath, setOpen }) {
         h('a', { class: 'icon-btn small', href: nodeHref(p.path), title: t('pult.open'), 'aria-label': `${t('pult.open')}: ${p.title}`, html: icon('arrowRight') }));
       paintProject(row, p.slug);
       return row;
-    }), h('div', { class: 'pult-foot' }, choose()));
+    }), h('div', { class: 'pult-foot' }, choose())));
   }
 
   drawOpen();
