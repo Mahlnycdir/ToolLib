@@ -168,8 +168,9 @@ export function startShell(root) {
         const el = hit && main.contains(hit) ? hit.closest(ANCHORS) : null;
         if (!el || !main.contains(el) || stays(el)) continue;
         const key = keyOf(el);
-        const n = sameKey(key).indexOf(el);
-        return { y, key, n: Math.max(n, 0), dy: Math.round(el.getBoundingClientRect().top - box.top) };
+        const all = sameKey(key);
+        const n = all.indexOf(el);
+        return { y, key, n: Math.max(n, 0), of: all.length, dy: Math.round(el.getBoundingClientRect().top - box.top) };
       }
     }
     return { y };
@@ -180,7 +181,9 @@ export function startShell(root) {
     // the same link can stand twice (a pinned card above, the card in its section): take the one nearest to where the
     // row stood, so a copy that appeared above does not pull the view up
     let el = null;
-    if (want.key) {
+    // 0.48.0.1 (ENTE 11.12.: back on Heute it landed far below): the same link stands more than once and not all copies
+    // are drawn yet: no guessing with another copy, the plain distance until they are all there
+    if (want.key && !(want.of > 1 && sameKey(want.key).length < want.of)) {
       const top = main.getBoundingClientRect().top - main.scrollTop;
       const at = want.y + want.dy;
       let best = Infinity;
@@ -225,10 +228,14 @@ export function startShell(root) {
       keeping = null;
       k.why = why;
       clearTimeout(timer); cancelAnimationFrame(frame); watch.disconnect();
+      main.style.overflowAnchor = '';
       for (const e of ['touchstart', 'wheel', 'keydown', 'pointerdown']) main.removeEventListener(e, user);
       lastPlace = placeNow();
     };
     keeping = k;
+    // 0.48.0.1: while the place is put back the browser must not shift the view itself when content above grows
+    // (scroll anchoring); that looked like "the view moved on purpose" and the place was given up half way
+    main.style.overflowAnchor = 'none';
     for (const e of ['touchstart', 'wheel', 'keydown', 'pointerdown']) main.addEventListener(e, user, { passive: true });
     watch.observe(main, { childList: true, subtree: true });
     function again() {

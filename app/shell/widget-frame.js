@@ -214,11 +214,16 @@ export function widgetGrid({ scope, list, sizes = null, wide = [], col = {}, ren
     packing = requestAnimationFrame(() => {
       if (!area.isConnected || area.classList.contains('dragging-widget')) return;
       const cols = Number(area.style.getPropertyValue('--cols')) || 1;
+      // 0.48.0.1 (ENTE 11.12.: "wenn ich irgendwo in today drauf gehe, bin ich danach wieder oben"): while the widgets
+      // are measured the board can be short for a moment, and the page would lose its place; it keeps its height then
+      const hold = area.offsetHeight;
+      if (hold) area.style.minHeight = `${hold}px`;
       area.classList.add('stacked');
       const order = visibleOrder();
       const place = layout(order, cols0, measure(), cols);
       apply(place);
       current = { order, place, cols };
+      area.style.minHeight = '';
     });
   }
 

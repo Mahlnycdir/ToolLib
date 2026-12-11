@@ -896,6 +896,42 @@ export const renameSubStep = (path, index, j, step) => change(path, (text) => {
   lines[k] = `${m[1]}- [${m[2]}] ${withDue(line, due)}`;
   return lines.join('\n');
 });
+// 0.48.0.2 (ENTE 11.12.: "einen Button, der alle abgehakten Steps entfernt … erst die Motivation und am Ende schnell alles
+// wieder clean"): every ticked step (with its sub-steps) and every ticked sub-step goes. The lines of "## Next" as they
+// were are kept in `last` for undo (restoreSteps puts them back while nothing else changed there).
+const lastCleared = new Map();
+export const clearDoneSteps = (path) => change(path, (text) => {
+  const s = sections(text);
+  if (s.next < 0) return null;
+  const before = s.lines.slice(s.next + 1, s.nextEnd);
+  const out = [];
+  let dropSubs = false;
+  for (const l of before) {
+    const m = l.match(STEP_LINE);
+    if (m) { dropSubs = STATUS_OF[m[1]] === 'done'; if (!dropSubs) out.push(l); continue; }
+    const sub = l.match(SUB_LINE);
+    if (sub) { if (!dropSubs && STATUS_OF[sub[1]] !== 'done') out.push(l); continue; }
+    dropSubs = false;
+    out.push(l);
+  }
+  if (out.length === before.length) return null;
+  const lines = [...s.lines];
+  lines.splice(s.next + 1, before.length, ...out);
+  lastCleared.set(path, { before, after: out });
+  return lines.join('\n');
+});
+export const restoreSteps = (path) => change(path, (text) => {
+  const was = lastCleared.get(path);
+  const s = sections(text);
+  if (!was || s.next < 0) return null;
+  const now = s.lines.slice(s.next + 1, s.nextEnd);
+  if (now.join('\n') !== was.after.join('\n')) return null;
+  const lines = [...s.lines];
+  lines.splice(s.next + 1, now.length, ...was.before);
+  lastCleared.delete(path);
+  return lines.join('\n');
+});
+
 // 0.48.0.1: the deadline of a step (j == null) or sub-step; '' takes it away
 export const setStepDue = (path, index, j, date) => change(path, (text) => {
   if (date && !isDate(date)) return null;

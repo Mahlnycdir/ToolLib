@@ -4166,5 +4166,9 @@
   "steps.due.until": { "en": "by {day}", "de": "bis {day}" },
   "steps.due.over": { "en": "overdue since {day}", "de": "überfällig seit {day}" },
   "project.merge": { "en": "A git merge left its marks in this project (<<<<<<< … >>>>>>>), so steps there cannot be changed. Tidy the file in the Knowledge repo or ask Claude.", "de": "Ein git-Merge hat in diesem Projekt seine Markierungen hinterlassen (<<<<<<< … >>>>>>>), deshalb lassen sich die Schritte dort nicht ändern. Räume die Datei im Knowledge-Repo auf oder frag Claude." },
+  "steps.clearDone": { "en": "Remove ticked ({n})", "de": "Erledigte entfernen ({n})" },
+  "steps.clearDone.hint": { "en": "Removes every ticked step and sub-step; you can undo it right after", "de": "Entfernt alle abgehakten Schritte und Unterschritte; gleich danach rückgängig machbar" },
+  "steps.cleared": { "en": "{n} ticked steps removed", "de": "{n} erledigte Schritte entfernt" },
+  "steps.restore.failed": { "en": "Could not undo: the steps changed meanwhile", "de": "Ging nicht mehr: die Schritte haben sich inzwischen geändert" },
   "steps.move.failed": { "en": "Could not move it: there is other text between the steps", "de": "Ging nicht: zwischen den Schritten steht anderer Text" }
 }

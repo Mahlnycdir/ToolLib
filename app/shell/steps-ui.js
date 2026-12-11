@@ -22,7 +22,7 @@ import { h, toast, actionSheet, copyText, modal } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { stepJob } from '../services/ai.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { addStep, loadProject, moveStep, nextUp, removeStep, setStepStatus, toggleStep, addSubStep, toggleSubStep, setSubStepStatus, removeSubStep, moveSubStep, renameStep, renameSubStep, copyStep, stepPlain, relocateStep, setStepDue, setDue, projects } from '../services/projects.js';
+import { addStep, loadProject, moveStep, nextUp, removeStep, setStepStatus, toggleStep, addSubStep, toggleSubStep, setSubStepStatus, removeSubStep, moveSubStep, renameStep, renameSubStep, copyStep, stepPlain, relocateStep, setStepDue, setDue, clearDoneSteps, restoreSteps, projects } from '../services/projects.js';
 import { draggable, dropZone, half } from './drag.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
@@ -387,11 +387,17 @@ export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {}
       addSub.addEventListener('click', openAdd);
       list.append(wrap);
     });
-    if (compact && done) {
-      const fold = h('button', { type: 'button', class: 'link-btn steps-fold small' }, iconEl('check'), h('span', { text: t(showDone ? 'steps.hideDone' : 'steps.showDone', { n: done }) }));
-      fold.addEventListener('click', () => { showDone = !showDone; draw(); });
-      list.append(h('li', { class: 'steps-fold-row' }, fold));
-    }
+    // 0.48.0.1: all ticked steps away at once (with undo)
+    const ticked = p.steps.reduce((n, s) => n + (s.status === 'done' ? 1 + (s.subs?.length || 0) : (s.subs || []).filter((x) => x.status === 'done').length), 0);
+    const fold = compact && done ? h('button', { type: 'button', class: 'link-btn steps-fold small' }, iconEl('check'), h('span', { text: t(showDone ? 'steps.hideDone' : 'steps.showDone', { n: done }) })) : null;
+    fold?.addEventListener('click', () => { showDone = !showDone; draw(); });
+    const clear = ticked ? h('button', { type: 'button', class: 'link-btn steps-clear small', title: t('steps.clearDone.hint') }, iconEl('trash'), h('span', { text: t('steps.clearDone', { n: ticked }) })) : null;
+    clear?.addEventListener('click', async () => {
+      if (!(await clearDoneSteps(path))) return;
+      redraw();
+      toast(t('steps.cleared', { n: ticked }), 'ok', 8000, { label: t('delete.undo'), run: async () => { if (await restoreSteps(path)) redraw(); else toast(t('steps.restore.failed'), 'error'); } });
+    });
+    if (fold || clear) list.append(h('li', { class: 'steps-fold-row' }, fold, clear));
   };
   draw();
   const input = stepField({ class: 'field step-input', placeholder: t('project.step.add'), 'aria-label': t('project.step.add') });

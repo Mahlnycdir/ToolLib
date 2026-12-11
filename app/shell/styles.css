@@ -4818,3 +4818,7 @@ textarea.step-sub-input { min-height: 32px; padding: 6px 10px; font-size: 13.5px
 .step-due.over { color: var(--danger); }
 .due-form { display: grid; gap: 12px; }
 .project-merge { margin: 0 0 14px; padding: 12px 14px; border-left: 3px solid var(--warn); color: var(--warn); font-size: 13.5px; line-height: 1.45; }
+.steps-fold-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.steps-clear { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); margin-left: auto; }
+.steps-clear .icon { width: 14px; height: 14px; }
+.steps-clear:hover { color: var(--danger); }

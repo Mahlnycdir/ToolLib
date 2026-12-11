@@ -318,9 +318,18 @@ export function redrawInPlace(el, fn) {
   const hold = el.offsetHeight;
   if (hold) el.style.minHeight = `${hold}px`;
   const out = fn();
-  const back = () => { if (sc && Math.abs(sc.scrollTop - top) > 1) sc.scrollTop = top; };
-  back();
-  requestAnimationFrame(() => { back(); el.style.minHeight = ''; requestAnimationFrame(back); });
+  if (sc && Math.abs(sc.scrollTop - top) > 1) sc.scrollTop = top;
+  // the height is let go once the new content stands; the place is not set again then (the shell may be putting back
+  // where you were after Back, and that must win)
+  // (a masonry grid gets its height a few frames later: wait until the new content has a height that holds still)
+  let last = -1, frames = 0;
+  const release = () => {
+    const now = [...el.children].reduce((m, c) => Math.max(m, c.offsetTop + c.offsetHeight), 0);
+    if ((now > 0 && now === last) || ++frames > 90 || !el.isConnected) { el.style.minHeight = ''; return; }
+    last = now;
+    requestAnimationFrame(release);
+  };
+  requestAnimationFrame(release);
   return out;
 }
 

@@ -678,3 +678,11 @@ ENTEs sechs Steps im Loom-Projekt „ToolLib“: Bauten löschen und bearbeiten,
 - **Deadlines**: ein Schritt trägt seine am Zeilenende als `📅 2026-12-20` (nodes.js `splitDue`, projects.js `setStepDue`; Umbenennen und Kopieren behalten sie; `projectSteps` gibt `nextDue`). Ein Dialog für alle (`dueDialog`, `editProjectDue`, Widget „Termin“ nutzt ihn), Chip vor dem Text, Knopf „Deadline“ im Kopf des Projekts, auf Heute hinter dem nächsten Schritt.
 - **Git-Merge-Reste**: `loadProject` meldet `merge`, die Projektseite sagt es; `loom check` meldet `<<<<<<< … >>>>>>>`.
 - sw.js 0.48.0.1. Test test-0481.cjs.
+
+## 0.48.0.2 Nachtrag (11.12.): Aufräumen und kein Springen mehr
+
+- **„Erledigte entfernen (n)“** unter den Schritten (steps-ui.js; projects.js `clearDoneSteps`, `restoreSteps`): alle abgehakten Schritte samt Unterschritten und alle abgehakten Unterschritte auf einmal, Rückgängig im Hinweis.
+- **Heute zeichnet nicht alles neu**, wenn ein Widget seinen Inhalt selbst speichert (Einkaufsliste, Notiz: start.js `saveOwnContent`).
+- **Widget-Raster** (widget-frame.js `pack`): behält beim Vermessen seine Höhe, sonst fiel die Seite kurz zusammen und landete oben (Heute, Projekt-Widgets; Handy und Mac).
+- **Zurück an die alte Stelle** (shell.js): steht derselbe Link mehrmals da und sind noch nicht alle gezeichnet, gilt der Abstand statt einer anderen Kopie (`of`); während die Stelle gesetzt wird, ist das Scroll-Anchoring des Browsers aus (`overflow-anchor: none`), sonst brach das Setzen auf halbem Weg ab. `redrawInPlace` setzt die Stelle nicht mehr nachträglich (das stritt mit dem Zurück).
+- sw.js 0.48.0.2. Test test-0481.cjs (21).

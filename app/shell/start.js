@@ -56,6 +56,15 @@ function greeting() {
   return t(hr < 5 ? 'start.night' : hr < 11 ? 'start.morning' : hr < 18 ? 'start.day' : 'start.evening');
 }
 
+// 0.48.0.1 (ENTE 11.12.: "Bei der Einkaufsliste springe ich immer noch nach oben"): a widget that saves its own content
+// (checklist, note) has already drawn itself; the board then only takes note of it instead of drawing everything anew
+let ownSaveUntil = 0;
+const saveOwnContent = (id, text) => {
+  ownSaveUntil = Date.now() + 1500;
+  return saveStartContent(id, text).finally(() => { ownSaveUntil = Date.now() + 600; });
+};
+const boardKey = (s, arranging) => JSON.stringify([s.widgets, s.size, s.pult, s.themes, arranging, [...s.blocks].map(([id, b]) => [id, b])]);
+
 export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
   main.dataset.view = 'start';
   const ready = indexState().ready;
@@ -91,7 +100,7 @@ export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
   main.append(board);
   let shown = '';
   function draw(s, force = false) {
-    const key = JSON.stringify([s.widgets, s.size, s.pult, s.themes, arranging, [...s.blocks].map(([id, b]) => [id, b])]);
+    const key = boardKey(s, arranging);
     if (!force && key === shown && board.firstChild) return;
     shown = key;
     redrawInPlace(board, () => board.replaceChildren(startGrid(s, { go, ready, arranging, onArrange: setArranging })));
@@ -101,6 +110,7 @@ export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
   const stop = onStartChange(() => {
     if (!board.isConnected) { stop(); return; }
     // while you type in a widget the board waits, so the field keeps its text and its focus
+    if (Date.now() < ownSaveUntil && cachedStart()) { shown = boardKey(cachedStart(), arranging); return; }
     if (board.contains(document.activeElement) && document.activeElement.matches('input, textarea')) return;
     draw(cachedStart());
   });
@@ -222,7 +232,7 @@ function startGrid(s, { go, ready, arranging, onArrange }) {
     render: (id) => {
       const block = s.blocks.get(id);
       if (block) {
-        const body = blockBody(block, { go, focus: focusProject(), saveContent: (text) => saveStartContent(id, text) });
+        const body = blockBody(block, { go, focus: focusProject(), saveContent: (text) => saveOwnContent(id, text) });
         return body && { kind: `block-${block.kind}`, title: blockTitle(block), icon: BLOCK_ICON[block.kind], body, editable: true, hasContent: blockHasContent(block) };
       }
       const body = OWN[id]?.({ go, ready, s });
