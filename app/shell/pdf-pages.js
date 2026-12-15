@@ -8,7 +8,8 @@
 //   printPages(host, pages, a, b) prints pages a..b (1-based)
 //   styleForm(style, onChange) is the panel with every style setting (one place for all PDFs)
 //   openPdfStudio({title, build, style, onStyle}) is the full screen view: pages on the right, style on the left
-import { h, toast, debounce } from '../services/ui.js';
+import { h, toast, debounce, shareOrDownload } from '../services/ui.js';
+import { isIOS, pagesToPdf } from '../services/page-raster.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { cleanStyle, familyOf, ACCENTS, myStyle, saveMyStyle } from '../services/pdf-style.js';
@@ -163,10 +164,13 @@ export async function layPages(host, { blocks, style, cover = {}, refs = [], lan
 }
 
 // The chosen pages through the print dialog (pages a..b, 1-based).
-export function printPages(host, pages, a, b) {
+export function printPages(host, pages, a, b, { title = '' } = {}) {
   if (!pages.length) return;
   a = Math.max(1, Math.min(pages.length, Number(a) || 1));
   b = Math.max(a, Math.min(pages.length, Number(b) || pages.length));
+  // 0.48.1.1 (ENTE 15.12.: "Faden-PDF herunterladen tut am iPhone nichts"): on the iPhone and iPad a real PDF file,
+  // through the share sheet (save to Files, print, send); there the print dialog does not come
+  if (isIOS()) { pdfFile(host, pages.slice(a - 1, b), title); return; }
   const root = h('div', { class: 'ds-print-root' });
   const inner = h('div', { class: host.className });
   inner.style.cssText = host.style.cssText;
@@ -178,7 +182,25 @@ export function printPages(host, pages, a, b) {
   document.documentElement.classList.add('ds-printing');
   const done = () => { document.documentElement.classList.remove('ds-printing'); root.remove(); style.remove(); window.removeEventListener('afterprint', done); };
   window.addEventListener('afterprint', done);
-  setTimeout(() => { window.print(); setTimeout(done, 2000); }, 80);
+  // right inside the tap: a browser may let the dialog come only then (it came 80 ms later before)
+  void root.offsetHeight;
+  window.print();
+  setTimeout(done, 2000);
+}
+
+let making = false;
+async function pdfFile(host, list, title) {
+  if (making) return;
+  making = true;
+  toast(t('kladde.pdfMaking'), 'info', 20000);
+  try {
+    const blob = await pagesToPdf(host, list, { title });
+    const name = `${(title || 'Loom').replace(/[\\/:*?"<>|]+/g, '-').trim() || 'Loom'}.pdf`;
+    await shareOrDownload(blob, name);
+  } catch (e) {
+    console.warn('PDF:', e);
+    toast(t('kladde.pdfFailed'), 'error');
+  } finally { making = false; }
 }
 
 // Scales the A4 pages to the width there is.

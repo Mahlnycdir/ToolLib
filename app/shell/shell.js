@@ -203,6 +203,8 @@ export function startShell(root) {
   let lastPlace = { y: 0 };
   let placeFrame = 0;
   let keeping = null;
+  // 0.48.1.1: over the forest the bar is see-through; once the page moves under it, it gets its ground back
+  main.addEventListener('scroll', () => { app.classList.toggle('cmd-solid', main.scrollTop > 4); }, { passive: true });
   main.addEventListener('scroll', () => {
     if (keeping) {
       // the view moved somewhere on purpose (not us, and not because the content got shorter): let it
@@ -495,13 +497,25 @@ export function startShell(root) {
   const results = h('div', { class: 'cmd-results', id: 'cmd-results', role: 'listbox' });
   const menuBtn = h('button', { type: 'button', class: 'icon-btn menu-btn', onclick: () => setDrawer(!app.classList.contains('drawer-open')) });
   const kbd = h('kbd', { class: 'cmd-kbd', text: formatKeys('cmd.focus')[0] || '' });
+  // 0.48.1.1: "?" shows everything the line can do, with examples to tap
+  let helpMode = false;
+  const wantsHelp = () => helpMode || /^\s*\?\s*$/.test(input.value);
+  const helpBtn = h('button', { type: 'button', class: 'cmd-help-btn', text: '?' });
+  helpBtn.addEventListener('pointerdown', (e) => e.preventDefault());
+  helpBtn.addEventListener('click', () => {
+    helpMode = !wantsHelp();
+    if (!helpMode && /^\s*\?\s*$/.test(input.value)) input.value = '';
+    input.focus({ preventScroll: true });
+    showResults();
+  });
   onKeysChange(() => { kbd.textContent = formatKeys('cmd.focus')[0] || ''; });
   if (!hasKeyboard()) kbd.hidden = true;
   // "+" creates anything from anywhere; the pill names the project in focus and leads to it
   const plusBtn = h('button', { type: 'button', class: 'icon-btn plus-btn', onclick: () => openCreate() });
   // 0.33.0: Loom, the second voice: the conversation beside the page (Alt+T); on the phone a round button above the bar
   const talkBtn = h('button', { type: 'button', class: 'icon-btn talk-btn', onclick: () => toggleTalk({ go }) });
-  const fab = h('button', { type: 'button', class: 'loom-fab', onclick: () => toggleTalk({ go }) });
+  const fab = h('button', { type: 'button', class: 'loom-fab', onclick: (e) => { if (fab.dataset.moved) { delete fab.dataset.moved; e.preventDefault(); return; } toggleTalk({ go }); } });
+  movableFab(fab);
   const pill = h('button', { type: 'button', class: 'focus-pill', hidden: true });
   // 0.32.0: tabs for Heute and the projects you work on, "+" for all projects; 0.33.7: exactly the projects in focus,
   // in the order of their priorities, as many as there are (the row scrolls sideways)
@@ -543,12 +557,16 @@ export function startShell(root) {
     input.placeholder = t('commandbar.placeholder');
     input.setAttribute('aria-label', t('commandbar.placeholder'));
     plusBtn.innerHTML = icon('plus');
+    helpBtn.title = t('cmdhelp.btn');
+    helpBtn.setAttribute('aria-label', t('cmdhelp.btn'));
     keyTitle(plusBtn, t('create.title'), 'create');
     plusBtn.setAttribute('aria-label', t('create.title'));
     if (!cmd.firstChild) {
       // 0.40.5: the focus session (plant and time left) beside +, on every page while it runs
-      cmd.append(menuBtn, tabs, h('div', { class: 'cmd-field' }, iconEl('search', 'cmd-icon'), input, kbd), talkBtn, growPill({ go }), plusBtn, pill, results);
+      cmd.append(menuBtn, tabs, h('div', { class: 'cmd-field' }, iconEl('cmdline', 'cmd-icon'), input, kbd, helpBtn), talkBtn, growPill({ go }), plusBtn, pill, results);
       wireGrow();
+      // 0.48.1.1: the forest reaches up behind the bar by exactly its height
+      new ResizeObserver(() => app.style.setProperty('--cmd-h', `${cmd.offsetHeight}px`)).observe(cmd);
       app.append(fab);
       keepFabClear(fab, main);
     }
@@ -687,7 +705,78 @@ export function startShell(root) {
     return t('commandbar.indexed', { count: s.count });
   }
 
+  // The help (0.48.1.1): what the line understands, grouped, each with an example that a tap puts into the line
+  function lineHelp() {
+    const S = (cls, text) => h('span', { class: cls, text });
+    const row = (syn, key, ex, run) => ({ syn, key, ex, run });
+    return [
+      ['find', [
+        row([S('ha', t('cmdhelp.arg.words'))], 'find.words', t('cmdhelp.ex.words')),
+        row([S('ha', t('cmdhelp.arg.empty'))], 'find.empty', ''),
+      ]],
+      ['keep', [
+        row([S('hv', '+ '), S('ha', t('cmdhelp.arg.text'))], 'keep.plus', t('cmdhelp.ex.plus')),
+      ]],
+      ['research', [
+        row([S('ha', t('cmdhelp.arg.topic'))], 'research.topic', t('cmdhelp.ex.topic')),
+        row([S('ha', t('cmdhelp.arg.doi'))], 'research.doi', 'arXiv:1706.03762'),
+        row([S('ha', t('cmdhelp.arg.url'))], 'research.url', 'example.org'),
+      ]],
+      ['cmds', [
+        row([S('hv', t('cmdhelp.verb.new')), ' ', S('ha', t('cmdhelp.arg.what'))], 'cmds.new', t('cmdhelp.ex.new')),
+        row([S('ha', t('cmdhelp.arg.tool'))], 'cmds.tool', t('cmdhelp.ex.tool')),
+        row([S('hv', t('cmdhelp.verb.settings')), ' ', S('ha', t('cmdhelp.arg.page'))], 'cmds.settings', t('cmdhelp.ex.settings')),
+        row([S('hv', t('cmdhelp.verb.theme'))], 'cmds.theme', t('cmdhelp.ex.theme')),
+        row([S('hv', 'sync')], 'cmds.sync', 'sync'),
+        row([S('hv', t('cmdhelp.verb.here'))], 'cmds.here', t('cmdhelp.ex.here')),
+        row([S('hv', t('cmdhelp.verb.lang'))], 'cmds.lang', t('cmdhelp.ex.lang')),
+      ]],
+    ];
+  }
+  // the list opens right under the line, as wide as it (0.48.1.1); on the phone it stays as it was
+  function placeResults() {
+    const f = cmd.querySelector('.cmd-field');
+    if (!f || window.innerWidth < 760) { results.style.left = results.style.right = results.style.width = ''; return; }
+    const w = Math.max(f.offsetWidth, 480);
+    results.style.left = `${Math.max(8, Math.min(f.offsetLeft, cmd.clientWidth - w - 8))}px`;
+    results.style.width = `${w}px`;
+    results.style.right = 'auto';
+  }
+  function showHelpList() {
+    shown = [];
+    results.replaceChildren();
+    const box = h('div', { class: 'cmd-help' }, h('p', { class: 'cmd-help-intro', text: t('cmdhelp.intro') }));
+    for (const [group, rows] of lineHelp()) {
+      box.append(h('div', { class: 'cmd-sec', text: t(`cmdhelp.g.${group}`) }));
+      for (const r of rows) {
+        const b = h('button', { type: 'button', class: 'cmd-help-row' },
+          h('span', { class: 'hs' }, ...r.syn),
+          h('span', { class: 'he', text: t(`cmdhelp.${r.key}`) }),
+          r.ex ? h('span', { class: 'hx' }, t('cmdhelp.eg'), ' ', h('em', { text: r.ex })) : null);
+        b.addEventListener('pointerdown', (e) => e.preventDefault());
+        b.addEventListener('click', () => { helpMode = false; input.value = r.ex; selected = 0; input.focus({ preventScroll: true }); showResults(); });
+        box.append(b);
+      }
+    }
+    if (hasKeyboard()) {
+      const k = (keys, label) => [h('kbd', { text: keys }), ` ${label}  `];
+      const all = h('button', { type: 'button', class: 'btn small', text: t('cmdhelp.allKeys') });
+      all.addEventListener('pointerdown', (e) => e.preventDefault());
+      all.addEventListener('click', () => { helpMode = false; input.value = ''; hideResults(); input.blur(); showHelp(); });
+      box.append(h('div', { class: 'cmd-help-keys' },
+        ...k(formatKeys('cmd.focus')[0] || '', t('cmdhelp.k.line')), ...k('?', t('cmdhelp.k.help')), ...k('↑↓', t('help.choose')),
+        ...k('↵', t('help.run')), ...k(formatKeys('cmd.note')[0] || '', t('cmdhelp.k.note')), ...k('Esc', t('help.close')), all));
+    }
+    results.append(box);
+    input.setAttribute('aria-activedescendant', '');
+    app.classList.add('cmd-open', 'cmd-help');
+    placeResults();
+    input.setAttribute('aria-expanded', 'true');
+  }
+
   function showResults() {
+    if (wantsHelp()) { showHelpList(); return; }
+    app.classList.remove('cmd-help');
     shown = entries(input.value);
     selected = Math.min(selected, Math.max(shown.length - 1, 0));
     results.replaceChildren();
@@ -730,6 +819,7 @@ export function startShell(root) {
     results.append(h('div', { class: 'cmd-foot', text: footText() }));
     input.setAttribute('aria-activedescendant', shown.length ? `cmd-opt-${selected}` : '');
     app.classList.add('cmd-open');
+    placeResults();
     input.setAttribute('aria-expanded', 'true');
     keepInList(results.querySelector('.cmd-row.sel'));
   }
@@ -744,7 +834,8 @@ export function startShell(root) {
   }
 
   function hideResults() {
-    app.classList.remove('cmd-open');
+    helpMode = false;
+    app.classList.remove('cmd-open', 'cmd-help');
     input.setAttribute('aria-expanded', 'false');
   }
 
@@ -761,7 +852,7 @@ export function startShell(root) {
   }
 
   input.addEventListener('focus', () => { selected = 0; showResults(); });
-  input.addEventListener('input', () => { selected = 0; showResults(); });
+  input.addEventListener('input', () => { selected = 0; if (input.value.trim() && input.value.trim() !== '?') helpMode = false; showResults(); });
   // 0.44.3: on the phone a tap on a chip (Namen, Probleme) takes the focus from the field, although the chip keeps
   // it with preventDefault on a mouse: the list closed. A tap inside the list now keeps it open and the field focused.
   let keepUntil = 0;
@@ -775,7 +866,8 @@ export function startShell(root) {
     else if (e.key === 'ArrowUp') { e.preventDefault(); selected = Math.max(selected - 1, 0); showResults(); }
     else if (matches(e, 'cmd.copy') && shown[selected]?.node?.code) { e.preventDefault(); copyWithToast(shown[selected].node.code); }
     else if (matches(e, 'cmd.note')) { e.preventDefault(); const i = shown.findIndex((c) => c.capture); if (i >= 0) runAt(i); }
-    else if (e.key === 'Enter') { e.preventDefault(); runAt(selected); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (!wantsHelp()) runAt(selected); }
+    else if (e.key === 'Escape' && helpMode && !/^\s*\?\s*$/.test(input.value)) { e.preventDefault(); helpMode = false; showResults(); }
     else if (e.key === 'Escape') { e.preventDefault(); input.value = ''; hideResults(); input.blur(); }
   });
 
@@ -783,7 +875,8 @@ export function startShell(root) {
   bind({
     'cmd.focus': () => { input.focus(); },
     create: () => { if (document.querySelector('.modal-backdrop, .sheet-backdrop')) return false; openCreate(); },
-    help: () => { if (document.querySelector('.modal-backdrop, .sheet-backdrop')) return false; showHelp(); },
+    // 0.48.1.1: "?" opens the line with everything it can do; the list of keys is a button there
+    help: () => { if (document.querySelector('.modal-backdrop, .sheet-backdrop')) return false; helpMode = true; input.focus(); showResults(); },
     'go.home': () => go('#/home'),
     'go.projects': () => go('#/m/projects'),
     'go.write': () => go('#/m/library'),
@@ -1159,4 +1252,42 @@ function keepFabClear(fab, main) {
   window.visualViewport?.addEventListener('resize', later);
   phone.addEventListener?.('change', later);
   later();
+}
+
+// 0.48.1.1 (ENTE 15.12.: "der schwebende Loom-Knopf muss verschiebbar sein", it covered what was behind it): drag the
+// button anywhere; let go and it settles at the nearer side, at that height, and stays there (also after a restart).
+function movableFab(fab) {
+  const put = (pos) => {
+    if (!pos) return;
+    const y = Math.max(72, Math.min(window.innerHeight - 140, pos.y * window.innerHeight));
+    fab.style.top = `${y}px`; fab.style.bottom = 'auto';
+    fab.style.left = pos.side === 'left' ? '12px' : 'auto'; fab.style.right = pos.side === 'left' ? 'auto' : '12px';
+  };
+  put(loadPref('loom.fab', null));
+  window.addEventListener('resize', () => put(loadPref('loom.fab', null)));
+  let start = null;
+  fab.addEventListener('pointerdown', (e) => { start = { x: e.clientX, y: e.clientY, r: fab.getBoundingClientRect(), moving: false }; fab.setPointerCapture?.(e.pointerId); });
+  fab.addEventListener('pointermove', (e) => {
+    if (!start) return;
+    const dx = e.clientX - start.x; const dy = e.clientY - start.y;
+    if (!start.moving && Math.hypot(dx, dy) < 8) return;
+    start.moving = true;
+    fab.classList.add('moving');
+    fab.style.left = `${start.r.left + dx}px`; fab.style.top = `${start.r.top + dy}px`; fab.style.right = 'auto'; fab.style.bottom = 'auto';
+  });
+  const end = () => {
+    if (!start) return;
+    if (start.moving) {
+      const r = fab.getBoundingClientRect();
+      const pos = { side: r.left + r.width / 2 < window.innerWidth / 2 ? 'left' : 'right', y: r.top / window.innerHeight };
+      savePref('loom.fab', pos);
+      fab.classList.remove('moving');
+      put(pos);
+      fab.dataset.moved = '1';
+      setTimeout(() => { delete fab.dataset.moved; }, 400);
+    }
+    start = null;
+  };
+  fab.addEventListener('pointerup', end);
+  fab.addEventListener('pointercancel', end);
 }

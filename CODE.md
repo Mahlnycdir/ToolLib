@@ -697,3 +697,16 @@ ENTEs sechs Steps im Loom-Projekt „ToolLib“: Bauten löschen und bearbeiten,
 - **thread-sheet.js**: die Übersicht arbeitet am gewählten Faden, Chips oben. **project-board.js**: Knopf nennt den Faden, Chips bei mehreren Fäden, je Faden eine Nummer in seiner Farbe, Linien beim Zeigen je Faden. **project-canvas.js**: im Modus „Roter Faden“ Chips; andere sichtbare Fäden gestrichelt in ihrer Farbe; Nummern und Linie im Farbton des bearbeiteten Fadens. **context.js**: eine Faden-Zeile je Faden, in dem die Karte steht.
 - `threadsOfMeta` liegt jetzt in nodes.js; die Index-Zusammenfassung eines Projekts trägt `threads`.
 - Icons `eye`, `eyeOff`. sw.js 0.48.1. Test test-0481f.cjs.
+
+## 0.48.1.1 Bugfixes aus der Loom-Liste und Feinschliff (15.12.)
+
+- **Farben und Kontrast** (styles.css `:root`): Werte aus dem Design-Kit (tokens.css), kräftigere Flächen, Ränder und gedämpfter Text.
+- **Schrift**: sechs Größen `--f1` … `--f6` (12/14/16/20/28/44) oben in styles.css, jede Schriftgröße nutzt eine davon; keine Großbuchstaben-Beschriftungen mehr. Mac-Leiste enger (Kacheln 32 px), damit Einstellungen auch bei 900 px Höhe passt.
+- **Projektseite**: die Leinwand-Ansicht ist weg (project-canvas.js bleibt für `repairCanvasSections`); Menü Fokus | Board | Liste | Schritte, dahinter die Widget-Seiten und „+“ (project-board.js; Mausrad scrollt die Zeile, eine Drehung bleibt bei ihrem Scroller, Ränder blenden aus). Schritte sortieren nach Frist, A–Z, Nummer (steps-ui.js). Board kompakter. Löschen einer Notiz führt zur vorigen Seite zurück (delete-node.js).
+- **Ein Loom**: der runde Knopf bzw. das angedockte Gespräch ist auf einer Projektseite das Projektgespräch; die eingebettete Spalte ist weg (loom-talk.js). Am Handy lässt sich der Knopf verschieben und rastet am Rand ein (Pref `loom.fab`).
+- **Wald** (forest-scene.js, neu): Szene hinter dem Projektkopf und auf Heute (`forestStage`), Bäume aus den Fokus-Runden der Woche, Sonne hell / Mond dunkel in eigener Ebene `.fs-orb`. Am Mac reicht der Wald bis hinter die Befehlszeile (`--cmd-h` per ResizeObserver, Leiste fest ab dem Scrollen: `.cmd-solid`).
+- **Befehlszeile** (shell.js): Glasfeld; „?“-Knopf, Taste „?“ oder „?“ tippen zeigt die echten Befehle mit Beispielen (`lineHelp`, Strings `cmdhelp.*`), Tippen auf ein Beispiel füllt die Zeile, „Alle Tastenkürzel“ öffnet die alte Liste.
+- **Kladde mit Lupe am Mac**: Geradeziehen durch Halten nur noch bei Finger und Stift; mit der Maus/dem Trackpad zieht Shift eine Gerade, und das Weiterrücken wartet 1400 ms (kladde-view.js).
+- **Roter Faden als PDF am iPhone**: `printPages` ruft `window.print` sofort auf; auf iOS entsteht ein echtes PDF über page-raster.js (neu: SVG foreignObject → Canvas → `jpegPdf`, KaTeX-Schriften eingebettet) und wird geteilt (pdf-pages.js).
+- **Fristen** (deadlines.js, neu): Widget „Fristen“ auf Heute (einmal von selbst nach Loom/Fokus, Pref `dl.added`): Leiste über 2/5/9 Wochen mit einer Spur je Projekt, darunter alle Fristen gruppiert (überfällig, heute, diese Woche, nächste Woche, später) mit erledigt, +1 Tag, +1 Woche und Rückgängig. Auf jeder Projektseite eine Fristenleiste mit der eigenen Projektfrist, der Leiste und den nächsten drei Schritten. Der Index trägt `dueWhat`.
+- sw.js 0.48.1.1.

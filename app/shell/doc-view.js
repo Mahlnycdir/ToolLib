@@ -212,7 +212,7 @@ export async function renderDocument(main, path, ctx) {
   const redraw = debounce(() => paginate().catch((e) => { console.warn('document', e); status.textContent = t('doc.failed'); }), 350);
 
   // ---- PDF: the chosen pages through the print dialog
-  pdfBtn.addEventListener('click', () => printPages(pagesHost, pages, from.value, to.value));
+  pdfBtn.addEventListener('click', () => printPages(pagesHost, pages, from.value, to.value, { title: doc.title }));
   copyBtn.addEventListener('click', async () => {
     const built = await buildDoc(doc, { lang });
     const ok = await copyText(docMarkdown(doc, built));

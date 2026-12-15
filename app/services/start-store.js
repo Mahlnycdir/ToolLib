@@ -33,12 +33,12 @@ export const START_FILE = 'start.md';
 // small step, ideas by theme and the workbench joined the five of 0.28.0.
 // 0.40.7 (ENTE: "Adde Forest widgets fuer die today ansicht", only Heute): 'grow' (the session now) and 'forest'
 // (your forest this week) wait in the tray.
-export const START_WIDGETS = ['focus', 'loom', 'problem', 'step', 'themes', 'bench', 'pult', 'resume', 'inbox', 'projects', 'tools', 'grow', 'forest'];
+export const START_WIDGETS = ['focus', 'loom', 'problem', 'step', 'themes', 'bench', 'pult', 'resume', 'inbox', 'projects', 'tools', 'grow', 'forest', 'due'];
 const NEW_033 = ['focus', 'loom', 'problem', 'step', 'themes'];
 // 0.36.1 (Ordnung, ENTE 30.11.: „0.36.1 ist so genehmigt“): Heute in three zones. Now (the light of priority 1 with
 // the other projects in focus below it, 2×2) and Loom beside it, then the inbox, then where you left off. The
 // others (the question, one small step, ideas, the control panel, the workbench, projects, tools) wait in the tray.
-export const DEFAULT_START = { widgets: ['focus', 'loom', 'inbox', 'resume'], wide: [], size: { focus: '2x2', loom: '2x1', inbox: '2x1', resume: '2x1' } };
+export const DEFAULT_START = { widgets: ['focus', 'loom', 'due', 'inbox', 'resume'], wide: [], size: { focus: '2x2', loom: '2x1', due: '2x2', inbox: '2x1', resume: '2x1' } };
 const ORDER_MARK = 2;   // `order: 2` in start.md: the layout of 0.36.1 was laid on once
 export const PULT_MAX = 4;
 export const DEFAULT_THEMES = THEMES.map((x) => x.id);   // ENTE's interests, all of them at first
