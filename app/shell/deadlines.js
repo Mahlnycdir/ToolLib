@@ -2,7 +2,7 @@
 // untereinander … auf der Startseite, und für jedes Projekt selber nochmal so eine Fristenleiste").
 // Everything comes from what Loom already knows: a project's deadline (`due`, `due_what`) and the deadline at the end
 // of a step line (📅 YYYY-MM-DD). Nothing new is stored, except how many weeks the strip shows.
-//   deadlinesWidget({ go })        Heute: a strip of the coming weeks, one lane per project, and the list below it
+//   deadlinesWidget({ go })        Heute: a calendar (closed: this week), open: today / week / month / all, day by day
 //   projectDeadlines(p, { path, redraw })   the project page: the same strip for this project only, and what is next
 import { h, toast, loadPref, savePref, actionSheet } from '../services/ui.js';
 import { icon } from '../services/icons.js';
@@ -103,9 +103,9 @@ function strip(items, { weeks, lanes, go, onPick }) {
 }
 
 // ---------------------------------------------------------------- the list
-function row(x, { go, refresh, showProject = true }) {
+function row(x, { go, refresh, showProject = true, compact = false }) {
   const n = daysTo(x.date);
-  const r = h('li', { class: `dl-row ${x.kind}${n < 0 ? ' over' : n <= 2 ? ' soon' : ''}`, dataset: { date: x.date } });
+  const r = h('li', { class: `dl-row ${x.kind}${n < 0 ? ' over' : n <= 2 ? ' soon' : ''}${compact ? ' compact' : ''}`, dataset: { date: x.date } });
   paintProject(r, x.p.slug);
   const when = h('span', { class: 'dl-when' },
     h('b', { text: dayName(x.date, { weekday: 'short', day: 'numeric', month: 'numeric' }) }),
@@ -114,7 +114,8 @@ function row(x, { go, refresh, showProject = true }) {
     h('i', { class: `dl-sym ${x.kind}`, 'aria-hidden': 'true' }),
     h('span', { class: 'dl-text', text: x.text }),
     showProject ? h('span', { class: 'dl-proj', text: x.p.title }) : null);
-  r.append(when, what);
+  if (compact && n < 0) what.append(h('span', { class: 'dl-late', text: relText(x.date) }));
+  r.append(...(compact ? [what] : [when, what]));
   if (x.kind === 'step') {
     const act = (label, cls, run, ic) => {
       const b = h('button', { type: 'button', class: `dl-act ${cls}`, title: label, 'aria-label': `${label}: ${x.text}` }, ic ? iconEl(ic) : h('span', { text: cls === 'd1' ? '+1' : '+7' }));
@@ -158,41 +159,122 @@ function rangeSwitch(key, weeks, set) {
 }
 
 // ---------------------------------------------------------------- Heute
+// 0.48.1.2 (ENTE 16.12.): the long list made Heute unreadable. Now a calendar first: closed it is one week with a dot
+// per deadline ("oh, heute sind einige Punkte da"); open it shows today, the week, the month or everything, the
+// calendar for that span and the deadlines of it, day by day. Tap a day: only that day.
+const SPANS = ['today', 'week', 'month', 'all'];
+const ROWS_AT_ONCE = 8;
+
+const monday = (date) => { const d = new Date(`${date}T00:00:00`); return addDays(date, -((d.getDay() + 6) % 7)); };
+const monthStart = (date) => `${date.slice(0, 8)}01`;
+const monthEnd = (date) => { const d = new Date(`${date.slice(0, 8)}01T00:00:00`); d.setMonth(d.getMonth() + 1); d.setDate(0); return iso(d); };
+
+// which deadlines a span shows; overdue ones always come along, they are not done
+function inSpan(items, span, picked) {
+  const today = iso(day0());
+  if (picked) return items.filter((x) => x.date === picked);
+  const until = span === 'today' ? today : span === 'week' ? addDays(monday(today), 6) : span === 'month' ? monthEnd(today) : null;
+  return items.filter((x) => x.date < today || !until || x.date <= until);
+}
+
+// a calendar: one week (closed, today, week) or the month; each day a number and dots in the colours of its projects
+function calendar(items, { span, picked, onDay }) {
+  const today = iso(day0());
+  const byDay = new Map();
+  for (const x of items) { const l = byDay.get(x.date) || []; l.push(x); byDay.set(x.date, l); }
+  const month = span === 'month';
+  const from = month ? monday(monthStart(today)) : monday(today);
+  const to = month ? addDays(monday(monthEnd(today)), 6) : addDays(from, 6);
+  const grid = h('div', { class: `dl-cal${month ? ' month' : ''}`, role: 'grid', 'aria-label': t('dl.title') });
+  for (let k = 0; k < 7; k++) grid.append(h('span', { class: 'dl-wd', 'aria-hidden': 'true', text: dayName(addDays(from, k), { weekday: 'short' }).replace('.', '') }));
+  for (let date = from; date <= to; date = addDays(date, 1)) {
+    const list = byDay.get(date) || [];
+    const other = month && date.slice(0, 7) !== today.slice(0, 7);
+    const cls = ['dl-day', date === today && 'today', date === picked && 'sel', date < today && 'past', other && 'other', list.length && 'has',
+      list.some(() => date < today) && 'over'].filter(Boolean).join(' ');
+    const dots = h('span', { class: 'dl-pts', 'aria-hidden': 'true' });
+    for (const x of list.slice(0, 3)) { const i = h('i', { class: `dl-pt ${x.kind}` }); paintProject(i, x.p.slug); dots.append(i); }
+    if (list.length > 3) dots.append(h('em', { text: `+${list.length - 3}` }));
+    const label = `${dayName(date, { weekday: 'long', day: 'numeric', month: 'long' })}: ${list.length ? t('dl.count', { n: list.length }) : t('dl.noneHere')}`;
+    const b = h('button', { type: 'button', class: cls, 'aria-label': label, 'aria-pressed': String(date === picked) },
+      h('b', { text: String(Number(date.slice(8))) }), dots);
+    b.addEventListener('click', () => onDay(date === picked ? null : date));
+    grid.append(b);
+  }
+  return grid;
+}
+
+// the list, day by day; overdue first under one heading
+function dayList(items, { go, refresh, limit }) {
+  const list = h('ul', { class: 'dl-list dl-days' });
+  const today = iso(day0());
+  let head = null;
+  for (const x of items.slice(0, limit)) {
+    const key = x.date < today ? 'over' : x.date;
+    if (key !== head) {
+      head = key;
+      const text = key === 'over' ? t('dl.g.over') : `${dayName(x.date, { weekday: 'short', day: 'numeric', month: 'numeric' })} · ${relText(x.date)}`;
+      list.append(h('li', { class: `dl-group${key === 'over' ? ' over' : key === today ? ' now' : ''}`, text }));
+    }
+    list.append(row(x, { go, refresh, compact: true }));
+  }
+  return list;
+}
+
 export function deadlinesWidget({ go }) {
   const box = h('div', { class: 'dl-widget' });
-  let weeks = RANGES.includes(loadPref('dl.weeks', 5)) ? loadPref('dl.weeks', 5) : 5;
-  let showAll = false;
+  let open = loadPref('dl.open', false) === true;
+  let span = SPANS.includes(loadPref('dl.span', 'week')) ? loadPref('dl.span', 'week') : 'week';
+  let picked = null;
+  let all = false;
   const draw = () => {
     const items = collectDeadlines();
     box.replaceChildren();
+    box.classList.toggle('open', open);
     if (!items.length) {
       box.append(h('p', { class: 'muted small dl-empty', text: t('dl.none') }));
       return;
     }
-    const lanes = [];
-    for (const x of items) if (!lanes.some((p) => p.path === x.p.path)) lanes.push(x.p);
-    const list = h('ul', { class: 'dl-list' });
-    const flash = (x) => {
-      const el = list.querySelector(`.dl-row[data-date="${x.date}"]`);
-      if (!el) return;
-      el.scrollIntoView({ block: 'nearest' });
-      el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
-    };
-    box.append(h('div', { class: 'dl-head' }, h('span', { class: 'small muted', text: t('dl.count', { n: items.length }) }), rangeSwitch('dl.weeks', weeks, (w) => { weeks = w; draw(); })),
-      strip(items, { weeks, lanes, go, onPick: flash }));
-    let group = null;
-    const shown = showAll ? items : items.filter((x) => daysTo(x.date) < 14 || x.kind === 'project');
-    for (const x of shown) {
-      const g = groupOf(x.date);
-      if (g !== group) { group = g; list.append(h('li', { class: `dl-group ${g}`, text: t(`dl.g.${g}`) })); }
-      list.append(row(x, { go, refresh: () => setTimeout(draw, 50) }));
+    const today = iso(day0());
+    const over = items.filter((x) => x.date < today).length;
+    const now = items.filter((x) => x.date === today).length;
+    const week = items.filter((x) => x.date >= today && x.date <= addDays(monday(today), 6)).length;
+    const toggle = h('button', { type: 'button', class: 'dl-toggle', 'aria-expanded': String(open) },
+      h('span', { class: 'dl-sum' },
+        over ? h('span', { class: 'dl-chip over', text: t('dl.sum.over', { n: over }) }) : null,
+        h('span', { class: `dl-chip${now ? ' now' : ''}`, text: t('dl.sum.today', { n: now }) }),
+        h('span', { class: 'dl-chip', text: t('dl.sum.week', { n: week }) })),
+      h('span', { class: 'dl-chev', html: icon('chevronDown') }), h('span', { class: 'sr-only', text: t(open ? 'dl.collapse' : 'dl.expand') }));
+    toggle.addEventListener('click', () => { open = !open; picked = null; all = false; savePref('dl.open', open); draw(); });
+    box.append(toggle);
+    const onDay = (d) => { picked = d; all = false; if (d && !open) { open = true; savePref('dl.open', true); } draw(); };
+    if (!open) { box.append(calendar(items, { span: 'week', picked, onDay })); return; }
+    const sw = h('div', { class: 'segmented dl-range dl-spans', role: 'group', 'aria-label': t('dl.span') }, ...SPANS.map((s) => {
+      const b = h('button', { type: 'button', class: s === span && !picked ? 'on' : '', 'aria-pressed': String(s === span && !picked), text: t(`dl.span.${s}`) });
+      b.addEventListener('click', () => { span = s; picked = null; all = false; savePref('dl.span', s); draw(); });
+      return b;
+    }));
+    box.append(sw);
+    if (span !== 'all' || picked) box.append(calendar(items, { span: span === 'month' ? 'month' : 'week', picked, onDay }));
+    const shown = inSpan(items, span, picked);
+    if (picked) {
+      const clear = h('button', { type: 'button', class: 'dl-picked', title: t('dl.dayAll') },
+        h('span', { text: dayName(picked, { weekday: 'long', day: 'numeric', month: 'long' }) }), h('span', { class: 'ic-wrap', html: icon('close'), 'aria-hidden': 'true' }));
+      clear.addEventListener('click', () => onDay(null));
+      box.append(clear);
     }
-    box.append(list);
-    if (shown.length < items.length) {
-      const more = h('button', { type: 'button', class: 'link-btn dl-more', text: t('dl.all', { n: items.length }) });
-      more.addEventListener('click', () => { showAll = true; draw(); });
-      box.append(more);
+    if (!shown.length) { box.append(h('p', { class: 'muted small dl-empty', text: t(picked ? 'dl.dayEmpty' : 'dl.spanEmpty') })); }
+    else box.append(dayList(shown, { go, refresh: () => setTimeout(draw, 50), limit: all ? shown.length : ROWS_AT_ONCE }));
+    const foot = h('div', { class: 'dl-foot' });
+    if (!all && shown.length > ROWS_AT_ONCE) {
+      const more = h('button', { type: 'button', class: 'link-btn', text: t('dl.all', { n: shown.length }) });
+      more.addEventListener('click', () => { all = true; draw(); });
+      foot.append(more);
     }
+    const close = h('button', { type: 'button', class: 'link-btn dl-close', text: t('dl.collapse') });
+    close.addEventListener('click', () => { open = false; picked = null; all = false; savePref('dl.open', false); draw(); box.scrollIntoView?.({ block: 'nearest' }); });
+    foot.append(close);
+    box.append(foot);
   };
   draw();
   return box;

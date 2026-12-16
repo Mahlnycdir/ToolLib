@@ -710,3 +710,9 @@ ENTEs sechs Steps im Loom-Projekt „ToolLib“: Bauten löschen und bearbeiten,
 - **Roter Faden als PDF am iPhone**: `printPages` ruft `window.print` sofort auf; auf iOS entsteht ein echtes PDF über page-raster.js (neu: SVG foreignObject → Canvas → `jpegPdf`, KaTeX-Schriften eingebettet) und wird geteilt (pdf-pages.js).
 - **Fristen** (deadlines.js, neu): Widget „Fristen“ auf Heute (einmal von selbst nach Loom/Fokus, Pref `dl.added`): Leiste über 2/5/9 Wochen mit einer Spur je Projekt, darunter alle Fristen gruppiert (überfällig, heute, diese Woche, nächste Woche, später) mit erledigt, +1 Tag, +1 Woche und Rückgängig. Auf jeder Projektseite eine Fristenleiste mit der eigenen Projektfrist, der Leiste und den nächsten drei Schritten. Der Index trägt `dueWhat`.
 - sw.js 0.48.1.1.
+
+## 0.48.1.2 Erste Bugs aus dem iPhone-Test (16.12.)
+
+- **Wald auf dem Handy**: die Zeile „Bäume · Minuten · Runde starten“ liegt nicht mehr auf den Bäumen. Der Wald bekommt eigenen Platz, die Zeile steht darunter auf dem Boden (styles.css, nur unter 900 px).
+- **Fristen auf Heute als Kalender** (deadlines.js `deadlinesWidget`): zugeklappt eine Woche mit Punkten in den Projektfarben und Zähler (überfällig, heute, diese Woche); aufgeklappt Heute | Woche | Monat | Alle (Pref `dl.span`, offen/zu `dl.open`), der Kalender dazu (Monat als Raster) und die Fristen Tag für Tag, Überfälliges immer oben, höchstens 8 auf einmal, „Alle n zeigen“. Ein Tag antippen zeigt nur ihn. Die Fristenleiste im Projekt bleibt und zeigt nur das Projekt.
+- Datum in den Fristenzeilen am Handy in einer Zeile. sw.js 0.48.1.2. Test t6 (Testumgebung).

@@ -4301,5 +4301,18 @@
   "start.widget.due": { "en": "Deadlines", "de": "Fristen" },
   "start.widget.due.hint": { "en": "All deadlines of your projects and steps, in order", "de": "Alle Fristen deiner Projekte und Schritte, der Reihe nach" },
   "dl.more": { "en": "More", "de": "Mehr" },
-  "dl.open": { "en": "Open {project}", "de": "{project} öffnen" }
+  "dl.open": { "en": "Open {project}", "de": "{project} öffnen" },
+  "dl.span": { "en": "Which deadlines", "de": "Welche Fristen" },
+  "dl.span.today": { "en": "Today", "de": "Heute" },
+  "dl.span.week": { "en": "Week", "de": "Woche" },
+  "dl.span.month": { "en": "Month", "de": "Monat" },
+  "dl.span.all": { "en": "All", "de": "Alle" },
+  "dl.sum.today": { "en": "{n} today", "de": "{n} heute" },
+  "dl.sum.week": { "en": "{n} this week", "de": "{n} diese Woche" },
+  "dl.sum.over": { "en": "{n} overdue", "de": "{n} überfällig" },
+  "dl.expand": { "en": "Show the deadlines", "de": "Fristen aufklappen" },
+  "dl.collapse": { "en": "Fold up", "de": "Zuklappen" },
+  "dl.dayAll": { "en": "Back to all days", "de": "Zurück zu allen Tagen" },
+  "dl.dayEmpty": { "en": "Nothing due that day.", "de": "An dem Tag ist nichts fällig." },
+  "dl.spanEmpty": { "en": "Nothing due in this span.", "de": "In diesem Zeitraum ist nichts fällig." }
 }

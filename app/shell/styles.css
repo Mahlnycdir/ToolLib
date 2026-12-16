@@ -5088,3 +5088,50 @@ textarea.step-sub-input { min-height: 32px; padding: 6px 10px; font-size: var(--
   .dl-band-head .dl-range { order: 9; }
 }
 @media (max-width: 759px) { .dl-own { flex: 1 1 0; min-width: 0; } .dl-own span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+/* 0.48.1.2 (ENTE 16.12.): on the phone the line no longer lies on the trees: the forest gets its own room, the line stands below it on the ground */
+@media (max-width: 899px) {
+  .main section.forest-stage, .main section.forest-stage.start-stage { padding-bottom: 168px; }
+  .forest-stage .forest-scene { bottom: 48px; }
+  .forest-cap { left: 0; right: 0; bottom: 0; min-height: 48px; padding: 0 16px; border-radius: 0; justify-content: flex-start; background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; color: var(--muted); }
+  .forest-cap:hover { background: var(--bg); color: var(--fg); }
+}
+/* 0.48.1.2 (ENTE 16.12.): the deadlines on Heute are a calendar that folds open */
+.dl-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.dl-sum { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; min-width: 0; }
+.dl-chip { display: inline-flex; align-items: center; min-height: 28px; padding: 0 12px; border-radius: 14px; background: color-mix(in srgb, var(--fg) 6%, transparent); font-size: var(--f2); color: var(--muted); }
+.dl-chip.now { background: var(--light-soft); color: var(--fg); font-weight: 600; }
+.dl-chip.over { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); font-weight: 600; }
+.dl-chev { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; color: var(--muted); transition: transform 0.2s ease; }
+.dl-chev svg { width: 20px; height: 20px; }
+.dl-toggle:hover .dl-chev { color: var(--fg); background: color-mix(in srgb, var(--fg) 6%, transparent); }
+.dl-widget.open .dl-chev { transform: rotate(180deg); }
+.dl-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.dl-wd { text-align: center; font-size: var(--f1); line-height: 16px; color: var(--muted); }
+.dl-day { display: grid; justify-items: center; align-content: start; gap: 4px; min-height: 52px; padding: 8px 0 4px; border: 1px solid transparent; border-radius: 12px; background: color-mix(in srgb, var(--fg) 3%, transparent); color: var(--fg); font: inherit; cursor: pointer; }
+.dl-day b { font-size: var(--f2); line-height: 20px; font-weight: 600; }
+.dl-day.past b, .dl-day.other b { color: var(--muted); font-weight: 400; }
+.dl-day.other { background: none; }
+.dl-day.today { border-color: var(--light-line); background: var(--light-soft); }
+.dl-day.today b { color: var(--light); }
+.dl-day.sel { border-color: var(--fg); }
+.dl-day:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.dl-pts { display: flex; align-items: center; gap: 3px; min-height: 8px; }
+.dl-pt { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.dl-pt.project { width: 7px; height: 7px; border-radius: 1px; transform: rotate(45deg); }
+.dl-day.over .dl-pt { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--danger) 70%, transparent); }
+.dl-pts em { font-style: normal; font-size: 10px; line-height: 8px; color: var(--muted); }
+.dl-cal.month .dl-day { min-height: 44px; padding-top: 4px; }
+.dl-spans { display: grid; grid-template-columns: repeat(4, 1fr); }
+.dl-picked { justify-self: start; display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px 0 12px; border: 1px solid var(--line); border-radius: 16px; background: none; color: var(--fg); font: inherit; font-size: var(--f2); cursor: pointer; }
+.dl-picked .ic-wrap svg { width: 14px; height: 14px; }
+.dl-group.now { color: var(--light); }
+.dl-row.compact { grid-template-columns: minmax(0, 1fr) auto; }
+.dl-late { grid-column: 2; font-size: var(--f1); line-height: 16px; color: var(--danger); }
+.dl-foot { display: flex; justify-content: space-between; gap: 12px; }
+.dl-foot .dl-close { margin-left: auto; }
+@media (max-width: 759px) {
+  .dl-row.compact { grid-template-columns: minmax(0, 1fr) auto; }
+  .dl-row { grid-template-columns: 88px minmax(0, 1fr) auto; }
+  .dl-when b { white-space: nowrap; }
+  .dl-day { min-height: 48px; }
+}
