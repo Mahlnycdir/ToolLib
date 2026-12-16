@@ -716,3 +716,10 @@ ENTEs sechs Steps im Loom-Projekt „ToolLib“: Bauten löschen und bearbeiten,
 - **Wald auf dem Handy**: die Zeile „Bäume · Minuten · Runde starten“ liegt nicht mehr auf den Bäumen. Der Wald bekommt eigenen Platz, die Zeile steht darunter auf dem Boden (styles.css, nur unter 900 px).
 - **Fristen auf Heute als Kalender** (deadlines.js `deadlinesWidget`): zugeklappt eine Woche mit Punkten in den Projektfarben und Zähler (überfällig, heute, diese Woche); aufgeklappt Heute | Woche | Monat | Alle (Pref `dl.span`, offen/zu `dl.open`), der Kalender dazu (Monat als Raster) und die Fristen Tag für Tag, Überfälliges immer oben, höchstens 8 auf einmal, „Alle n zeigen“. Ein Tag antippen zeigt nur ihn. Die Fristenleiste im Projekt bleibt und zeigt nur das Projekt.
 - Datum in den Fristenzeilen am Handy in einer Zeile. sw.js 0.48.1.2. Test t6 (Testumgebung).
+
+## 0.48.1.3 Mac sauber (16.12.)
+
+- **Fristen am Mac**: das Widget ist so hoch wie sein Inhalt (auch als 2×2; neu 2×1), zugeklappt also klein; „Aufklappen“/„Zuklappen“ steht als Text neben dem Pfeil. Die Fokus-Karte in einer Spalte ebenso (keine Leere darunter).
+- **Leiste am Mac**: die Seite läuft nicht mehr unter die Suchzeile; die Leiste hat ihren eigenen Grund, Seite und Scrollleiste beginnen darunter (mit Maus zeigt der Mac eine echte Scrollleiste, die lief mitten durch die Leiste). Suchzeile bis 720 px breit. Der Wald beginnt unter der Leiste.
+- **Kladde mit Maus**: verliert der Browser beim Loslassen den Zeiger vor `pointerup` (`lostpointercapture`/`pointercancel`), endet der Strich jetzt normal statt verworfen zu werden.
+- sw.js 0.48.1.3; deadlines.js, forest-scene.js, page-raster.js stehen jetzt in der Offline-Liste.

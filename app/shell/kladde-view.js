@@ -169,8 +169,11 @@ export function renderKladde(main, mod, { go }) {
       o.addEventListener('pointerdown', (e) => this.down(e));
       o.addEventListener('pointermove', (e) => this.move(e));
       o.addEventListener('pointerup', (e) => this.up(e, false));
-      o.addEventListener('pointercancel', (e) => this.up(e, true));
-      o.addEventListener('lostpointercapture', (e) => { if (this.ptrs.has(e.pointerId)) this.up(e, true); });
+      // 0.48.1.3 (ENTE 16.12., Mac, mouse: "Strich ziehen, nach dem Loslassen sofort wieder weg"): some browsers end
+      // the capture (or cancel) before or instead of pointerup when the mouse is let go. With a mouse that is the end
+      // of the stroke, so the stroke is kept; only a finger or pen that is taken over by the page throws it away.
+      o.addEventListener('pointercancel', (e) => this.up(e, e.pointerType !== 'mouse'));
+      o.addEventListener('lostpointercapture', (e) => { if (this.ptrs.has(e.pointerId)) this.up(e, e.pointerType !== 'mouse'); });
       // 0.33.7: on the Mac the trackpad (two fingers) or the wheel moves the page, pinching or Ctrl + wheel zooms
       if (role === 'page') o.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
       this.ro = new ResizeObserver(() => this.resize());

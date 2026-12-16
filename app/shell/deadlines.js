@@ -244,7 +244,7 @@ export function deadlinesWidget({ go }) {
         over ? h('span', { class: 'dl-chip over', text: t('dl.sum.over', { n: over }) }) : null,
         h('span', { class: `dl-chip${now ? ' now' : ''}`, text: t('dl.sum.today', { n: now }) }),
         h('span', { class: 'dl-chip', text: t('dl.sum.week', { n: week }) })),
-      h('span', { class: 'dl-chev', html: icon('chevronDown') }), h('span', { class: 'sr-only', text: t(open ? 'dl.collapse' : 'dl.expand') }));
+      h('span', { class: 'dl-fold' }, h('span', { text: t(open ? 'dl.collapse' : 'dl.expandShort') }), h('span', { class: 'dl-chev', html: icon('chevronDown') })));
     toggle.addEventListener('click', () => { open = !open; picked = null; all = false; savePref('dl.open', open); draw(); });
     box.append(toggle);
     const onDay = (d) => { picked = d; all = false; if (d && !open) { open = true; savePref('dl.open', true); } draw(); };

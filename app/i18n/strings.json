@@ -4312,6 +4312,7 @@
   "dl.sum.over": { "en": "{n} overdue", "de": "{n} überfällig" },
   "dl.expand": { "en": "Show the deadlines", "de": "Fristen aufklappen" },
   "dl.collapse": { "en": "Fold up", "de": "Zuklappen" },
+  "dl.expandShort": { "en": "Open", "de": "Aufklappen" },
   "dl.dayAll": { "en": "Back to all days", "de": "Zurück zu allen Tagen" },
   "dl.dayEmpty": { "en": "Nothing due that day.", "de": "An dem Tag ist nichts fällig." },
   "dl.spanEmpty": { "en": "Nothing due in this span.", "de": "In diesem Zeitraum ist nichts fällig." }

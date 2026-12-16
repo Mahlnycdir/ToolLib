@@ -272,7 +272,7 @@ function addDeadlinesOnce(s) {
   const list = [...s.widgets];
   const at = Math.max(list.indexOf('loom'), list.indexOf('focus')) + 1;
   list.splice(at, 0, 'due');
-  setStartLayout({ list, sizes: { ...(s.size || {}), due: '2x2' }, col: s.col || {} }).catch(() => {});
+  setStartLayout({ list, sizes: { ...(s.size || {}), due: '2x1' }, col: s.col || {} }).catch(() => {});
 }
 
 const OWN = {
