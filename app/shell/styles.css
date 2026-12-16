@@ -5088,13 +5088,13 @@ textarea.step-sub-input { min-height: 32px; padding: 6px 10px; font-size: var(--
   .dl-band-head .dl-range { order: 9; }
 }
 @media (max-width: 759px) { .dl-own { flex: 1 1 0; min-width: 0; } .dl-own span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
-/* 0.48.1.2 (ENTE 16.12.): on the phone the line no longer lies on the trees: the forest gets its own room, the line stands below it on the ground */
-@media (max-width: 899px) {
-  .main section.forest-stage, .main section.forest-stage.start-stage { padding-bottom: 168px; }
-  .forest-stage .forest-scene { bottom: 48px; }
-  .forest-cap { left: 0; right: 0; bottom: 0; min-height: 48px; padding: 0 16px; border-radius: 0; justify-content: flex-start; background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; color: var(--muted); }
-  .forest-cap:hover { background: var(--bg); color: var(--fg); }
-}
+/* 0.48.1.2 (ENTE 16.12.): the line no longer lies on the trees (phone and Mac): the forest gets its own room, the line stands below it on the ground */
+.main section.forest-stage, .main section.forest-stage.start-stage { padding-bottom: 168px; }
+.forest-stage .forest-scene { bottom: 48px; }
+.forest-stage::after { bottom: 48px; }
+.forest-cap { left: 0; right: 0; bottom: 0; min-height: 48px; padding: 0 16px; border-radius: 0; justify-content: flex-start; background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; color: var(--muted); }
+.forest-cap:hover { background: var(--bg); color: var(--fg); }
+@media (min-width: 900px) { .main section.forest-stage, .main section.forest-stage.start-stage { padding-bottom: 112px; } .forest-cap { padding: 0 clamp(16px, 4vw, 40px); } }
 /* 0.48.1.2 (ENTE 16.12.): the deadlines on Heute are a calendar that folds open */
 .dl-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
 .dl-sum { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; min-width: 0; }
