@@ -195,7 +195,13 @@ function cardsArea(p, members, ctx) {
     plus.addEventListener('click', addPage);
     const sw = h('div', { class: 'segmented small view-switch', role: 'group', 'aria-label': t('project.view') }, ...[...PROJECT_VIEWS, ...pages].map(tab), plus);
     sideScroller(sw);
-    requestAnimationFrame(() => { sw.querySelector('.on')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); sw.dispatchEvent(new Event('scroll')); });
+    // 0.48.1.4: only the tab row moves sideways to the chosen tab; scrollIntoView also pulled the whole page down when
+    // the row sat below the fold (the head slid under the bar on a mid-wide Mac window)
+    requestAnimationFrame(() => {
+      const on = sw.querySelector('.on');
+      if (on) { const a = on.getBoundingClientRect(); const r = sw.getBoundingClientRect(); if (a.left < r.left) sw.scrollLeft -= r.left - a.left + 12; else if (a.right > r.right) sw.scrollLeft += a.right - r.right + 12; }
+      sw.dispatchEvent(new Event('scroll'));
+    });
     // 0.36.1: the views are tabs; the title of a view is there for screen readers only
     const top = (title, ...more) => h('div', { class: 'board-top' }, h('h2', { class: 'board-h sr-only' }, h('span', { text: title })), sw, ...more);
     if (v === 'board') holder.replaceChildren(board(p, members, ctx, sw));

@@ -717,6 +717,14 @@ ENTEs sechs Steps im Loom-Projekt „ToolLib“: Bauten löschen und bearbeiten,
 - **Fristen auf Heute als Kalender** (deadlines.js `deadlinesWidget`): zugeklappt eine Woche mit Punkten in den Projektfarben und Zähler (überfällig, heute, diese Woche); aufgeklappt Heute | Woche | Monat | Alle (Pref `dl.span`, offen/zu `dl.open`), der Kalender dazu (Monat als Raster) und die Fristen Tag für Tag, Überfälliges immer oben, höchstens 8 auf einmal, „Alle n zeigen“. Ein Tag antippen zeigt nur ihn. Die Fristenleiste im Projekt bleibt und zeigt nur das Projekt.
 - Datum in den Fristenzeilen am Handy in einer Zeile. sw.js 0.48.1.2. Test t6 (Testumgebung).
 
+## 0.48.1.4 Bis zum Rand (22.12.)
+
+- **Heute bis zum rechten Rand**: `.main[data-view="start"]` war auf 1360/1440 px begrenzt; auf breiten Bildschirmen endete die Fläche samt Scrollleiste mitten im Bild. Jetzt ohne Grenze (≥ 760 px), Widgets füllen die Breite; die Projektseite (`.project` 1480 px) ebenso.
+- **Leiste wieder durchsichtig** (nimmt den 0.48.1.3-Grund zurück): auf Seiten mit Wald reicht `.main` hinter die Leiste (`grid-row: 1 / 3`, Abstand `--cmd-h`), die Leiste wird erst beim Scrollen milchig (`.cmd-solid`); die echte Ursache der Scrollleiste mitten im Bild war die Breitenbegrenzung.
+- **Projektseite 900–1279 px**: die Arbeit bekommt die volle Breite (lief in die 220-px-Strukturspalte, „Gedanken festhalten“ war ein Stummel); „Nächster Schritt“ in eigener Zeile unter dem Kopf.
+- **Reiterzeile**: rückt nur seitwärts zum gewählten Reiter (`scrollIntoView` zog die ganze Seite nach unten, der Projektkopf lag beim Öffnen unter der Leiste, auch am iPhone).
+- sw.js 0.48.1.4.
+
 ## 0.48.1.3 Mac sauber (16.12.)
 
 - **Fristen am Mac**: das Widget ist so hoch wie sein Inhalt (auch als 2×2; neu 2×1), zugeklappt also klein; „Aufklappen“/„Zuklappen“ steht als Text neben dem Pfeil. Die Fokus-Karte in einer Spalte ebenso (keine Leere darunter).

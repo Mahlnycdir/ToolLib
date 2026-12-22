@@ -4895,6 +4895,18 @@ textarea.step-sub-input { min-height: 32px; padding: 6px 10px; font-size: var(--
 /* 0.48.1.1: the project page in two columns (structure, views); Loom is the button */
 .lp.lp-two, .lp.lp-two.lp-wide { grid-template-columns: 220px minmax(0, 1fr); gap: 32px; }
 @media (max-width: 899px) { .lp.lp-two, .lp.lp-two.lp-wide { grid-template-columns: minmax(0, 1fr); gap: 16px; } }
+/* 0.48.1.4: between 900 and 1279 the structure is a chip row over everything, so the work gets the whole width
+   (it used to fall into the 220px structure column and squeezed "Gedanken festhalten" to a stub) */
+@media (min-width: 900px) and (max-width: 1279px) { .lp.lp-two, .lp.lp-two.lp-wide { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
+/* 0.48.1.4: in a mid-wide window the next step and the actions get their own row, so the title never wraps word by word */
+@media (min-width: 900px) and (max-width: 1279px) {
+  .project-top { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "back ring names act" "next next next next"; }
+  .project-top > .project-back { grid-area: back; }
+  .project-top > .loom-ring { grid-area: ring; }
+  .project-top > .project-names { grid-area: names; }
+  .project-top > .lp-next { grid-area: next; justify-self: start; max-width: 560px; }
+  .project-top > .project-actions { grid-area: act; }
+}
 .view-switch.more-right { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent); }
 .view-switch.more-left { -webkit-mask-image: linear-gradient(90deg, transparent, #000 48px); mask-image: linear-gradient(90deg, transparent, #000 48px); }
 .view-switch.more-left.more-right { -webkit-mask-image: linear-gradient(90deg, transparent, #000 48px, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(90deg, transparent, #000 48px, #000 calc(100% - 48px), transparent); }
@@ -4973,16 +4985,24 @@ textarea.step-sub-input { min-height: 32px; padding: 6px 10px; font-size: var(--
 .cmd-help-keys kbd { margin-right: 2px; }
 .cmd-help-keys .btn { margin-left: auto; }
 
-/* 0.48.1.3 (ENTE 16.12.): on the Mac the page no longer runs under the line. With a mouse the Mac shows a real
-   scroll bar, and it ran up through the bar, beside the line, in the middle of the picture; the line lay on the page.
-   The bar keeps its own ground, the page and its scroll bar start below it, the forest starts there too. */
+/* 0.48.1.4 (ENTE 22.12.): the bar is see-through again, and the page reaches the right edge of the window.
+   (The scroll bar stood in the middle of the picture because Heute ended at 1440 px; with a mouse, on Windows and on
+   Linux the scroll bar is always shown.) On a page with the forest the forest reaches up behind the line; on every
+   page the bar gets a frosted ground only once the page moves under it. */
 @media (min-width: 760px) {
-  .main .forest-stage { margin: -24px calc(-1 * clamp(16px, 4vw, 40px)) 24px; padding: 24px clamp(16px, 4vw, 40px) 72px; }
-  .app .cmd { background: var(--bg); border-bottom: 1px solid var(--line); }
+  .app .cmd { background: transparent; border-bottom: 1px solid transparent; transition: background 0.2s ease, border-color 0.2s ease; }
+  .app.cmd-solid .cmd { background: color-mix(in srgb, var(--bg) 82%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.2); backdrop-filter: blur(20px) saturate(1.2); border-bottom-color: var(--line); }
+  .app:has(.main .forest-stage) .main { grid-row: 1 / 3; padding-top: calc(24px + var(--cmd-h, 69px)); }
+  .main .forest-stage { margin: calc(-24px - var(--cmd-h, 69px)) calc(-1 * clamp(16px, 4vw, 40px)) 24px; padding: calc(24px + var(--cmd-h, 69px)) clamp(16px, 4vw, 40px) 72px; }
+  .app:has(.main .forest-stage) .cmd { position: relative; z-index: 5; }
+  .app:has(.main .forest-stage) .loom-tabs { background: color-mix(in srgb, var(--bg) 45%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+  /* Heute uses the whole width like every page; the widgets spread over it */
+  .main[data-view="start"] { max-width: none; }
+  .main[data-view="project"] > .project { max-width: none; }
 }
 /* sun and moon (0.48.1.1): pinned top right; on the Mac in the row of the bar, between the line and the buttons */
 .forest-scene svg.fs-orb { inset: auto; top: calc(env(safe-area-inset-top, 0px) - 64px); right: 56px; width: 160px; height: 160px; }
-@media (min-width: 760px) { .forest-scene svg.fs-orb { top: -48px; right: 12%; } }
+@media (min-width: 760px) { .forest-scene svg.fs-orb { top: calc(var(--cmd-h, 69px) / 2 - 80px); right: 12%; } }
 .cmd-help .cmd-sec { text-transform: none; letter-spacing: 0; font-size: var(--f2); }
 @media (min-width: 760px) { .cmd-results { max-width: none; } }
 
