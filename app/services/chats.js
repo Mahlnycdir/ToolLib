@@ -173,6 +173,7 @@ export function editMessage(msgId, patch) {
   }
   return false;
 }
+export const messageById = (id) => { for (const c of load().list) { const m = c.msgs.find((x) => x.id === id); if (m) return m; } return null; };
 export function renameChat(id, title) { const c = chatById(id); if (!c) return false; c.title = clean(title); save(); return true; }
 export function setWide(id, wide) { const c = chatById(id); if (!c) return false; c.wide = !!wide; save(); return true; }
 export function markSaved(id, path) { const c = chatById(id); if (!c) return false; c.saved = String(path || '').slice(0, 200); save(); return true; }
@@ -200,14 +201,16 @@ export function deleteChat(id) {
 // ------------------------------------------------------------------ a chat as text
 // Markdown of a conversation: who said what, Loom's sources as links ([[slug]]), what Loom made. For a note, a card
 // or a page (loom-talk.js saves it).
-export function chatMarkdown(c, { me = 'Ich', loom = 'Loom', slugOf = (p) => p.replace(/^.*\//, '').replace(/\.md$/, '') } = {}) {
+export function chatMarkdown(c, { me = 'Ich', loom = 'Loom', ai = 'KI', unsure = 'Unsicher:', memory = 'ungeprüft', slugOf = (p) => p.replace(/^.*\//, '').replace(/\.md$/, '') } = {}) {
   const lines = [];
   for (const m of c.msgs) {
-    const who = m.who === 'me' ? me : loom;
+    const who = m.who === 'me' ? me : m.ai ? `${m.by?.model || 'Claude'} (${ai})` : loom;   // 0.54: AI stays marked in what you save
     const text = String(m.text || '').trim();
     if (!text && !m.items?.length) continue;
     lines.push(`**${who}:** ${text}`);
     for (const it of m.items || []) lines.push(`- [[${slugOf(it.path)}]]${it.quote ? `: ${String(it.quote).replace(/\s+/g, ' ').slice(0, 220)}` : ''}`);
+    if (m.unsure) lines.push('', `*${unsure}* ${m.unsure}`);
+    for (const s of m.sources || []) lines.push(`- ${s.url ? `[${s.title.replace(/[[\]]/g, '')}](${s.url})` : s.title}${s.seen && s.url ? '' : ` (${memory})`}`);
     if (m.made?.href) { const p = decodeURIComponent(String(m.made.href).replace(/^#\/n\//, '')); lines.push(`- → [[${slugOf(p)}]]`); }
     lines.push('');
   }

@@ -11,6 +11,9 @@
 //   0.53.0: the conversation asks roles, not a model (services/loom-roles.js), and offers what fits the page you are on
 //   (loom-place.js).
 //
+//   0.54.0: Claude can answer too (claude-ui.js): on the chip "Claude fragen" or, if you chose it, by itself after Loom's
+//   own places; marked as AI, and what it wants to make comes as proposals.
+//
 //   talkPanel({ go })                      the conversation as an element
 //   openTalk({ go }) / toggleTalk({ go })  the panel docked on the right (Mac) or over the page (iPhone); Alt+T
 //   sendToLoom(text, { go })               what the Loom widget on Heute hands over
@@ -30,7 +33,8 @@ import { connect, neighbourhood, relationsOf } from '../services/relations.js';
 import { addToProject, focusPath, loadProject, nextUp, placeItem, projects, projectsWith, sectionsOf } from '../services/projects.js';
 import { createCard } from '../services/reader-cards.js';
 import { nodeFor, suggestions } from '../services/loom-mind.js';
-import { ask } from '../services/loom-roles.js';
+import { answersLater, ask } from '../services/loom-roles.js';
+import { askClaude, claudeThere, drawClaude, pickTask, pickUp } from './claude-ui.js';
 import { addLine, continueNote, fileRunning, heardAs, listening, newNote, onListenChange, runningNote, setListening } from '../services/listen-note.js';
 import { pageProject, placeHere } from './loom-place.js';
 import { addFind, diveInto, hereOf } from '../services/dive.js';
@@ -282,14 +286,16 @@ async function answer(question, { lang, quiet = false, within = null, except = '
   const place = placeHere();
   const { found: all = [], query = '', outside = 0, by } = await ask('search', { question, lang, within, place }) || {};
   const found = all.filter((x) => x.d.path !== except);
+  const claude = claudeThere() ? [{ label: t('claude.chip'), act: 'claude', arg: question, found: found.map((x) => x.d.path) }] : [];
   // 0.37.0: more outside the project → one chip asks across everything, for this question only
   const wide = within && outside ? [{ label: t('loom.chip.wide', { n: outside }), act: 'wide', arg: question }] : [];
   if (!found.length) {
-    if (wide.length) return { text: t('loom.answer.noneHere'), chips: [...wide, { label: t('loom.chip.note'), act: 'note', arg: question }] };
-    return { text: quiet ? t('loom.say.what') : t('loom.answer.none'), chips: [{ label: t('loom.chip.research'), act: 'research', arg: query || question }, { label: t('loom.chip.note'), act: 'note', arg: question }] };
+    if (wide.length) return { text: t('loom.answer.noneHere'), chips: [...claude, ...wide, { label: t('loom.chip.note'), act: 'note', arg: question }] };
+    return { text: quiet ? t('loom.say.what') : t('loom.answer.none'), chips: [...claude, { label: t('loom.chip.research'), act: 'research', arg: query || question }, { label: t('loom.chip.note'), act: 'note', arg: question }] };
   }
-  const voice = await ask('voice', { question, found, lang, place });
-  return { text: voice?.text || (found.length === 1 ? t('loom.answer.one') : t('loom.answer.some', { n: found.length })), by: voice?.by || by, items: itemsOf(found), ...(wide.length ? { chips: wide } : {}) };
+  // a voice that takes long comes afterwards as a message of its own (send)
+  const voice = answersLater() ? null : await ask('voice', { question, found, lang, place });
+  return { text: voice?.text || (found.length === 1 ? t('loom.answer.one') : t('loom.answer.some', { n: found.length })), by: voice?.by || by, items: itemsOf(found), ...(claude.length || wide.length ? { chips: [...claude, ...wide] } : {}) };
 }
 
 async function attachTo(path, words = '') {
@@ -328,6 +334,17 @@ function linkedWith(path) {
   return { text: t('loom.linked', { n: list.length, title: nodeTitle(d) }), items: itemsOf(list.slice(0, 6).map((x) => ({ d: x, quote: '' }))) };
 }
 
+// the project a page belongs to: the one in focus when it holds it too
+const heldBy = (path) => { const list = path ? projectsWith(slugOf(path)) : []; return (list.find((p) => p.path === focusPath()) || list[0])?.path || ''; };
+// Claude, from a chip, from the page you are on or from "Daten sammeln"
+function claudeOn({ chat, question = '', found = [], ...rest }) {
+  const c = chatById(chat);
+  const place = placeHere();
+  const project = place.kind === 'project' ? place.path : c?.topic && nodeByPath(c.topic) ? c.topic : pageProject() || heldBy(place.path);
+  return askClaude({ chat, question, found: found.map((path) => ({ path })), place, project, mine: rest.echo === false ? c?.msgs.findLast((m) => m.who === 'me')?.id : '', ...rest });
+}
+export async function askClaudeHere({ go, question = '', want = [] }) { openTalk({ go, focus: false }); await claudeOn({ chat: currentChat().id, question, want }); }
+
 async function runChip(c, { go, chat = '' }) {
   try {
     // a chip that leads somewhere: on the phone the conversation steps down to the lower half, so you see where
@@ -335,6 +352,7 @@ async function runChip(c, { go, chat = '' }) {
     if (c.act === 'open') { go(String(c.arg).startsWith('#') ? c.arg : nodeHref(c.arg)); peekTalk(); return; }
     if (c.act === 'research') { const { queueSearch } = await import('./research-view.js'); queueSearch(c.arg); go('#/m/scraper'); peekTalk(); return; }
     if (c.act === 'deeper') { const place = placeNow(); if (place.project) { diveInto(place.project, c.arg); go(nodeHref(place.project)); peekTalk(); } return; }
+    if (c.act === 'claude') { await claudeOn({ chat: chat || currentChat().id, question: c.arg, found: c.found, echo: false }); return; }
     let reply = null;
     if (c.act === 'note') reply = await noteHere(c.arg, { go });
     else if (c.act === 'card') { const n = await loadNote(c.arg).catch(() => null); reply = await cardFrom(n?.text || '', { fromNote: c.arg }); }
@@ -424,7 +442,7 @@ export async function chatActions(c, { go } = {}) {
 // A chat as a note, a card or a page of its project; the chat remembers where it went.
 async function keepChat(c, how, { go }) {
   const title = nameOf(c);
-  const body = chatMarkdown(c, { me: t('loom.chat.me'), loom: 'Loom', slugOf });
+  const body = chatMarkdown(c, { ai: t('claude.md.ai'), unsure: t('claude.unsure'), memory: t('claude.md.memory'), me: t('loom.chat.me'), loom: 'Loom', slugOf });
   let path = '';
   if (how === 'note') path = await capture(`${t('loom.chat.noteTitle', { title })}\n\n${body}`, { project: c.topic && nodeByPath(c.topic) ? c.topic : '' });
   else if (how === 'card') {
@@ -587,22 +605,28 @@ export function talkPanel({ go, onClose = null } = {}) {
     if (a.act === 'noteOn') { setOnto(a.arg); field.focus(); return; }
     await runChip(a, { go, chat: chat().id });
   }
+  async function claudeTask() {
+    const x = await pickTask(placeHere());
+    if (x) await claudeOn({ chat: chat().id, ...x }).catch((e) => { console.warn('Claude', e); toast(t('loom.failed'), 'error'); });
+  }
   function drawPlace() {
     const p = placeHere();
     // thinking aloud, the running note takes this room, except where you can go on in the note you look at
     const acts = p.actions.filter((a) => (listening() ? a.act === 'continue' && runningNote()?.path !== a.arg : true));
-    const key = JSON.stringify([p.key, acts]);
+    const key = JSON.stringify([p.key, acts, claudeThere()]);
     if (key === placeKey) return;
     placeKey = key;
     if (ontoPath && p.path !== ontoPath) setOnto('');
-    place.hidden = !acts.length;
+    place.hidden = !acts.length && !claudeThere();
     place.replaceChildren(h('span', { class: 'talk-place-name', title: p.title }, iconEl(p.icon), h('span', { text: p.title })),
+      claudeThere() ? h('button', { type: 'button', class: 'talk-act', dataset: { act: 'claude' }, onclick: () => claudeTask() }, iconEl('sparkle'), h('span', { text: 'Claude' })) : '',
       ...acts.map((a) => h('button', { type: 'button', class: 'talk-act', dataset: { act: a.id }, onclick: () => runPlace(a) }, iconEl(a.icon), h('span', { text: t(`loom.place.${a.id}`) }))));
   }
   // the reader, Kladde and the pages open another thing without another address: a look once a second while open
   const watch = setInterval(() => { if (!el.isConnected) { clearInterval(watch); return; } if (!el.hidden && !document.hidden) drawPlace(); }, 1000);
 
   function drawMsg(m, i, all) {
+    if (m.ai) return drawClaude(m, { go: (x) => { go(x); peekTalk(); } });
     const me = m.who === 'me';
     const box = h('div', { class: `talk-msg ${me ? 'me' : 'loom'}` }, h('p', { class: 'talk-bubble', text: m.text }));
     if (m.by?.model) box.append(h('span', { class: 'talk-by', text: m.by.model }));
@@ -639,6 +663,7 @@ export function talkPanel({ go, onClose = null } = {}) {
     field.focus();
   } }, h('b', { text: t(`loom.ex.${k}`) }), h('span', { text: t(`loom.ex.${k}.eg`) }))));
   let shownChat = '';
+  let shownKey = '';
   function redraw() {
     // "Notiz dazu" meant the page you were on
     if (ontoPath && (listening() || placeHere().path !== ontoPath)) setOnto('');
@@ -646,14 +671,22 @@ export function talkPanel({ go, onClose = null } = {}) {
     drawPlace();
     drawRun();
     const c = chat();
+    // the same talk drawn again (a proposal decided): you stay where you read; an answer longer than the panel starts at its top
+    const last = c.msgs.at(-1);
+    const now = `${c.id}|${last?.id || ''}|${last?.wait ? 1 : 0}`;
+    const at = now === shownKey && list.scrollHeight - list.scrollTop - list.clientHeight > 40 ? list.scrollTop : -1;
+    shownKey = now;
     shownChat = c.id;
+    pickUp(c.msgs);
     chatName.textContent = nameOf(c);
     const topic = c.topic ? topicName(c.topic) || c.topic : '';
     chatScope.textContent = !c.topic ? t('loom.chat.scope.all') : c.wide ? t('loom.chat.scope.wide') : chatName.textContent === topic ? t('loom.chat.scope.here') : t('loom.chat.scope.project', { title: topic });
     el.classList.toggle('chat-wide', !!c.wide);
     const shown = c.msgs.slice(-40);
     list.replaceChildren(...(shown.length ? shown.map(drawMsg) : [h('div', { class: 'talk-empty' }, h('p', { class: 'talk-hello', text: t('loom.talk.empty') }), examples())]), ...[suggestBox()].filter(Boolean));
-    list.scrollTop = list.scrollHeight;
+    list.scrollTop = at >= 0 ? at : list.scrollHeight;
+    const box = at < 0 && last?.ai && !last.wait ? [...list.querySelectorAll('.talk-msg')].at(-1) : null;
+    if (box && box.offsetHeight > list.clientHeight) list.scrollTop += box.getBoundingClientRect().top - list.getBoundingClientRect().top;
   }
   el.redraw = redraw;
   // the knowledge changed (or is there only now, right after the start): names and the running note, the talk itself
@@ -693,11 +726,14 @@ export function talkPanel({ go, onClose = null } = {}) {
     try {
       const reply = on ? await noteOnto(text, on) : await respond(text, { go, within: scopeOf(c) });
       const { went, silent, note = '', ...rest } = reply;
+      const asked = answersLater() && rest.chips?.find((x) => x.act === 'claude');
       into = note;
       if (on) setOnto('');
       if (silent) editMsg(msg, { noted: note });
       else push({ who: 'loom', project: reply.project ?? at, ...rest }, c.id);
       if (went) peekTalk();
+      // chosen in the settings: Claude answers questions by itself, after your own places
+      if (asked) claudeOn({ chat: c.id, question: text, found: asked.found, echo: false, sheet: false }).catch((e) => console.warn('Claude', e));
     } catch (e) { console.warn('Loom', e); push({ who: 'loom', text: t('loom.failed'), project: at }, c.id); }
     say();
     const done = { msg, note: into || (lastMade !== before ? lastMade : ''), project: at };

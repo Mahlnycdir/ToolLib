@@ -54,7 +54,7 @@ export function knownTopics() {
   for (const d of allNodes()) if (!d.conflict && CARD_KINDS.includes(d.type)) for (const x of d.topics) n.set(x, (n.get(x) || 0) + 1);
   return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k]) => k);
 }
-const areaOf = (topic) => {
+export const areaOf = (topic) => {
   const d = allNodes().find((x) => !x.conflict && x.topics.includes(topic) && x.area.length);
   return d ? d.area : ['physics'];
 };
@@ -98,6 +98,8 @@ export function cardText(v, date = today()) {
   const card = `---\n${head.join('\n')}\n---\n::: ${lang}\n${text}\n:::\n`;
   return ai.pitfalls?.length ? setPitfalls(card, lang, ai.pitfalls) : card;
 }
+
+export const freeCardPath = (kind, title) => freePath(FOLDER[kind] || 'formulas', title);
 
 export async function createCard(v) {
   const path = await createNode(() => freePath(FOLDER[v.kind] || 'formulas', v.title), cardText(v));

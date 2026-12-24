@@ -23,6 +23,7 @@ import { icon } from '../services/icons.js';
 import { suggestions } from '../services/loom-mind.js';
 import { loomSuggest } from './settings/loom.js';
 import { openTalk, sendToLoom, suggestRow } from './loom-talk.js';
+import { filedRow } from './claude-ui.js';
 import { listening, onListenChange } from '../services/listen-note.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -138,7 +139,11 @@ export function loomWidget({ go, skipNext = false }) {
   drawField();
   const mic = h('button', { type: 'button', class: 'talk-mic small', 'aria-label': t('loom.mic'), title: t('loom.mic'), html: icon('mic') });
   mic.addEventListener('click', () => { const panel = openTalk({ go, focus: false }); panel.querySelector('.talk-mic')?.click(); });
-  card.append(host, h('div', { class: 'loom-ask-row' }, field, mic));
+  // 0.54.0: what a Claude chat proposed (loom.py propose) waits here for your yes
+  const filed = h('div', { class: 'loom-filed' });
+  const drawFiled = () => filedRow({ go, redraw: drawFiled }).then((x) => filed.replaceChildren(...(x ? [x] : [])));
+  drawFiled();
+  card.append(host, filed, h('div', { class: 'loom-ask-row' }, field, mic));
   card.querySelector('.loom-voice-state').textContent = t('loom.state.listen');
   return card;
 }

@@ -11,6 +11,7 @@
 import { h, toast, modal, confirmDialog, pickFiles, formatBytes } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
+import { modelPicker } from './claude-ui.js';
 import { aiState, startFromFile, loadJob, answerJob, cancelJob, pendingJob, setPending, cleanProposal, AI_ACCEPT, AI_MAX_BYTES, startStep, stepJob, setStepJob, cleanStepResult } from '../services/ai.js';
 import { createProject, addSubStep, setDue, addLink, addToProject, setProjectField, setFocus, loadProject, setStepStatus } from '../services/projects.js';
 import { loadArchive, collectionById, createEntry, nameOf } from '../services/archive.js';
@@ -89,15 +90,17 @@ async function askFile(cols) {
   pick.addEventListener('click', async () => { const fs = await pickFiles({ accept: AI_ACCEPT, multiple: false }); take(fs[0]); });
   const note = h('textarea', { class: 'field', rows: '3', id: 'ai-note', placeholder: t('ai.file.notePh') });
   const web = h('input', { type: 'checkbox', id: 'ai-web', checked: true });
+  const model = modelPicker('opus', 'opus');
   const body = h('div', { class: 'ai-ask' },
     h('p', { class: 'muted', text: t('ai.file.lead') }),
     h('div', { class: 'ai-pickrow' }, pick, name),
     h('label', { class: 'set-field', for: 'ai-note' }, h('span', { class: 'field-label', text: t('ai.file.note') }), note),
     h('label', { class: 'set-check', for: 'ai-web' }, web, h('span', {}, h('b', { text: t('ai.file.web') }), h('span', { class: 'field-hint', text: t('ai.file.web.hint') }))),
+    model.el,
     h('p', { class: 'muted small ai-privacy', text: t('ai.file.privacy') }));
   const v = await modal({ title: t('ai.file.title'), body, wide: true, actions: [{ label: t('action.cancel'), value: null }, { label: t('ai.file.go'), kind: 'primary', value: () => (file ? 'go' : (toast(t('ai.file.need'), 'info'), undefined)) }] });
   if (v !== 'go') return null;
-  return startFromFile(file, { note: note.value, web: web.checked, collections: cols });
+  return startFromFile(file, { note: note.value, web: web.checked, model: model.value, collections: cols });
 }
 
 // Claude reads: a clock and the way out. Leaving keeps the job; "Projekt aus Datei" later picks it up again.
@@ -286,6 +289,7 @@ async function askStep(p, index, cols) {
   const s = p.steps[index];
   const note = h('textarea', { class: 'field', rows: '3', id: 'ai-step-note', placeholder: t('ai.step.notePh') });
   const web = h('input', { type: 'checkbox', id: 'ai-step-web', checked: true });
+  const model = modelPicker('opus', 'opus');
   const subs = h('input', { type: 'checkbox', id: 'ai-step-subs', checked: true });
   const known = String(p.mac_repo || '');
   const useRepo = h('input', { type: 'checkbox', id: 'ai-step-repo', checked: known ? true : null });
@@ -302,6 +306,7 @@ async function askStep(p, index, cols) {
     h('label', { class: 'set-check', for: 'ai-step-subs' }, subs, h('span', {}, h('b', { text: t('ai.step.subs') }))),
     h('label', { class: 'set-check', for: 'ai-step-repo' }, useRepo, h('span', {}, h('b', { text: t('ai.step.repo') }), h('span', { class: 'field-hint', text: t('ai.step.repo.hint') }))),
     folderRow,
+    model.el,
     h('p', { class: 'muted small ai-privacy', text: t('ai.step.privacy') }));
   const okFolder = (v) => /^(~|\/Users\/)[^\n"]{0,300}$/.test(v);
   const v = await modal({ title: t('ai.step.title'), body, wide: true, actions: [{ label: t('action.cancel'), value: null }, { label: t('ai.step.go'), kind: 'primary', value: () => {
@@ -311,7 +316,7 @@ async function askStep(p, index, cols) {
   if (v !== 'go') return null;
   const repo = useRepo.checked ? folder.value.trim() : '';
   if (repo && repo !== known) await setProjectField(p.path, 'mac_repo', repo);   // remembered for the next step
-  return startStep(p, index, { note: note.value, web: web.checked, subs: subs.checked, repo, collections: cols });
+  return startStep(p, index, { note: note.value, web: web.checked, model: model.value, subs: subs.checked, repo, collections: cols });
 }
 
 async function reviewStep(job, cols, forget) {

@@ -25,6 +25,35 @@ declines, leave the commit to him (`loom commit "…"` in his terminal). `git pu
 GitHub login there); ask him to pull first when Loom changed since.
 Below, `loom` means `python3 <path>/loom.py`.
 
+## Propose or write (since 0.54)
+
+- **In a normal chat you only propose**, with `loom propose`, and only when he says explicitly that something should go
+  **into Loom** and names the project ("in Loom, Master Thesis"). If one of the two is missing, ask; do not guess.
+  Loom shows each proposal on Heute; nothing exists until he accepts it there. Say "I have proposed", never "I have added".
+- **Write directly** (`card`, `note`, `page`, `edit`, `step`, `link`, `source`) only when he asks for exactly that, as
+  in the card reviews he runs in Claude Code.
+- Be honest about what you do not know, in the text and in the answer. Never invent a result, a number or a source.
+
+```
+loom propose <project|-> proposals.json --from "Schwinger model, mass term"
+```
+
+One JSON list; `kind` and what it needs (`why`: one short line, on any of them):
+
+| kind | fields |
+| --- | --- |
+| `card` | `type` (formula, definition, theorem, term), `title`, `title_de`, `text`, `text_de`, `topic` (slug), `problems` and `problems_de` (at least 4 each), `needs`, `gives`, `use_when`, `pitfalls`, `links`, `derived_from`, `sources` |
+| `calc` | `art` (proof, derivation, solution, calc), `title`, `text` (steps name cards as `[[slug]]`), `uses`, `proves` |
+| `note` / `append` | `title`, `text` / `target` (note slug), `text` |
+| `step` | `title`, `subs` |
+| `attach` / `section` | `cards`, `section` / `title`, `parent` (section id), `cards` |
+| `thread` / `merge` | `title`, `cards` in order, `thread` (id, to order it anew), `text` (a document) / `threads` (ids), `title` |
+| `link` | `target`, `links` |
+| `query` | `title`, `query`: `search` or `pages`, `name`, `vars` (`name`, `kind`, `expr`), `fixed`, `rows` |
+
+`text` here is plain Markdown without `:::` blocks. In `sources`, set `"seen": true` only for a page you opened in this
+session; Loom opens it again before he accepts.
+
 ## Every time
 
 1. `loom status` — where the knowledge is and whether it is clean. In Claude Code run `loom pull` too (fast-forward
@@ -51,6 +80,7 @@ loom edit <slug> --body FILE|- [--mark]                  replace a node's text (
 loom step <project> add TEXT [--sub N | --before N] [--status open|next|wait|done]
 loom step <project> set N[.M] open|next|wait|done        loom step <project> rename N[.M] TEXT
 loom link <project> <slug>... [--section <board id>]     loom source <project> TITLE URL
+loom propose <project|-> <proposals.json|-> [--from TOPIC]   what he accepts in Loom (see above)
 loom check            loom commit "message"
 ```
 
@@ -76,10 +106,13 @@ A Hänger (`"type": "stuck"`) is where he is stuck: situation, goal, tried, stuc
   `gamma-matrices-2d`, `metric`, `chirality-2d`) and write in them. Name the ones a card relies on in `conventions`.
 - **Both languages**, short: a `::: en` and a `::: de` block around one or two sentences; the formulas themselves in
   `$$ … $$` between the blocks (inline `$…$` in text). `title` English, `title_de` German.
-- **Findable:** `aliases` (other names, symbols), `problems` / `problems_de` (what he would search for).
+- **Findable:** `aliases` (other names, symbols), `problems` / `problems_de` (what he would search for): more than 3 in
+  each language, each a real situation, not the title in other words.
+- **Always LaTeX** for math, also a single symbol: `$\gamma^5$`, never γ⁵ or gamma^5.
 - **Placed:** `topic` = an existing topic card (`loom topics`), `links` = related cards, `derived_from` = what it
   follows from. Unknown slugs are refused — find them first.
-- **Sources** only real ones; a `url` only when you are sure it exists; `at` = where in it (section, equation).
+- **Sources** only real ones, checked twice: open the page, and compare a claim that matters with a second, independent
+  source. For definitions in mathematics nLab (ncatlab.org) is a good source. A `url` only when you opened it; `at` = where in it (section, equation).
 - Optional `## Check` with a Python block that verifies the formula numerically (`# needs: py-gamma-2d` brings the
   gamma matrices etc.), like the existing cards. Only when you ran it.
 - Never set `verified: true`; he checks cards himself.
@@ -118,6 +151,6 @@ asks.
 - Don't rewrite git history (`reset`, `rebase`, `commit --amend`) in his Knowledge folder: another session or Loom
   may have committed or pulled meanwhile. A wrong commit is undone with `git revert`, if he wants that.
 
-- Don't push, don't delete files, don't write outside `nodes/`, `notes/`, `libraries/`, `projects/` (loom.py refuses).
+- Don't push, don't delete files, don't write outside `nodes/`, `notes/`, `libraries/`, `projects/`, `proposals/` (loom.py refuses).
 - Don't change what a card of his (`source: you`) says without asking; add a new card or a note instead.
 - Don't touch other projects than the one at hand unless he asks.

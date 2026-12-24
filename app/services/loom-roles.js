@@ -9,6 +9,9 @@
 //
 //   ask(role, request)      → the answer with `by: { provider, model }`, or null when nobody has one
 //   registerProvider(p)     p = { id, model?: (role) => name, ready?: async (role) => bool, roles: { role: async fn } }
+//                           0.54: `later: true` = takes long; the conversation answers at once and adds it when it comes
+//   ask(role, request, id)  that provider, also when it is not the chosen one (you tapped "Claude fragen")
+//   answersLater()          whether the chosen provider is such a one
 //
 // The order: the provider you chose (pref loom.model), then 'own' (loom-mind.js: your knowledge, no language model),
 // which is always there, also offline. A provider that is not ready, fails or answers null is passed over.
@@ -37,16 +40,18 @@ export function registerProvider(p) {
   return () => { if (providers.get(p.id) === p) providers.delete(p.id); };
 }
 
-export async function ask(role, request = {}) {
+export const answersLater = () => !!providers.get(loadPref('loom.model', 'none'))?.later;
+
+export async function ask(role, request = {}, id = '') {
   if (!ROLES.includes(role)) throw new Error(`Unknown role: ${role}`);
-  const chosen = providers.get(loadPref('loom.model', 'none'));
+  const chosen = providers.get(id || loadPref('loom.model', 'none'));
   for (const p of new Set([chosen, own])) {
     const play = p?.roles[role];
     if (!play) continue;
     try {
       if (p.ready && !(await p.ready(role))) continue;
       const answer = await play(request);
-      if (answer) return { ...answer, by: { provider: p.id, model: p.model?.(role) || '' } };
+      if (answer) return { ...answer, by: { provider: p.id, model: answer.model || p.model?.(role) || '' } };
     } catch (e) { console.warn('Loom role', role, p.id, e); }
   }
   return null;

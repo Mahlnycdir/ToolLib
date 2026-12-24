@@ -31,3 +31,7 @@ Claude führt `status` aus (und in Claude Code `pull`), sieht nach (`project`, `
 ## Befehle
 
 `python3 ~/ToolLib/tools/loom/loom.py --help` zeigt alle Befehle.
+
+**Vorschlagen statt schreiben (seit 0.54):** `propose` legt Vorschläge (Karten, Rechnungen, Schritte, Gruppen, rote Fäden …) in `proposals/` ab. Loom zeigt sie nach Push und Sync auf Heute, und angelegt wird erst, was du dort annimmst.
+
+Nach einer neuen Version: Der Link aus Schritt 2 folgt von selbst. In deinem claude.ai-Konto musst du den Skill „loom“ neu speichern.

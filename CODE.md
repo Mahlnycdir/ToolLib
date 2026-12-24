@@ -836,3 +836,16 @@ Bericht: `loom-pruefung/pruefer/bericht-0.53.0.md`. Behoben sind alle Punkte au�
 - Laut denken: Punkt am Loom-Knopf, eigener Text im Feld auf Heute, nach drei stillen Stunden aus (`loom.aloud.at`); „- Holzleim“ bekommt keinen zweiten Strich.
 - Klein: Meldungen am iPhone oben, solange das Gespräch offen ist; der runde Knopf verschwindet bei offener Suche; `type.item`; Links in Loom-Farbe; Untertitel ohne 72-Zeichen-Grenze; `.sf .sf-label` nur noch im Filter; „warten“ hell kräftiger.
 - Tests H14 bis H18.
+
+## 0.54.0 Claude-Schicht (24.12.)
+
+Plan (etappen-0712.md, dort „0.50“). Entscheidung: Der Aufruf läuft über den Mac-Helfer (`claude -p`, ENTEs Anmeldung), nicht aus dem Browser; so gibt es keinen Schlüssel in Loom.
+
+- **Anbieter** (`services/claude.js`): meldet sich bei den Rollen als `claude` mit `later: true` (die Antwort kommt später). `modelFor(frage, wünsche)` schlägt Haiku, Sonnet oder Opus vor. `gather` sammelt die Karte der Seite samt `derived_from` und Konventionen, `contextOf` nur Namen (Themen, Gruppen, Fäden, verknüpfte Karten). `resumeTalk` nimmt eine wartende Antwort nach dem Neuladen wieder auf.
+- **Vorschläge** (`services/proposals.js`, ohne Oberfläche): `cleanProposals` lässt nur bekannte Arten, vorhandene Karten und sichere Links durch; `problemsOf` nennt, was fehlt (weniger als vier Probleme, Formel ohne LaTeX, kein Link); `checkSource` ruft die Seite ab und vergleicht den Titel; `applyProposal` schreibt und gibt das Rückgängig zurück (nur, solange der Text noch der angelegte ist).
+- **Oberfläche** (`shell/claude-ui.js`): `askSheet` (Frage, was mitgeht, Netz, Modell), `drawClaude` (Antwort), `review` (Vorschlag ansehen, ändern, annehmen), `filedRow` (Vorschläge aus `proposals/` auf Heute).
+- **Helfer 0.54.0:** Aufgabe `talk` mit eigener Sperre (eine Frage wartet nicht auf einen langen Schritt), Modell je Auftrag, höchstens 420 s, nur Lesen des Auftragsordners und auf Wunsch Websuche.
+- **loom.py 0.54.0:** `propose` legt eine Datei in `proposals/` ab; angenommen oder verworfen verschwindet sie.
+- „Projekt aus Datei“ und „Claude macht einen Schritt“ haben dieselbe Modellwahl.
+- Einstellungen: `loom.model` (`none` oder `claude`), `loom.claude.model`.
+- sw.js 0.54.0 mit claude.js, proposals.js, claude-ui.js. Tests V01 bis V12 in `loom-pruefung/tests/11-claude.mjs` (nachgebauter Helfer).

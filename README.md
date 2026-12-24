@@ -552,7 +552,7 @@ Toollib heißt jetzt **Loom** und sieht aus wie der gewählte Entwurf (J5, „Wa
 - **Unten:** die Werkbank: was halb fertig herumliegt (zuletzt gelesen, geschrieben, geöffnet), daneben der Sync.
 - **iPhone:** unten die Leiste Heute · Projekte · Bibliothek · Werkzeuge (Werkzeuge öffnet alle Werkzeuge), darüber die Suche.
 - **Heute:** Datum und Gruß, die Fokuskarte („Das Licht liegt auf …“, nächster Schritt, Ring für erledigte Schritte), rechts Loom (was heute offen ist, ein Tipp auf ein Projekt bringt es in den Fokus), darunter „Was willst du lösen?“ und deine Widgets. „Anordnen“ lässt die Widgets wackeln und zeigt ihre Griffe; „Fertig“ macht sie wieder still.
-- **Einstellungen › Loom:** Vorschläge (leise, mehr, aus), Funde ans Kapitel hängen, Sprachmodell: keins. Loom antwortet aus deinem Wissen; ein Modell lässt sich später dort anschließen.
+- **Einstellungen › Loom:** Vorschläge (leise, mehr, aus), Funde ans Kapitel hängen, Sprachmodell: Claude, wenn du tippst, oder von selbst, wenn dein Wissen nicht reicht; dazu, welches Claude-Modell. Weitere Anbieter lassen sich später dort anschließen.
 - Farben: die Akzente der Werkzeuge kommen aus dem einen Farbsystem und folgen Nacht und Nebel; der Akzent des Rahmens ist das warme Licht.
 - Neue App-Icons (zwei Fäden auf Waldnacht).
 
@@ -594,6 +594,16 @@ Toollib heißt jetzt **Loom** und sieht aus wie der gewählte Entwurf (J5, „Wa
 - **Was zum Ort passt** steht über dem Feld: auf einer Karte „Notiz dazu“ und „Was hängt daran?“, in einer Notiz „Hier weitersprechen“, „Als Karte“ und „Was weiß ich dazu?“, auf Heute und im Projekt „Nächster Schritt“ und „Laut denken“.
 - **Laut denken:** Alles, was du sagst oder schreibst, kommt in **eine laufende Notiz**, die du mitwachsen siehst. Auf einer Projektseite gehört sie zum Projekt, sonst liegt sie im Eingang. „Loom, …“ ist ein Auftrag, „neue Notiz“ beginnt die nächste, „fertig“ beendet sie. Nach einer Pause hört Loom weiter zu; nach einer Minute ohne Wort geht das Mikrofon aus.
 - An jeder Quelle steht, wenn sie noch ungeprüft ist.
-- Ein Sprachmodell gibt es noch nicht; Loom antwortet aus deinem Wissen.
+- Loom antwortet immer zuerst aus deinem Wissen. Claude fragst du dazu, siehe „Claude im Gespräch (0.54.0)“.
 
 Seit 0.53.1: Solange „Laut denken“ an ist, trägt der Loom-Knopf einen Punkt, auch bei geschlossenem Gespräch. Nach drei Stunden ohne neue Zeile geht es von selbst aus. Ein Foto bei „Notiz dazu“ hängt an der Karte.
+
+## Claude im Gespräch (0.54.0)
+
+Einmal im Terminal, damit der neue Helfer läuft: `cd ~/ToolLib/mac-helper && bash install.sh`. Claude läuft über Claude Code auf deinem Mac mit deiner eigenen Anmeldung; einen Schlüssel braucht es nicht.
+
+- **Fragen:** „Claude“ über dem Feld oder „Claude fragen“ unter einer Antwort. Vor dem Senden steht da, was an Claude (Anthropic) mitgeht; jede Karte kannst du abwählen. Eigene Notizen sind nicht angekreuzt, außer du fragst auf der Notiz selbst; antwortet Claude von selbst, geht nie eine Notiz mit.
+- **Modell:** Loom schlägt nach dem Auftrag vor: Haiku (klein), Sonnet (normal), Opus (Beweise, Rechnungen, Umbauten). Du kannst es bei jeder Frage ändern.
+- **Erkennbar:** Antworten tragen „KI“ und das Modell. Quellen sagen „nachgesehen“ oder „aus dem Gedächtnis, ungeprüft“; was Claude nicht sicher weiß, steht unter „Unsicher“.
+- **Vorschläge:** Karten, Rechnungen, Notizen, Schritte, Gruppen, Untergruppen, rote Fäden (auch zusammenführen und mit Dokument), Verknüpfungen und Abfragen für „Daten sammeln“. Angelegt wird erst, was du annimmst, gekennzeichnet als von Claude und ungeprüft. Rückgängig geht, solange du es danach nicht geändert hast.
+- **Aus einem Claude-Chat:** `loom.py propose` legt Vorschläge ab; Loom zeigt sie auf Heute.

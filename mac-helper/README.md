@@ -157,3 +157,9 @@ Karten, Quellen. Mit „Im Projektordner arbeiten“ darf Claude Dateien in eine
 - mit offenem Ordner nur Websuche, keine Seiten öffnen (nichts aus dem Repo soll über eine Adresse hinausgehen);
 - der Helfer merkt sich vorher, was schon geändert war, und zeigt danach, welche Dateien Claude geändert hat. Prüfe
   mit `git diff`, committe selbst.
+
+### Fragen aus dem Gespräch (Loom 0.54)
+
+„Claude fragen“ schickt deine Frage, die im Blatt aufgeführten Karten und Namen aus deinem Wissen (Themen, Gruppen, rote Fäden, verknüpfte Karten). Claude antwortet und macht Vorschläge; schreiben kann es nichts, das tut Loom, wenn du annimmst. Eine Frage dauert höchstens 7 Minuten und wartet nicht auf einen laufenden Schritt. Das Modell (Haiku, Sonnet, Opus) kommt aus Loom.
+
+Nach einer neuen Version von ToolLib: `cd ~/ToolLib/mac-helper && bash install.sh`, sonst läuft der alte Helfer weiter.

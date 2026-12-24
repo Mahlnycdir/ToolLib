@@ -13,7 +13,7 @@ import {
   removeQuery, runQuery, saveQuery, stopQuery, tableMarkdown, confirmRows, isHidden, visibleRows, hideRow, deleteRow, restoreRow,
   nameRegex, spellings, findValues, nearName,
 } from '../services/collect.js';
-import { canWebSearch, hasFetcher } from '../services/research.js';
+import { canWebSearch, hasFetcher, hasHelper } from '../services/research.js';
 import { keepCollected } from '../services/archive.js';
 import { focusPath } from '../services/projects.js';
 import { addStartBlock } from '../services/start-store.js';
@@ -57,6 +57,8 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
   let saving = Promise.resolve();
   const saveNow = () => { saving = saving.then(async () => { if (!worth()) return; try { const saved = await saveQuery(q); if (!q.id) { q.id = saved.id; onOpen(q.id); } drawQueries(); } catch (e) { console.warn(e); } }); return saving; };
   const save = debounce(saveNow, 700);
+  // 0.54.0: Claude only sets the query up (a proposal); Loom fetches the pages and reads the values itself
+  const claudeBtn = () => h('button', { type: 'button', class: 'btn small cl-claude', onclick: async () => { const { askClaudeHere } = await import('./loom-talk.js'); await askClaudeHere({ go: (x) => { location.hash = x; }, question: t('claude.task.query.say', { title: q.title || '…' }), want: ['query'] }); } }, h('span', { class: 'icon', html: icon('sparkle') }), h('span', { text: t('claude.query.btn') }));
   const changed = (redrawResult = false) => { if (redrawResult && q.result) { q.result = recompute(cleanQuery(q)).result; drawResult(); drawLoom(); } save(); };
 
   // ---------------------------------------------------------------- head
@@ -107,7 +109,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     const max = h('input', { class: 'field small cl-max', type: 'number', min: '1', max: '60', value: String(q.where.max), 'aria-label': t('collect.where.max') });
     max.addEventListener('change', () => { q.where.max = Math.max(1, Math.min(60, Number(max.value) || 20)); changed(); });
     const searchHint = q.where.search && !canWebSearch() ? h('p', { class: 'muted small', text: t('collect.where.searchHelper') }) : null;
-    const where = card('collect.where', pages, add, search, searchHint,
+    const where = card('collect.where', hasHelper() && !q.where.pages.length && !q.where.search ? claudeBtn() : null, pages, add, search, searchHint,
       h('div', { class: 'cl-row' }, depth, h('label', { class: 'cl-max-l small' }, h('span', { class: 'muted', text: t('collect.where.max') }), max)));
 
     // 0.40.4: the name a page must have (a product), its spellings found by themselves; values near it if you like
