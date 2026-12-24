@@ -20,7 +20,7 @@
 // template engine would, with numbered headings and sources.
 import { STYLE, cleanStyle, styleDiff } from './pdf-style.js';
 import { t } from '../i18n/i18n.js';
-import { getNode, localize, titleOf, sourcesOf, setField, slugify, writeNode } from './nodes.js';
+import { getNode, localize, titleOf, sourcesOf, setField, slugify, createNode } from './nodes.js';
 import { nodeBySlug, refreshNode } from './search.js';
 import { partText, setPart, keepInPart } from './md-parts.js';
 import { firstFormula } from './library-store.js';
@@ -158,9 +158,8 @@ async function freePath(title) {
 }
 // A new document for a project (it becomes a member of the project, not of the one in focus). → path
 export async function createDoc({ title, project = '', items = [] }) {
-  const path = await freePath(title);
+  const path = await createNode(() => freePath(title), docText({ title, project, items }));
   skipAutoLink(path);
-  await writeNode(path, docText({ title, project, items }));
   await refreshNode(path); await noteChange(path, 'added'); announce([path]);
   if (project) { const slug = path.split('/').pop().replace(/\.md$/, ''); await addToProject(project, [slug]).catch(() => {}); }
   return path;

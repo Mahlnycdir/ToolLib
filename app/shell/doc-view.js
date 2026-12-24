@@ -10,7 +10,9 @@ import { h, toast, modal, promptDialog, debounce, copyText } from '../services/u
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { allNodes, nodeBySlug, refreshNode } from '../services/search.js';
-import { getNode, readNodeText, writeNode, setField } from '../services/nodes.js';
+import { editNode, getNode, setField } from '../services/nodes.js';
+import { dropDraft, offered, readFields, withdraw, writeDraft } from '../services/drafts.js';
+import { draftLine } from './draft-line.js';
 import { noteChange } from '../services/sync.js';
 import { announce } from '../services/channel.js';
 import { projects, projectNodes, focusProject } from '../services/projects.js';
@@ -44,18 +46,23 @@ export async function renderDocument(main, path, ctx) {
 
   // ---- saving: the page keeps the document; only what changed is written, read fresh each time
   const dirty = new Set();
+  const keepFields = () => { if (dirty.size) writeDraft(path, { text: Object.fromEntries([...dirty].map((k) => [k, doc[k]])) }); else dropDraft(path); };
+  const back = readFields(path, doc);
+  if (back) { doc = { ...doc, ...back }; Object.keys(back).forEach((k) => dirty.add(k)); }
   const flush = debounce(async () => {
     if (!dirty.size) return;
     const keys = [...dirty]; dirty.clear();
     try {
-      let x = await readNodeText(path);
-      for (const k of keys) x = k === 'items' ? withItems(x, doc.items) : k === 'layout' ? withLayout(x, doc.layout) : setField(x, 'title', JSON.stringify(doc.title));
-      await writeNode(path, x); await refreshNode(path); await noteChange(path, 'edited'); announce([path]);
+      const { changed } = await editNode(path, (text) => { let x = text; for (const k of keys) x = k === 'items' ? withItems(x, doc.items) : k === 'layout' ? withLayout(x, doc.layout) : setField(x, 'title', JSON.stringify(doc.title)); return x; });
+      if (changed) { await refreshNode(path); await noteChange(path, 'edited'); announce([path]); }
+      keepFields();
     } catch (e) { keys.forEach((k) => dirty.add(k)); toast(String(e.message || e), 'error', 5000); }
   }, 600);
+  // 0.49.1: every key is kept as a draft until it is in the file (drafts.js)
   const change = (patch, { list = false } = {}) => {
     doc = { ...doc, ...patch };
     Object.keys(patch).forEach((k) => dirty.add(k));
+    keepFields();
     if (list) drawList();
     redraw();
     flush();
@@ -72,6 +79,8 @@ export async function renderDocument(main, path, ctx) {
   });
   const p0 = proj();
   main.append(pageHead({ kicker: `${t('doc.kicker')}${p0 ? ` · ${p0.title}` : ''}`, title: doc.title, actions: [renameBtn, copyBtn, pdfBtn] }));
+  if (offered(path)) main.append(draftLine(() => { change(offered(path).filed, { list: true }); withdraw(path); main.querySelector('.view-title').textContent = doc.title; }));
+  if (back) flush();
 
   // ---- left: the list
   const list = h('ol', { class: 'dv-list' });

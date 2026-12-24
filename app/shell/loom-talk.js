@@ -93,7 +93,7 @@ async function applyPrecise(item, text) {
     if (item.msg) editMsg(item.msg, { text, spoken: 'mac' });
     if (item.note) {
       const n = await loadNote(item.note).catch(() => null);
-      if (n && n.text.includes(item.rough)) await saveNote(item.note, n.text.replace(item.rough, text));
+      if (n && n.text.includes(item.rough)) await saveNote(item.note, n.text.replace(item.rough, text), n.text);
     }
     return;
   }

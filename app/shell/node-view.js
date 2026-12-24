@@ -5,7 +5,7 @@ import { h, toast, copyText, confirmDialog } from '../services/ui.js';
 import { loadPref, savePref } from '../services/prefs.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { getNode, isOwn, languageName, localize, readNodeText, replaceBlock, runParts, setVerified, sourcesOf, summary, titleOf, writeNode } from '../services/nodes.js';
+import { editNode, getNode, isOwn, languageName, localize, replaceBlock, runParts, setVerified, sourcesOf, summary, titleOf } from '../services/nodes.js';
 import { allNodes, bestProblem, indexState, nodeByPath, nodeBySlug, onIndexChange, refreshNode, searchNodes, searchDetailed, searchScope, rememberPick } from '../services/search.js';
 import { scopeChips } from './scope-chips.js';
 import { searchNote } from './search-note.js';
@@ -89,11 +89,12 @@ async function takeOver(path, which, code) {
   const ok = await confirmDialog(t('run.takeOver.title'), t(which === 'code' ? 'run.takeOver.code' : 'run.takeOver.check'), { okLabel: t('run.takeOver.ok') });
   if (!ok) return false;
   try {
-    const text = await readNodeText(path);
-    const next = replaceBlock(text, which, code);
-    if (next == null) throw new Error('no code block');
-    if (next !== text) {
-      await writeNode(path, next);
+    const { changed } = await editNode(path, (text) => {
+      const next = replaceBlock(text, which, code);
+      if (next == null) throw new Error('no code block');
+      return next;
+    });
+    if (changed) {
       await refreshNode(path);
       await noteChange(path, 'edited');
     }

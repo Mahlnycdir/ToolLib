@@ -9,9 +9,11 @@ import { icon } from '../services/icons.js';
 import { getLang, t } from '../i18n/i18n.js';
 import { allNodes, indexState, nodeByPath, nodeBySlug, onIndexChange } from '../services/search.js';
 import { getNode, localize } from '../services/nodes.js';
+import { dropDraft, offer, offered, readDraft, withdraw, writeDraft } from '../services/drafts.js';
+import { draftLine } from './draft-line.js';
 import {
   addChapter, createPage, deleteChapter, deleteLibrary, deletePage, firstFormula, loadLibrary, loadPage, mergeLines, moveChapter,
-  movePage, placePage, placeChapter, quoteMarkdown, renameChapter, renameLibrary, savePage, withSource,
+  composePage, movePage, placePage, placeChapter, quoteMarkdown, renameChapter, renameLibrary, savePage, withSource,
 } from '../services/library-store.js';
 import { ownNumbers } from '../services/library-store.js';
 import { loadClipDoc, keepWork, clipFor } from '../services/research-store.js';
@@ -347,6 +349,26 @@ export function mountLibrary(host, opts) {
     const page = await loadPage(path);
     state.page = page;
     state.dirty = false;
+    // 0.49.1: what you had typed here and was not saved yet (the window closed, the phone put Loom away) is back
+    const d = readDraft(path, page.text);
+    const asFiled = { title: page.title, problems: page.problems, body: page.body, sources: page.sources, links: page.links };
+    state.draftTop = null;
+    if (d && typeof d.text === 'object') {
+      Object.assign(page, d.text, { text: d.base ?? page.text });
+      state.dirty = true;
+      saveSoon();
+      if (!d.own) offer(path, asFiled);
+    }
+    if (offered(path)) state.draftTop = draftLine(() => {
+      if (state.page !== page) return;
+      Object.assign(page, offered(path).filed);
+      withdraw(path);
+      state.draftTop = null;
+      state.dirty = true;
+      drawMid();
+      keepPage();
+      saveSoon();
+    });
     savePref('library.open', { path: opts.path, page: path });
     mark('write', { path, lib: opts.path, title: page.title || '' });
     const tg = loadPref('library.target', null);
@@ -399,7 +421,8 @@ export function mountLibrary(host, opts) {
     }
     const ed = mountEditor({
       page: state.page,
-      onInput: () => { state.dirty = true; state.editor?.setStatus('unsaved'); saveSoon(); startWriting(); },
+      top: state.draftTop,
+      onInput: () => { state.dirty = true; keepPage(); state.editor?.setStatus('unsaved'); saveSoon(); startWriting(); },
       onCursor: (at) => { if (state.page) savePref('library.target', { path: state.page.path, at }); },
       onLeave: () => flush(),
       onSaveNow: () => flush(),
@@ -416,6 +439,11 @@ export function mountLibrary(host, opts) {
   }
 
   const saveSoon = debounce(() => save(), 1200);
+  // the draft: with every key, at once; sent: the file text on its way
+  const draftText = (page, f) => ({ title: f.title, problems: f.problems, body: f.body, sources: page.sources, links: page.links });
+  function keepPage(sent = null) {
+    if (state.page && state.editor) writeDraft(state.page.path, { text: draftText(state.page, state.editor.get()), base: state.page.text, sent });
+  }
   async function save() {
     if (!state.page || !state.editor) return;
     if (state.saving) { state.again = true; return; }
@@ -427,17 +455,28 @@ export function mountLibrary(host, opts) {
     ed.setStatus('saving');
     const f = ed.get();
     try {
+      const sent = composePage(page.text, draftText(page, f));
+      keepPage(sent);
       const r = await savePage(page.path, { title: f.title, problems: f.problems, body: f.body, sources: page.sources, links: page.links }, page.text);
       page.text = r.text;
       if (r.merged && state.page === page) {
         // the file changed meanwhile (a quote from the reader, a sync): take that into the editor too
         const fresh = await loadPage(page.path);
         const now = ed.get().body;
-        const body = now === f.body ? fresh.body : (mergeLines(f.body, now, fresh.body) ?? now);
-        Object.assign(page, { sources: fresh.sources, links: fresh.links, text: fresh.text });
-        ed.refresh(body);
-        if (body !== fresh.body) state.dirty = true;
+        const body = now === f.body ? fresh.body : mergeLines(f.body, now, fresh.body);
+        if (body == null) {
+          // you go on in the very lines that changed: the next save starts from what you sent and keeps both
+          page.text = sent;
+          state.dirty = true;
+        } else {
+          const g = ed.get();
+          const head = { title: g.title === f.title ? fresh.title : g.title, problems: g.problems.join() === f.problems.join() ? fresh.problems : g.problems };
+          Object.assign(page, { sources: fresh.sources, links: fresh.links, text: fresh.text });
+          ed.refresh(body, head);
+          if (body !== fresh.body || head.title !== fresh.title) state.dirty = true;
+        }
       }
+      if (state.page !== page || !state.dirty) dropDraft(page.path); else keepPage();
       if (r.conflict) toast(t('library.conflict'), 'info', 6000);
       if (state.page === page) ed.setStatus(state.dirty ? 'unsaved' : 'saved');
       if (f.title.trim() && f.title.trim() !== page.title) { page.title = f.title.trim(); drawToc(); }
@@ -464,8 +503,9 @@ export function mountLibrary(host, opts) {
     if (!state.page || !(e.detail || []).includes(state.page.path) || state.dirty || state.saving) return;
     const fresh = await loadPage(state.page.path);
     if (fresh.text === state.page.text) return;
+    if (!state.page || state.page.path !== fresh.path || state.dirty || state.saving) return;   // you typed while it was read
     Object.assign(state.page, fresh);
-    state.editor?.refresh(fresh.body);
+    state.editor?.refresh(fresh.body, fresh);
   };
   window.addEventListener('toollib:nodes', onNodes);
 
@@ -475,6 +515,7 @@ export function mountLibrary(host, opts) {
     if (source) Object.assign(state.page, withSource(state.page, source));
     state.editor.insert(md, { inline });
     state.dirty = true;
+    keepPage();
     saveSoon();
     if (narrow()) setPane('page');
     if (state.side === 'sources') drawSide();
@@ -744,7 +785,7 @@ export function mountLibrary(host, opts) {
     const off = onIndexChange((x) => { if (x.ready && !x.building) { off(); r(); } });
   });
   // a sync or another window changed the library: draw the contents again
-  const offIndex = onIndexChange((x) => { if (!x.building && state.lib && !destroyed) reloadLib().catch(() => {}); });
+  const offIndex = onIndexChange((x) => { if (!x.building && state.lib && !destroyed) { reloadLib().catch(() => {}); if (state.page) onNodes({ detail: [state.page.path] }).catch(() => {}); } });
 
   drawTabs();
   (async () => {

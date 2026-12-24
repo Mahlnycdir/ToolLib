@@ -61,9 +61,9 @@ function greeting() {
 // 0.48.0.1 (ENTE 11.12.: "Bei der Einkaufsliste springe ich immer noch nach oben"): a widget that saves its own content
 // (checklist, note) has already drawn itself; the board then only takes note of it instead of drawing everything anew
 let ownSaveUntil = 0;
-const saveOwnContent = (id, text) => {
+const saveOwnContent = (id, text, base) => {
   ownSaveUntil = Date.now() + 1500;
-  return saveStartContent(id, text).finally(() => { ownSaveUntil = Date.now() + 600; });
+  return saveStartContent(id, text, base).finally(() => { ownSaveUntil = Date.now() + 600; });
 };
 const boardKey = (s, arranging) => JSON.stringify([s.widgets, s.size, s.pult, s.themes, arranging, [...s.blocks].map(([id, b]) => [id, b])]);
 
@@ -235,7 +235,7 @@ function startGrid(s, { go, ready, arranging, onArrange }) {
     render: (id) => {
       const block = s.blocks.get(id);
       if (block) {
-        const body = blockBody(block, { go, focus: focusProject(), saveContent: (text) => saveOwnContent(id, text) });
+        const body = blockBody(block, { go, focus: focusProject(), draftKey: `start.md#${id}`, saveContent: (text, base) => saveOwnContent(id, text, base) });
         return body && { kind: `block-${block.kind}`, title: blockTitle(block), icon: BLOCK_ICON[block.kind], body, editable: true, hasContent: blockHasContent(block) };
       }
       const body = OWN[id]?.({ go, ready, s });

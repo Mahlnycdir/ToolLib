@@ -3,7 +3,8 @@
 // A note that belongs to no project waits in the inbox. From there it goes into a project, becomes a card or a
 // snippet, starts a search, or is deleted.
 import { KNOWLEDGE, exists, removeFile } from './storage.js';
-import { deleteNode, parseNode, readNodeText, setField, slugify, writeNode } from './nodes.js';
+import { createNode, deleteNode, editNode, parseNode, readNodeText, setField, slugify } from './nodes.js';
+import { mergeText } from './merge.js';
 import { allNodes, forgetNode, nodeBySlug, refreshNode } from './search.js';
 import { noteChange } from './sync.js';
 import { announce } from './channel.js';
@@ -49,9 +50,9 @@ export async function capture(text, { project = '', inbox: stay = false } = {}) 
   const body = String(text || '').trim();
   if (!body) throw new Error('Nothing to note');
   const at = stamp();
-  const path = await freePath(`note-${at.slice(0, 10)}-${slugify(noteTitle(body)).slice(0, 32) || 'note'}`.replace(/-+$/, ''));
+  const base = `note-${at.slice(0, 10)}-${slugify(noteTitle(body)).slice(0, 32) || 'note'}`.replace(/-+$/, '');
+  const path = await createNode(() => freePath(base), noteText({ text: body, at }));
   if (project || stay) skipAutoLink(path);
-  await writeNode(path, noteText({ text: body, at }));
   await refreshNode(path);
   await noteChange(path, 'added');
   announce([path]);
@@ -64,22 +65,35 @@ export async function loadNote(path) {
   return { path, slug: node.slug, title: String(node.meta.title || ''), at: String(node.meta.at || node.meta.created || ''), text: node.body.replace(/^\n+/, '').replace(/\s+$/, '') };
 }
 
-// Your text changed: the body and, with it, the title (its first line).
-export async function saveNote(path, text) {
-  const before = await readNodeText(path);
-  const m = before.match(/^(﻿?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$))/);
-  if (!m) return false;
-  const body = unseen(text).replace(/\r\n?/g, '\n').replace(/\s+$/, '');
-  // a handwritten note (0.21.0) keeps the title you gave it in Kladde
-  const title = /^ink:\s*\S/m.test(m[1]) ? '' : noteTitle(body);
-  const head = title ? setField(m[1], 'title', q(title)) : m[1];
-  const next = `${head}\n${body}\n`;
-  if (next === before) return false;
-  await writeNode(path, next);
-  await refreshNode(path);
-  await noteChange(path, 'edited');
-  announce([path]);
-  return true;
+// The text of a note as the file keeps it: no invisible characters, no empty end.
+export const cleanNote = (text) => unseen(text).replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+
+// Your text changed: the body and, with it, the title (its first line). base: the text you began with (loadNote, or
+// what the last saveNote returned). When the file changed meanwhile (a sync, another window, Kladde), both are merged as
+// in a sync: nothing of either side goes (0.49.1; before, the editor wrote over it). Without base your text replaces
+// what is there. Returns { text, changed, merged }: the text the note has now, whether the file changed, and whether
+// something from elsewhere is in it that your editor does not show yet.
+export async function saveNote(path, text, base = null) {
+  const body = cleanNote(text);
+  let now = body;
+  const { changed } = await editNode(path, (before) => {
+    const m = before.match(/^(﻿?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$))/);
+    if (!m) return null;
+    const there = cleanNote(before.slice(m[1].length).replace(/^\n+/, ''));
+    if (base != null) now = mergeText(cleanNote(base), body, there);
+    // nothing of the text changed: the file stays as it is, to the byte
+    if (now === there) return null;
+    // a handwritten note (0.21.0) keeps the title you gave it in Kladde
+    const title = /^ink:\s*\S/m.test(m[1]) ? '' : noteTitle(now);
+    const head = title ? setField(m[1], 'title', q(title)) : m[1];
+    return `${head}\n${now}\n`;
+  });
+  if (changed) {
+    await refreshNode(path);
+    await noteChange(path, 'edited');
+    announce([path]);
+  }
+  return { text: now, changed, merged: now !== body };
 }
 
 // 0.46: into the trash (with its handwritten page, extra), unless trash is false (an empty page Kladde throws away)

@@ -15,7 +15,7 @@
 //   ids: "area:<name>", "topic:<slug>" (also for a topic only named in cards), "auto:<n>" (a group without topic)
 // weightOf(edge) → 0…1, weights() → Map "from>to>kind" → weight
 // seedOf(clusterId) → n, rng(seed) → () => 0…1 (the same numbers on every device)
-import { KNOWLEDGE, exists, readText, writeFile } from './storage.js';
+import { KNOWLEDGE, editFile, readText } from './storage.js';
 import { onNodesChange } from './search.js';
 import { graph, onRelationsChange } from './relations.js';
 import { noteChange } from './sync.js';
@@ -51,17 +51,20 @@ export const netNow = () => net || clean({});
 // Changes the file: patch { seed, homotopy, seeds: {id: n|null}, weights: {kind: w|null} }. A missing main or homotopy
 // seed is drawn once and then kept, so the picture is the same on every device and after every start.
 export async function saveNet(patch = {}) {
-  const cur = await loadNet();
   const draw = () => (crypto.getRandomValues(new Uint32Array(1))[0]);
-  const next = clean({
-    ...cur, ...patch,
-    seeds: Object.fromEntries(Object.entries({ ...cur.seeds, ...(patch.seeds || {}) }).filter(([, v]) => v != null)),
-    weights: Object.fromEntries(Object.entries({ ...cur.weights, ...(patch.weights || {}) }).filter(([, v]) => v != null)),
+  let next = null;
+  const { had } = await editFile(`${KNOWLEDGE}/${NET_FILE}`, (now) => {
+    let cur;
+    try { cur = clean(JSON.parse(now)); } catch { cur = clean({}); }
+    next = clean({
+      ...cur, ...patch,
+      seeds: Object.fromEntries(Object.entries({ ...cur.seeds, ...(patch.seeds || {}) }).filter(([, v]) => v != null)),
+      weights: Object.fromEntries(Object.entries({ ...cur.weights, ...(patch.weights || {}) }).filter(([, v]) => v != null)),
+    });
+    if (next.seed == null) next.seed = draw();
+    if (next.homotopy == null) next.homotopy = draw();
+    return `${JSON.stringify(next, null, 1)}\n`;
   });
-  if (next.seed == null) next.seed = draw();
-  if (next.homotopy == null) next.homotopy = draw();
-  const had = await exists(`${KNOWLEDGE}/${NET_FILE}`);
-  await writeFile(`${KNOWLEDGE}/${NET_FILE}`, `${JSON.stringify(next, null, 1)}\n`);
   await noteChange(NET_FILE, had ? 'edited' : 'added');
   net = next;
   dropCache();

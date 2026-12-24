@@ -7,6 +7,9 @@
 //   blockTitle(cfg), BLOCK_ICON, blockChoices()  for heads and the "Add a widget" menu
 //
 // For Python readers: one small function per kind, picked from a dict (BODY[kind]), like a dispatch table.
+import { keepText } from '../services/drafts.js';
+import { cleanPart } from '../services/md-parts.js';
+import { draftLine, setField, showSaved } from './draft-line.js';
 import { h, modal, debounce } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
@@ -73,26 +76,32 @@ const BODY = {
   // a few lines of Markdown: shown as text, a tap edits them
   note(cfg, api) {
     const box = h('div', { class: 'block-note' });
-    let text = cfg.content || '';
+    let field = null;
+    const own = keepText({ key: api.draftKey, file: cfg.content || '', clean: cleanPart, store: (v, base) => api.saveContent(v, base), set: (v) => { text = v; if (field?.isConnected) setField(field, v); else view(); } });
+    let text = own.text;
+    const back = own.restored ? draftLine(() => own.discard()) : null;
+    const show = (...els) => box.replaceChildren(...(back?.isConnected || (back && !box.firstChild) ? [back] : []), ...els);
     const view = () => {
       const shown = text.trim() ? renderMarkdown(text) : h('p', { class: 'muted small', text: t('block.note.empty') });
       const edit = h('button', { type: 'button', class: 'block-note-view', title: t('block.note.edit'), 'aria-label': t('block.note.edit') }, shown);
       edit.addEventListener('click', (e) => { if (!e.target.closest('a')) write(); });
-      box.replaceChildren(edit);
+      show(edit);
     };
     const write = () => {
       const area = h('textarea', { class: 'field block-note-text', rows: String(Math.min(14, Math.max(4, text.split('\n').length + 1))), 'aria-label': t('block.note'), placeholder: t('block.note.placeholder') });
       area.value = text;
       const saved = h('span', { class: 'muted small' });
-      const save = async () => { if (area.value === text) return; text = area.value; try { await api.saveContent(text); saved.textContent = t('research.saved'); } catch { saved.textContent = t('research.saveFailed'); } };
+      const save = async () => showSaved(saved, await own.save());
       const later = debounce(save, 1200);
-      area.addEventListener('input', () => { saved.textContent = ''; later(); });
-      area.addEventListener('blur', async () => { later.cancel?.(); await save(); view(); });
+      area.addEventListener('input', () => { text = area.value; own.input(text); saved.textContent = ''; later(); });
+      area.addEventListener('blur', async () => { later.cancel?.(); await save(); field = null; view(); });
       area.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); area.blur(); } });
-      box.replaceChildren(area, saved);
+      field = area;
+      show(area, saved);
       area.focus();
     };
     view();
+    if (own.restored) own.save();
     return box;
   },
 
@@ -100,7 +109,17 @@ const BODY = {
   check(cfg, api) {
     let items = checkItems(cfg.content || '');
     const list = h('ul', { class: 'steps-list block-check' });
-    const store = () => api.saveContent(checkText(items));
+    // 0.49.1: what another window or device changed in the list meanwhile stays
+    let base = checkText(items);
+    let line = Promise.resolve();
+    const store = () => {
+      line = line.then(async () => {
+        const sent = checkText(items);
+        const r = await api.saveContent(sent, base);
+        base = r.text;
+        if (r.merged && checkText(items) === sent) { items = checkItems(r.text); draw(); }
+      }).catch((e) => console.warn('Checklist not saved', e));
+    };
     const draw = () => {
       list.replaceChildren(...items.map((it, i) => {
         const box = h('input', { type: 'checkbox', checked: it.done ? true : null, 'aria-label': it.text });

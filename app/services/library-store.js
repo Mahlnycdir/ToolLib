@@ -7,7 +7,8 @@
 // A passage from a work comes as a quote with its source below (> text, — work, § section); the work goes into the
 // sources of the page and its clip into links, so the reader shows the page under "Your knowledge".
 import { KNOWLEDGE, exists } from './storage.js';
-import { parseNode, readNodeText, removeField, setField, slugify, writeNode, yamlValue } from './nodes.js';
+import { createNode, editNode, parseNode, readNodeText, removeField, setField, slugify, writeNode, yamlValue } from './nodes.js';
+import { mergeFile } from './merge.js';
 import { trashFiles } from './trash.js';
 import { allNodes, nodeByPath, nodeBySlug, refreshNode } from './search.js';
 import { conflictName, noteChange, syncSettings } from './sync.js';
@@ -59,13 +60,11 @@ export async function loadLibrary(path) {
 }
 
 async function changeChapters(path, change) {
-  const text = await readNodeText(path);
-  const before = parseChapters(parseNode(text, path).meta);
-  const after = change(before.map((c) => ({ title: c.title, pages: [...c.pages] })));
-  if (!after) return false;
-  const next = withChapters(text, after);
-  if (next === text) return false;
-  await writeNode(path, next);
+  const { changed } = await editNode(path, (text) => {
+    const after = change(parseChapters(parseNode(text, path).meta).map((c) => ({ title: c.title, pages: [...c.pages] })));
+    return after ? withChapters(text, after) : null;
+  });
+  if (!changed) return false;
   await written([path], 'edited');
   return true;
 }
@@ -127,31 +126,29 @@ export const placePage = (path, slug, to, index = -1) => changeChapters(path, (c
 export async function createLibrary({ title, lang = 'en', firstChapter = 'Chapter 1' }) {
   const name = String(title).trim();
   if (!name) throw new Error('A library needs a title');
-  const slug = await freeSlug(slugify(name).slice(0, 40) || 'library', (s) => `libraries/${s}`);
-  const path = `libraries/${slug}/${slug}.md`;
   const head = ['---', 'type: library', `title: ${q(name)}`, `lang: ${q(lang)}`, 'chapters:',
     `  - ${JSON.stringify({ title: firstChapter, pages: [] })}`, `created: ${q(today())}`, 'source: you', '---'];
-  await writeNode(path, `${head.join('\n')}\n\n`);
+  const path = await createNode(async () => {
+    const slug = await freeSlug(slugify(name).slice(0, 40) || 'library', (s) => `libraries/${s}`);
+    return `libraries/${slug}/${slug}.md`;
+  }, `${head.join('\n')}\n\n`);
   await written([path], 'added');
   return path;
 }
 
 export async function renameLibrary(path, title) {
-  const text = await readNodeText(path);
-  const next = setField(text, 'title', q(String(title).trim()));
-  if (next === text) return false;
-  await writeNode(path, next);
+  const { changed } = await editNode(path, (text) => setField(text, 'title', q(String(title).trim())));
+  if (!changed) return false;
   await written([path], 'edited');
   return true;
 }
 
 export async function saveDescription(path, description) {
-  const text = await readNodeText(path);
-  const m = text.match(FRONT);
-  if (!m) return false;
-  const next = `${m[1]}\n${String(description).trim() ? `${String(description).trim()}\n` : ''}`;
-  if (next === text) return false;
-  await writeNode(path, next);
+  const { changed } = await editNode(path, (text) => {
+    const m = text.match(FRONT);
+    return m ? `${m[1]}\n${String(description).trim() ? `${String(description).trim()}\n` : ''}` : null;
+  });
+  if (!changed) return false;
   await written([path], 'edited');
   return true;
 }
@@ -201,9 +198,9 @@ export async function createPage(libPath, chapter, title, lang = 'en') {
   const lib = slugOf(libPath);
   const dir = libPath.slice(0, libPath.lastIndexOf('/'));
   const base = slugify(name).slice(0, 40) || 'page';
-  const slug = await freeSlug(nodeBySlug(base) ? `${lib}-${base}`.slice(0, 60) : base, (s) => `${dir}/${s}.md`);
-  const path = `${dir}/${slug}.md`;
-  await writeNode(path, pageText({ title: name, library: lib, lang }));
+  const path = await createNode(async () => `${dir}/${await freeSlug(nodeBySlug(base) ? `${lib}-${base}`.slice(0, 60) : base, (s) => `${dir}/${s}.md`)}.md`,
+    pageText({ title: name, library: lib, lang }));
+  const slug = slugOf(path);
   await refreshNode(path);
   await changeChapters(libPath, (cs) => {
     if (!cs.length) cs.push({ title: name, pages: [] });
@@ -285,26 +282,32 @@ export function mergeLines(base, mine, theirs) {
   return out;
 }
 
-const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
 
 // Saves what you wrote. base: the file text when you began. If the file changed meanwhile (the reader put a quote in,
 // a sync brought a change), both are merged; when the same lines changed, yours stays and the other goes next to it
 // as a conflict copy, as with sync. Returns { text, merged, conflict }.
-export async function savePage(path, fields, base) {
-  const now = await readNodeText(path);
-  const mine = composePage(base ?? now, fields);
-  let text = mergeLines(base ?? now, mine, now);
+export const savePage = (path, fields, base) => saveMerged(path, (now) => composePage(base ?? now, fields), base);
+
+// The same for the whole text of any node (source-editor.js, 0.49.1). A merged text that no longer reads as a node
+// counts as a clash.
+export const saveSource = (path, text, base) => saveMerged(path, () => text, base, (o, a, b) => {
+  const out = mergeFile(path, o, a, b);
+  return out == null || parseNode(out, path).error ? null : out;
+});
+
+async function saveMerged(path, mineOf, base, merge = mergeLines) {
+  let mine = '';
   let conflict = '';
-  if (text == null) {
-    text = mine;
+  const { changed, text } = await editNode(path, async (now) => {
+    mine = mineOf(now);
+    const merged = merge(base ?? now, mine, now);
+    if (merged != null) return merged;
     conflict = conflictName(path, syncSettings().device || 'device', stamp());
-    await writeNode(conflict, now);
-    await refreshNode(conflict);
-  }
-  if (text !== now) {
-    await writeNode(path, text);
-    await written([path], 'edited');
-  }
+    await writeNode(conflict, now);   // the other version is safe before yours takes its place
+    return mine;
+  });
+  if (changed) await written([path], 'edited');
   if (conflict) await written([conflict], 'added');
   return { text, merged: text !== mine, conflict };
 }

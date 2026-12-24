@@ -6,7 +6,7 @@
 import { h, debounce, toast } from '../services/ui.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { loadLibrary, loadPage, ownNumbers } from '../services/library-store.js';
-import { getNode, readNodeText, writeNode, setField } from '../services/nodes.js';
+import { editNode, getNode, setField } from '../services/nodes.js';
 import { nodeBySlug, refreshNode } from '../services/search.js';
 import { noteChange } from '../services/sync.js';
 import { announce } from '../services/channel.js';
@@ -93,10 +93,9 @@ export async function openBookPdf(path) {
   const start = saved && typeof saved === 'object' ? cleanStyle(saved, myStyle()) : myStyle();
   const keep = debounce(async (s) => {
     try {
-      const text = await readNodeText(path);
-      const next = setField(text, 'pdf', JSON.stringify(styleDiff(s)));
-      if (next === text) return;
-      await writeNode(path, next); await refreshNode(path); await noteChange(path, 'edited'); announce([path]);
+      const { changed } = await editNode(path, (text) => setField(text, 'pdf', JSON.stringify(styleDiff(s))));
+      if (!changed) return;
+      await refreshNode(path); await noteChange(path, 'edited'); announce([path]);
     } catch (e) { toast(String(e.message || e), 'error', 5000); }
   }, 900);
   return openPdfStudio({

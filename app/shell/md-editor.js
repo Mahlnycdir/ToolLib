@@ -16,6 +16,7 @@ import {
 import { h } from '../services/ui.js';
 import { loadPref } from '../services/prefs.js';
 import { ACTIONS, keysOf, cmKey } from '../services/keys.js';
+import { textChanges } from '../services/merge.js';
 import { t } from '../i18n/i18n.js';
 import { typeset, texError, mathReady, ownMacros } from './math.js';
 import { texCatalog, toSnippet, sampleOf, SHORTHAND } from './tex-catalog.js';
@@ -415,16 +416,12 @@ export function createEditor(host, opts = {}) {
   const api = {
     view,
     value: () => view.state.doc.toString(),
-    // New text from outside (a sync, a merge): only the part that differs changes, so the cursor moves with the text
+    // New text from outside (a sync, a merge): only the places that differ change, so the cursor moves with the text
     // around it instead of jumping (0.17.0).
     setValue(text) {
-      const old = view.state.doc.toString();
-      if (old === text) return;
-      let a = 0;
-      while (a < old.length && a < text.length && old[a] === text[a]) a++;
-      let b = 0;
-      while (b < old.length - a && b < text.length - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++;
-      view.dispatch({ changes: { from: a, to: old.length - b, insert: text.slice(a, text.length - b) }, annotations: External.of(true) });
+      const changes = textChanges(view.state.doc.toString(), text);
+      // 0.49.1: not a step of Undo: Undo takes back what you wrote, never what came from elsewhere
+      if (changes.length) view.dispatch({ changes, annotations: [External.of(true), Transaction.addToHistory.of(false)] });
     },
     // After the layout changed (head and bar step aside on the phone): the cursor back into view.
     keepCaretInView() { requestAnimationFrame(() => { if (view.dom.isConnected) view.dispatch({ scrollIntoView: true }); }); },

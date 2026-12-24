@@ -4,7 +4,7 @@
 //   loadViews()               → [{ id, name, state }]
 //   saveView(name, state)     a new view, or the one with that name again
 //   deleteView(id)
-import { KNOWLEDGE, exists, readText, writeFile } from './storage.js';
+import { KNOWLEDGE, editFile, readText } from './storage.js';
 import { noteChange } from './sync.js';
 import { slugify } from './nodes.js';
 
@@ -13,31 +13,33 @@ const FILE = 'net/views.json';
 const KEYS = ['mode', 'focus', 'depth', 'kinds', 'hideTypes', 'hideAreas', 'hideCols', 'project', 'colourBy', 'lonely', 'planes'];
 const pick = (state) => Object.fromEntries(KEYS.filter((k) => state[k] !== undefined).map((k) => [k, Array.isArray(state[k]) ? [...state[k]].map(String) : state[k]]));
 
-export async function loadViews() {
+function viewsOf(text) {
   try {
-    const list = JSON.parse(await readText(`${KNOWLEDGE}/${FILE}`));
+    const list = JSON.parse(text);
     return (Array.isArray(list) ? list : []).filter((v) => v && typeof v.id === 'string' && typeof v.name === 'string' && v.state && typeof v.state === 'object')
       .map((v) => ({ id: v.id, name: v.name.slice(0, 60), state: pick(v.state) }));
   } catch { return []; }
 }
 
-async function store(list) {
-  const had = await exists(`${KNOWLEDGE}/${FILE}`);
-  await writeFile(`${KNOWLEDGE}/${FILE}`, `${JSON.stringify(list, null, 2)}\n`);
+export async function loadViews() { return viewsOf(await readText(`${KNOWLEDGE}/${FILE}`).catch(() => '')); }
+
+async function change(fn) {
+  const { had } = await editFile(`${KNOWLEDGE}/${FILE}`, (now) => `${JSON.stringify(fn(viewsOf(now)), null, 2)}\n`);
   await noteChange(FILE, had ? 'edited' : 'added');
 }
 
 export async function saveView(name, state) {
   const n = String(name || '').trim().slice(0, 60);
   if (!n) throw new Error('no-name');
-  const list = await loadViews();
-  const same = list.find((v) => v.name.toLowerCase() === n.toLowerCase());
-  const view = { id: same?.id || `${slugify(n) || 'view'}-${Date.now().toString(36)}`, name: n, state: pick(state) };
-  await store(same ? list.map((v) => (v.id === same.id ? view : v)) : [...list, view]);
+  let view = null;
+  await change((list) => {
+    const same = list.find((v) => v.name.toLowerCase() === n.toLowerCase());
+    view = { id: same?.id || `${slugify(n) || 'view'}-${Date.now().toString(36)}`, name: n, state: pick(state) };
+    return same ? list.map((v) => (v.id === same.id ? view : v)) : [...list, view];
+  });
   return view;
 }
 
 export async function deleteView(id) {
-  const list = await loadViews();
-  await store(list.filter((v) => v.id !== id));
+  await change((list) => list.filter((v) => v.id !== id));
 }

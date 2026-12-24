@@ -25,6 +25,7 @@ toollib/                 dieses Repository, öffentlich
     services/            ui.js und icons.js aus Kobra, prefs.js, pwa.js,
                          storage.js (Dateien auf dem Gerät), sync.js (Abgleich mit GitHub),
                          merge.js (zwei Fassungen einer Datei zusammenführen, 0.49.0),
+                         drafts.js (Entwürfe: jede Eingabe sofort gesichert, 0.49.1),
                          nodes.js (Knoten lesen: Kopfdaten, Sprachblöcke, Quellen; ein Feld ändern),
                          search.js (Suchindex), python.js und python-host.js (Python ausführen, ein Worker mit Kobra),
                          toollib_snippets.py (baut aus Snippet, benötigten Snippets und Check ein Programm),
@@ -371,6 +372,8 @@ Wurde dieselbe Datei hier und auf GitHub geändert, führt Sync beide Seiten nac
 - **Messreihen, Fokus-Garten, Kladde, Leinwand:** alle Messpunkte, Runden, Striche und Karten beider Geräte; was du gelöscht hast, bleibt weg.
 
 Bei allem anderen (zum Beispiel Karten unter `nodes/`) verbindet Sync Zeile für Zeile wie Git. Betreffen beide dieselben Zeilen, oder ist eine Datei kaputt, bleiben beide Fassungen erhalten: die von GitHub unter dem alten Namen, die des Geräts daneben als `<name>.conflict-<gerät>-<datum>.md`. Die Übersicht listet solche Kopien; jede lässt sich antippen und mit zwei Knöpfen lösen: „Diese Fassung behalten“ ersetzt das Original, „Kopie löschen“ lässt es, wie es ist.
+
+Dasselbe gilt seit 0.49.1 beim Schreiben: Ist eine Notiz, ein Projekt oder eine Seite in zwei Fenstern offen oder kommt während des Tippens ein Abgleich, bleiben beide Texte, und der Editor zeigt den gemeinsamen. Jede Eingabe ist sofort auf dem Gerät gesichert, auch bevor die Datei gespeichert ist. Ging Loom dazwischen zu, steht der Text beim nächsten Öffnen wieder da, mit der Zeile „Entwurf wiederhergestellt · verwerfen“.
 
 Sync läuft seit 0.14.1.1 auch von selbst (Einstellungen › Sync › „Von selbst synchronisieren“, standardmäßig an): rund 12 Sekunden nach einer Änderung, wenn du zur App zurückkehrst, wenn das Netz wieder da ist und alle drei Minuten, solange sie offen ist. Nie, bevor du einmal selbst synchronisiert hast, nie in den ersten 6 Sekunden nach einer Eingabe und nach einem Fehler erst nach fünf Minuten wieder. Zwei Fenster teilen sich eine Sperre (Web Locks), damit nicht beide zugleich abgleichen. Vor dem Ersetzen von Dateien sichert Sync noch einmal, was während des Abrufs geschrieben wurde. Eine Datei, die auf einer Seite gelöscht und auf der anderen geändert wurde, bleibt in der geänderten Fassung erhalten.
 

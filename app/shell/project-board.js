@@ -14,6 +14,9 @@ import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { allNodes, nodeByPath, nodeBySlug, searchNodes } from '../services/search.js';
 import { getNode } from '../services/nodes.js';
+import { keepText } from '../services/drafts.js';
+import { cleanPart, keepNotes } from '../services/md-parts.js';
+import { draftLine, setField, showSaved } from './draft-line.js';
 import {
   WIDGETS, addLink, addSection, addToProject, boardOf, focusPath, loadProject, moveSectionTo, placeItem, projectWorks,
   removeFromProject, removeLink, removeSection, saveCalc, saveProjectNotes, sectionsOf, setFocus, setPinned, setRead,
@@ -715,7 +718,7 @@ export function projectWidgetView(id, p, ctx, members = projectNodes(p.links)) {
   const { path, go } = ctx;
   const block = p.blocks?.get(id);
   if (block) {
-    const body = blockBody(block, { go, focus: nodeByPath(path), saveContent: (text) => saveProjectBlockContent(path, id, text) });
+    const body = blockBody(block, { go, focus: nodeByPath(path), draftKey: `${path}#${id}`, saveContent: (text, base) => saveProjectBlockContent(path, id, text, base) });
     return body && { kind: `block-${block.kind}`, title: blockTitle(block), icon: BLOCK_ICON[block.kind], body, editable: true, hasContent: blockHasContent(block) };
   }
   const body = WIDGET_BODY[id]?.(p, members, ctx);
@@ -787,14 +790,17 @@ const WIDGET_BODY = {
   calc(p, members, ctx) {
     const { path } = ctx;
     const area = h('textarea', { class: 'field code-edit calc-text', rows: '6', spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off', placeholder: 'c = 2.998e8\nm = 9.109e-31\nm c^2', 'aria-label': t('widget.calc') });
-    area.value = p.calc;
+    const pad = keepText({ key: `${path}#calc`, file: p.calc, clean: cleanPart, store: (text, base) => saveCalc(path, text, base), set: (v) => { setField(area, v); draw(); } });
+    area.value = pad.text;
     const out = h('ol', { class: 'calc-out', 'aria-live': 'polite' });
     const status = h('span', { class: 'muted small' });
     const draw = () => out.replaceChildren(...calcLines(area.value).map((r) => h('li', { class: r.error ? 'err' : r.name ? 'def' : '', title: r.error || '' }, r.text)));
-    const save = debounce(async () => { try { if (await saveCalc(path, area.value)) status.textContent = t('research.saved'); } catch { status.textContent = t('research.saveFailed'); } }, 1200);
-    area.addEventListener('input', () => { draw(); status.textContent = ''; save(); });
+    const store = async () => showSaved(status, await pad.save());
+    const save = debounce(store, 1200);
+    area.addEventListener('input', () => { pad.input(area.value); draw(); status.textContent = ''; save(); });
     draw();
-    return h('div', {}, h('div', { class: 'calc' }, area, out), h('p', { class: 'muted small calc-hint' }, h('span', { text: t('calc.hint') }), ' ', status));
+    if (pad.restored) store();
+    return h('div', {}, pad.restored ? draftLine(() => pad.discard()) : null, h('div', { class: 'calc' }, area, out), h('p', { class: 'muted small calc-hint' }, h('span', { text: t('calc.hint') }), ' ', status));
   },
 
   // a focus timer (0.40.5): the focus garden — its session here, start with this project, its plants
@@ -861,13 +867,15 @@ const WIDGET_BODY = {
   notes(p, members, ctx) {
     const { path } = ctx;
     const notes = h('textarea', { class: 'field project-notes', rows: '5', placeholder: t('project.notesHint'), 'aria-label': t('project.notes') });
-    notes.value = p.notes;
+    const own = keepText({ key: `${path}#notes`, file: p.notes, clean: (s) => cleanPart(s, keepNotes), store: (text, base) => saveProjectNotes(path, text, base), set: (v) => setField(notes, v) });
+    notes.value = own.text;
     const saved = h('span', { class: 'muted small' });
-    const save = async () => { try { if (await saveProjectNotes(path, notes.value)) saved.textContent = t('research.saved'); } catch { saved.textContent = t('research.saveFailed'); } };
+    const save = async () => showSaved(saved, await own.save());
     const later = debounce(save, 1200);
-    notes.addEventListener('input', () => { saved.textContent = ''; later(); });
+    notes.addEventListener('input', () => { own.input(notes.value); saved.textContent = ''; later(); });
     notes.addEventListener('blur', () => { later.cancel?.(); save(); });
-    return h('div', { class: 'project-notes-box' }, notes, saved);
+    if (own.restored) save();
+    return h('div', { class: 'project-notes-box' }, own.restored ? draftLine(() => own.discard()) : null, notes, saved);
   },
 };
 

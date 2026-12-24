@@ -14,7 +14,7 @@ import { t, getLang } from '../i18n/i18n.js';
 import { aiState, startFromFile, loadJob, answerJob, cancelJob, pendingJob, setPending, cleanProposal, AI_ACCEPT, AI_MAX_BYTES, startStep, stepJob, setStepJob, cleanStepResult } from '../services/ai.js';
 import { createProject, addSubStep, setDue, addLink, addToProject, setProjectField, setFocus, loadProject, setStepStatus } from '../services/projects.js';
 import { loadArchive, collectionById, createEntry, nameOf } from '../services/archive.js';
-import { readNodeText, writeNode, setField } from '../services/nodes.js';
+import { editNode, setField } from '../services/nodes.js';
 import { nodeByPath, refreshNode } from '../services/search.js';
 import { noteChange } from '../services/sync.js';
 import { slugOf } from '../services/library-store.js';
@@ -217,8 +217,7 @@ export async function applyProposal(p, { file = '', cols = [] } = {}) {
   for (const pg of p.pages.filter((x) => x.on && x.title.trim())) {
     try {
       const at = await newPageIn(path, pg.title.trim());
-      const text = await readNodeText(at);
-      await writeNode(at, `${setField(setField(text.replace(/^source: you$/m, 'source: claude'), 'ai', 'claude'), 'verified', 'false', ['ai'])
+      await editNode(at, (text) => `${setField(setField(text.replace(/^source: you$/m, 'source: claude'), 'ai', 'claude'), 'verified', 'false', ['ai'])
         .replace(/\n*$/, '\n\n')}${pg.body.replace(/^#\s+.*\n+/, '').trim()}\n`);
       await refreshNode(at); await noteChange(at, 'edited');
     } catch (e) { console.warn('page', e); }
@@ -228,8 +227,7 @@ export async function applyProposal(p, { file = '', cols = [] } = {}) {
   return path;
 }
 async function markClaude(path) {
-  const text = await readNodeText(path);
-  await writeNode(path, setField(setField(text.replace(/^source: you$/m, 'source: claude'), 'verified', 'false'), 'ai', 'claude', ['verified']));
+  await editNode(path, (text) => setField(setField(text.replace(/^source: you$/m, 'source: claude'), 'verified', 'false'), 'ai', 'claude', ['verified']));
   await refreshNode(path); await noteChange(path, 'edited');
 }
 
@@ -367,8 +365,7 @@ async function applyStep(p, stepText, r, { cols = [], done = true } = {}) {
   let at = '';
   if (r.result.on && r.result.body.trim()) {
     at = await newPageIn(path, r.result.title);
-    const text = await readNodeText(at);
-    await writeNode(at, `${setField(setField(text.replace(/^source: you$/m, 'source: claude'), 'ai', 'claude'), 'verified', 'false', ['ai'])
+    await editNode(at, (text) => `${setField(setField(text.replace(/^source: you$/m, 'source: claude'), 'ai', 'claude'), 'verified', 'false', ['ai'])
       .replace(/\n*$/, '\n\n')}${r.result.body.replace(/^#\s+.*\n+/, '').trim()}\n`);
     await refreshNode(at); await noteChange(at, 'edited');
   }

@@ -5,10 +5,11 @@
 import { h, toast, confirmDialog, debounce } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { getNode, localize, parseNode, readNodeText, titleOf, writeNode } from '../services/nodes.js';
-import { nodeBySlug, refreshNode } from '../services/search.js';
-import { noteChange } from '../services/sync.js';
-import { announce } from '../services/channel.js';
+import { getNode, localize, parseNode, readNodeText, titleOf } from '../services/nodes.js';
+import { nodeBySlug } from '../services/search.js';
+import { dropDraft, readDraft, writeDraft } from '../services/drafts.js';
+import { saveSource } from '../services/library-store.js';
+import { draftLine } from './draft-line.js';
 import { renderMarkdown } from './markdown.js';
 import { nodeHref, nodeTitle, typeLabel, typeTile } from './node-view.js';
 import { createEditor } from './md-editor.js';
@@ -41,21 +42,23 @@ export async function renderSource(main, path, { go, isCurrent }) {
   const original = await readNodeText(path);
   if (!isCurrent()) return;
   // 0.35.1: leaving without saving (a tap on the rail, Back, a reload) used to lose what you typed without a word.
-  // The text waits on this device for this window, and comes back once when you open the same file again unchanged.
-  const DRAFT = 'toollib.source.draft';
-  const readDraft = () => { try { const d = JSON.parse(sessionStorage.getItem(DRAFT) || 'null'); return d && d.path === path && d.base === original && typeof d.text === 'string' ? d.text : null; } catch { return null; } };
-  const keepDraft = (text) => { try { if (text === original) sessionStorage.removeItem(DRAFT); else sessionStorage.setItem(DRAFT, JSON.stringify({ path, base: original, text })); } catch { /* full or private: no draft */ } };
-  const dropDraft = () => { try { sessionStorage.removeItem(DRAFT); } catch { /* nothing kept */ } };
-  const draft = readDraft();
+  // 0.49.1: kept with every key on this device (drafts.js), for every file its own, also when the window closes; when the
+  // file changed meanwhile, saving brings both together.
+  const KEY = `${path}#source`;
+  // a draft from before 0.49.1 lay in sessionStorage
+  const before = () => { try { const d = JSON.parse(sessionStorage.getItem('toollib.source.draft') || 'null'); sessionStorage.removeItem('toollib.source.draft'); return d?.path === path ? d : null; } catch { return null; } };
+  const back0 = readDraft(KEY, original) || before();
+  const draft = back0 && typeof back0.text === 'string' && back0.text !== original ? back0.text : null;
+  const base = draft !== null && typeof back0.base === 'string' ? back0.base : original;
+  const keepDraft = (text) => { if (text === original) dropDraft(KEY); else writeDraft(KEY, { text, base }); };
   let leaving = false;
 
   const host = h('div', { class: 'source-text' });
   const drawSoon = debounce(() => draw(), 250);
-  const keepSoon = debounce(() => { if (!leaving) keepDraft(editor.value()); }, 400);
   const editor = createEditor(host, {
     value: draft ?? original, kind: 'source', label: t('source.text'),
     links: (q) => (q.trim() ? searchNodes(q, { limit: 10, filter: (d) => !d.conflict && d.path !== path }) : []).map((d) => ({ slug: d.slug, label: d.title, kind: typeLabel(d.type) })),
-    onChange: () => { drawSoon(); keepSoon(); },
+    onChange: (v) => { drawSoon(); if (!leaving) keepDraft(v); },
     actions: { 'editor.save': () => save.click() },
   });
   const area = { get value() { return editor.value(); } };
@@ -106,13 +109,10 @@ export async function renderSource(main, path, { go, isCurrent }) {
     save.disabled = true;
     try {
       const text = area.value.endsWith('\n') ? area.value : `${area.value}\n`;
-      await writeNode(path, text);
-      await refreshNode(path);
-      await noteChange(path, 'edited');
-      announce([path]);
-      toast(t('source.saved'), 'ok');
+      const r = await saveSource(path, text, base);
+      toast(t(r.conflict ? 'library.conflict' : 'source.saved'), r.conflict ? 'info' : 'ok', r.conflict ? 6000 : 2600);
       leaving = true;
-      dropDraft();
+      dropDraft(KEY);
       location.replace(nodeHref(path));
     } catch (e) {
       console.warn('Could not save', e);
@@ -123,17 +123,17 @@ export async function renderSource(main, path, { go, isCurrent }) {
   cancel.addEventListener('click', async () => {
     if (changed() && !(await confirmDialog(t('source.discard'), t('source.discard.confirm'), { okLabel: t('source.discard'), danger: true }))) return;
     leaving = true;
-    dropDraft();
+    dropDraft(KEY);
     back();
   });
   // closing or reloading the window with changes asks first (the draft is kept as well)
   const onUnload = (e) => { if (!isCurrent()) { window.removeEventListener('beforeunload', onUnload); return; } if (!leaving && changed()) { keepDraft(area.value); e.preventDefault(); e.returnValue = ''; } };
   window.addEventListener('beforeunload', onUnload);
-  if (draft !== null) toast(t('source.draftBack'), 'ok', 5000);
 
   main.append(...[
     h('header', { class: 'source-head' }, h('div', {}, h('h1', { class: 'view-title', text: t('source.title') }), h('p', { class: 'muted small', text: path })), h('div', { class: 'btn-row' }, cancel, save)),
     node.meta.verified === true && node.meta.source !== 'you' ? h('p', { class: 'muted small', text: t('source.verified') }) : null,
+    draft !== null ? draftLine(() => { editor.setValue(original); dropDraft(KEY); draw(); }) : null,
     tabs, problem, box].filter(Boolean));
   draw();
 }

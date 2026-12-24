@@ -13,6 +13,8 @@ import { insertIntoPage } from '../services/library-store.js';
 import { nodeByPath } from '../services/search.js';
 import { cardDialog } from './card-dialog.js';
 import { nodeHref, typeLabel } from './node-view.js';
+import { dropDraft, offer, offered, readDraft, withdraw, writeDraft } from '../services/drafts.js';
+import { draftLine } from './draft-line.js';
 import { buildIndex, findQuote, selectionQuote, unwrap, wrapRange } from './reader-marks.js';
 import { clipByUrl } from '../services/crawl.js';
 import { noteProgress } from '../services/shelf.js';
@@ -160,6 +162,24 @@ export function mountReader(host, opts) {
       if (state.clipPath) {
         stored = await loadClipDoc(state.clipPath);
         state.highlights = stored.highlights.map(withId);
+        const d = readDraft(`${state.clipPath}#marks`);
+        if (Array.isArray(d?.text)) {
+          if (!d.own) offer(`${state.clipPath}#marks`, stored.highlights);
+          state.highlights = d.text.map(withId);
+          persist();
+        }
+        const back = offered(`${state.clipPath}#marks`);
+        if (back) state.draftTop = draftLine(() => {
+          withdraw(`${state.clipPath}#marks`);
+          state.draftTop = null;
+          for (const hl of state.highlights) removeMarks(hl);
+          state.highlights = back.filed.map(withId);
+          for (const el of root.querySelectorAll('.rd-hl')) unwrap([el]);
+          applyHighlights(textEl);
+          drawMarks();
+          drawTabs();
+          keepMarks();
+        });
       }
       if (stored?.markdown && !refetch) {
         state.doc = { title: stored.meta.title ? String(stored.meta.title) : work.title, markdown: stored.markdown, references: stored.references, via: stored.via || 'html', url: stored.url, finalUrl: stored.url, fetched: stored.fetched, warnings: [], abstract: '' };
@@ -338,11 +358,16 @@ export function mountReader(host, opts) {
 
   // saved 0.7 s after the last change; closing the reader, leaving the page or the app going to the background saves
   // at once (0.31.0: a highlight made just before closing was lost)
+  // 0.49.1: with every key as a draft (drafts.js), a moment later in the clip
+  const marksNow = () => state.highlights.map(({ quote, section, note }) => ({ quote, section, note }));
+  const keepMarks = () => { if (state.clipPath) writeDraft(`${state.clipPath}#marks`, { text: marksNow() }); persist(); };
   const persist = debounce(async () => {
     if (destroyed) return;
     try {
       await ensureClip(false);
-      await saveHighlights(state.clipPath, state.highlights.map(({ quote, section, note }) => ({ quote, section, note })));
+      const sent = marksNow();
+      await saveHighlights(state.clipPath, sent);
+      if (JSON.stringify(sent) === JSON.stringify(marksNow())) dropDraft(`${state.clipPath}#marks`);
     } catch (e) {
       console.warn('Could not save highlights', e);
       toast(t('reader.saveFailed'), 'error', 5000);
@@ -380,7 +405,7 @@ export function mountReader(host, opts) {
     applyHighlights(inner);
     drawMarks();
     drawTabs();
-    persist();
+    keepMarks();
     if (withNote) {
       if (narrow()) setPane('marks');
       requestAnimationFrame(() => marksEl.querySelector(`[data-id="${hl.id}"] textarea`)?.focus());
@@ -392,14 +417,14 @@ export function mountReader(host, opts) {
     for (const hl of state.highlights) {
       const note = h('textarea', { class: 'field rd-note', rows: '2', placeholder: t('reader.notePlaceholder'), 'aria-label': t('reader.note') });
       note.value = hl.note || '';
-      note.addEventListener('input', () => { hl.note = note.value; persist(); });
+      note.addEventListener('input', () => { hl.note = note.value; keepMarks(); });
       const del = h('button', { type: 'button', class: 'icon-btn', title: t('reader.remove'), 'aria-label': t('reader.remove'), html: icon('trash') });
       del.addEventListener('click', () => {
         removeMarks(hl);
         state.highlights = state.highlights.filter((x) => x !== hl);
         drawMarks();
         drawTabs();
-        persist();
+        keepMarks();
       });
       const go = h('button', { type: 'button', class: 'rd-quote', title: t('reader.goto') }, h('span', { text: hl.quote.length > 240 ? `${hl.quote.slice(0, 237)}…` : hl.quote }));
       go.addEventListener('click', () => {
@@ -411,7 +436,7 @@ export function mountReader(host, opts) {
         h('div', { class: 'rd-mark-head' }, hl.section ? h('span', { class: 'rs-tag', text: hl.section.length > 40 ? `${hl.section.slice(0, 38)}…` : hl.section }) : null, !hl.els?.length && !state.rendering ? h('span', { class: 'rs-tag muted', text: t('reader.notFound') }) : null, del),
         go, note));
     }
-    marksHost.replaceChildren(state.highlights.length ? list : h('p', { class: 'muted small', text: t('reader.marks.none') }));
+    marksHost.replaceChildren(...(state.draftTop ? [state.draftTop] : []), state.highlights.length ? list : h('p', { class: 'muted small', text: t('reader.marks.none') }));
     drawSub();
   }
 

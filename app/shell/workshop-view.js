@@ -12,8 +12,10 @@ import { h, toast, confirmDialog, debounce, copyText, modal, promptDialog } from
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { allNodes, nodeByPath, refreshNode, onNodesChange } from '../services/search.js';
-import { getNode, readNodeText, writeNode, setField, removeField, yamlValue, slugify } from '../services/nodes.js';
+import { createNode, editNode, getNode, setField, removeField, yamlValue, slugify } from '../services/nodes.js';
 import { KNOWLEDGE, exists } from '../services/storage.js';
+import { dropDraft, offered, readFields, withdraw, writeDraft } from '../services/drafts.js';
+import { draftLine } from './draft-line.js';
 import { noteChange } from '../services/sync.js';
 import { announce } from '../services/channel.js';
 import { projects, addToProject, removeFromProject, addLink, addProjectBlock, skipAutoLink } from '../services/projects.js';
@@ -52,9 +54,8 @@ async function freePath(title) {
 export async function createBuild({ title, kind, template = 'free', values = {}, project = '' }) {
   const tpl = templateById(template) || templateById('free');
   const r = fromTemplate(tpl, values, getLang());
-  const path = await freePath(title);
+  const path = await createNode(() => freePath(title), buildText({ title, kind: kind || tpl.kind, project, template: tpl.id === 'free' ? '' : tpl.id, params: r.params, parts: r.parts, materials: r.materials }));
   skipAutoLink(path);   // a build joins the project you chose, not the one in focus
-  await writeNode(path, buildText({ title, kind: kind || tpl.kind, project, template: tpl.id === 'free' ? '' : tpl.id, params: r.params, parts: r.parts, materials: r.materials }));
   await saved(path, 'added');
   if (project) { const slug = path.split('/').pop().replace(/\.md$/, ''); await addToProject(project, [slug]).catch(() => {}); }
   return path;
@@ -234,6 +235,10 @@ export async function renderBuild(main, path, ctx) {
   // from the file each time. Before, the page read its state back from the text after every save; typing while a
   // save was under way then went on from the old state and wrote it back, so earlier entries were lost.
   const dirty = new Set();
+  // 0.49.1: every key is kept as a draft until it is in the file (drafts.js)
+  const keepFields = () => { if (dirty.size) writeDraft(path, { text: Object.fromEntries([...dirty].map((k) => [k, b[k]])) }); else dropDraft(path); };
+  const back = readFields(path, b);
+  if (back) { b = { ...b, ...back }; Object.keys(back).forEach((k) => dirty.add(k)); }
   const META = { kerf: (v) => String(v ?? 0), rotate: (v) => (v ? 'true' : 'false'), tools: (v) => yamlValue(v), bought: (v) => yamlValue(v), params: (v) => JSON.stringify(v || {}), project: (v) => JSON.stringify(v || '') };
   const SECTION = { parts: withParts, materials: withMaterials, shopping: withShopping, links: withLinks, sketch: withSketch };
   const flush = debounce(async () => {
@@ -241,15 +246,15 @@ export async function renderBuild(main, path, ctx) {
     const keys = [...dirty];
     dirty.clear();
     try {
-      let x = await readNodeText(path);
-      for (const k of keys) x = SECTION[k] ? SECTION[k](x, b[k]) : setField(x, k, META[k](b[k]));
-      await writeNode(path, x);
-      await saved(path);
+      const { changed } = await editNode(path, (text) => { let x = text; for (const k of keys) x = SECTION[k] ? SECTION[k](x, b[k]) : setField(x, k, META[k](b[k])); return x; });
+      if (changed) await saved(path);
+      keepFields();
     } catch (e) { for (const k of keys) dirty.add(k); toast(String(e.message || e), 'error', 5000); }
   }, 700);
   const change = (patch, now = false) => {
     b = { ...b, ...patch };
     for (const k of Object.keys(patch)) if (SECTION[k] || META[k]) dirty.add(k);
+    keepFields();
     if (patch.parts && sketch) sketch.setParts(b.parts);
     redrawResults();
     flush();
@@ -293,11 +298,10 @@ export async function renderBuild(main, path, ctx) {
     if (!v) return;
     try {
       const was = proj?.path || '';
-      let x = await readNodeText(path);
-      x = setField(x, 'title', JSON.stringify(v.title));
-      x = setField(x, 'kind', v.kind);
-      x = v.project ? setField(x, 'project', JSON.stringify(v.project)) : removeField(x, 'project');
-      await writeNode(path, x);
+      await editNode(path, (text) => {
+        const x = setField(setField(text, 'title', JSON.stringify(v.title)), 'kind', v.kind);
+        return v.project ? setField(x, 'project', JSON.stringify(v.project)) : removeField(x, 'project');
+      });
       await saved(path);
       if (v.project !== was) {
         if (was) await removeFromProject(was, b.slug).catch(() => {});
@@ -314,6 +318,8 @@ export async function renderBuild(main, path, ctx) {
     await askDelete(path, { go: ctx.go, title: b.title });
   });
   main.append(pageHead({ kicker: `${t('module.workshop.name')} · ${t(`ws.kind.${b.kind}`)}${tpl ? ` · ${nameOf(tpl)}` : ''}`, title: b.title, actions: [projBtn, widgetBtn, copyBtn, editBtn, delBtn] }));
+  if (offered(path)) main.append(draftLine(async () => { change(offered(path).filed); withdraw(path); await flush.flush(); window.dispatchEvent(new HashChangeEvent('hashchange')); }));
+  if (back) flush();
 
   const sumBox = h('section', { class: 'card ws-sum', 'aria-live': 'polite' });
   const cutBox = h('section', { class: 'card ws-cut' });

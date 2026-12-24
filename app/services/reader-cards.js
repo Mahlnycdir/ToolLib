@@ -5,7 +5,7 @@
 // The card is a normal node (nodes/formulas|terms/<name>.md, source: you, verified: false) that names the work it comes
 // from (sources) and links to its clip, so it shows up in the formulary, the search and next to the work.
 import { KNOWLEDGE, exists } from './storage.js';
-import { setPitfalls, slugify, writeNode } from './nodes.js';
+import { createNode, setPitfalls, slugify } from './nodes.js';
 import { allNodes, nodeBySlug, refreshNode, searchNodes } from './search.js';
 import { noteChange } from './sync.js';
 import { announce } from './channel.js';
@@ -100,8 +100,7 @@ export function cardText(v, date = today()) {
 }
 
 export async function createCard(v) {
-  const path = await freePath(FOLDER[v.kind] || 'formulas', v.title);
-  await writeNode(path, cardText(v));
+  const path = await createNode(() => freePath(FOLDER[v.kind] || 'formulas', v.title), cardText(v));
   await refreshNode(path);
   await noteChange(path, 'added');
   announce([path]);

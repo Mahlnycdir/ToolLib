@@ -11,7 +11,7 @@
 //   clips/<name>.md     type: clip; kind: page or document; site, url, crawl (the folder), crawl_depth, links, ## Text
 import { fetchPage, hasFetcher, helperReady, renderPage, researchSettings, wantsRender } from './research.js';
 import { KNOWLEDGE, exists, pfs, readText, removeFile, writeFile } from './storage.js';
-import { parseNode, readNodeText, setField, slugify, writeNode, yamlValue } from './nodes.js';
+import { createNode, editNode, parseNode, readNodeText, setField, slugify, yamlValue } from './nodes.js';
 import { allNodes, indexState, nodeByPath, nodeBySlug, onIndexChange, refreshNode } from './search.js';
 import { isSyncing, noteChanges } from './sync.js';
 import { holdAutoSync } from './autosync.js';
@@ -374,10 +374,7 @@ export async function queueCrawl(opts) {
 export async function commandMac(folderPath, cmd) {
   if (!MAC_CMDS.includes(cmd)) throw new CrawlError('failed');
   await onFolder(folderPath, async () => {
-    const text = await readNodeText(folderPath);
-    let next = setField(text, 'crawl_cmd', q(cmd), ['crawl_on', 'crawl']);
-    next = setField(next, 'crawl_cmd_at', q(new Date().toISOString()), ['crawl_cmd']);
-    await writeNode(folderPath, next);
+    await editNode(folderPath, (text) => setField(setField(text, 'crawl_cmd', q(cmd), ['crawl_on', 'crawl']), 'crawl_cmd_at', q(new Date().toISOString()), ['crawl_cmd']));
     await refreshNode(folderPath);
   });
   await noteChanges([[folderPath, 'edited']]);
@@ -386,10 +383,8 @@ export async function commandMac(folderPath, cmd) {
 // The helper: a command is done (its time goes into crawl_cmd_done).
 export async function commandDone(folderPath, at) {
   const changed = await onFolder(folderPath, async () => {
-    const text = await readNodeText(folderPath);
-    const next = setField(text, 'crawl_cmd_done', q(at), ['crawl_cmd_at', 'crawl_on']);
-    if (next === text) return false;
-    await writeNode(folderPath, next);
+    const { changed: done } = await editNode(folderPath, (text) => setField(text, 'crawl_cmd_done', q(at), ['crawl_cmd_at', 'crawl_on']));
+    if (!done) return false;
     await refreshNode(folderPath);
     return true;
   });
@@ -802,43 +797,41 @@ async function writePage(s, p) {
   const have = s._existing.get(urlKey(p.url)) || s._existing.get(urlKey(p.finalUrl));
   const date = today();
   if (have && nodeByPath(have)) {
-    const text = await readNodeText(have);
-    const m = text.match(FRONT);
-    const parts = parseBody(m ? text.slice(m[1].length) : text).parts;
-    const old = parseBody(m ? text.slice(m[1].length) : text).text;
     const slug = slugOf(have);
     s.paths[slug] = have;
     if (!s.order.includes(slug)) { s.order.push(slug); s._add.push(slug); }
-    const sameText = old.trim() === p.doc.markdown.trim();
-    if (sameText && (!p.file || (m && m[1].includes(`file: ${q(p.file)}`)))) { s.counts.same++; return slug; }
-    let head = m ? m[1] : '';
-    if (sameText) {   // only the original in your PDF folder is new
-      head = setField(head, 'file', q(p.file), ['text_fetched']);
-      head = setField(head, 'file_sha1', q(p.fileSha1 || ''), ['file']);
-      await writeNode(have, `${head}${text.slice(m ? m[1].length : 0)}`);
+    let sameText = false;
+    const { changed } = await editNode(have, (text) => {
+      const m = text.match(FRONT);
+      const { parts, text: old } = parseBody(m ? text.slice(m[1].length) : text);
+      sameText = old.trim() === p.doc.markdown.trim();
+      if (sameText && (!p.file || (m && m[1].includes(`file: ${q(p.file)}`)))) return null;
+      let head = m ? m[1] : '';
+      if (sameText) {   // only the original in your PDF folder is new
+        head = setField(head, 'file', q(p.file), ['text_fetched']);
+        head = setField(head, 'file_sha1', q(p.fileSha1 || ''), ['file']);
+        return `${head}${text.slice(m ? m[1].length : 0)}`;
+      }
+      head = setField(head, 'text_via', q(p.doc.via || 'html'), ['fetched', 'source']);
+      head = setField(head, 'text_url', q(p.finalUrl || p.url), ['text_via']);
+      head = setField(head, 'text_fetched', q(date), ['text_url']);
+      head = setField(head, 'fetched', q(date), ['crawl_depth', 'url']);
+      if (p.file) {
+        head = setField(head, 'file', q(p.file), ['text_fetched']);
+        head = setField(head, 'file_sha1', q(p.fileSha1 || ''), ['file']);
+      }
+      return `${head}\n${composeBody(parts, { text: p.doc.markdown, references: p.doc.references || [] })}`;
+    });
+    if (changed) {
       await refreshNode(have);
       s._dirty.set(have, s._dirty.get(have) || 'edited');
-      s.counts.same++;
-      return slug;
     }
-    head = setField(head, 'text_via', q(p.doc.via || 'html'), ['fetched', 'source']);
-    head = setField(head, 'text_url', q(p.finalUrl || p.url), ['text_via']);
-    head = setField(head, 'text_fetched', q(date), ['text_url']);
-    head = setField(head, 'fetched', q(date), ['crawl_depth', 'url']);
-    if (p.file) {
-      head = setField(head, 'file', q(p.file), ['text_fetched']);
-      head = setField(head, 'file_sha1', q(p.fileSha1 || ''), ['file']);
-    }
-    await writeNode(have, `${head}\n${composeBody(parts, { text: p.doc.markdown, references: p.doc.references || [] })}`);
-    await refreshNode(have);
-    s._dirty.set(have, s._dirty.get(have) || 'edited');
-    s.counts.updated++;
+    if (sameText) s.counts.same++; else s.counts.updated++;
     return slug;
   }
   const words = String(p.title).split(/\s+/).slice(0, 7).join(' ');
   const base = slugify(`${siteLabel(p.site)} ${words}`).slice(0, 48).replace(/-+$/, '') || 'page';
-  const path = await freePath(base);
-  await writeNode(path, pageClipText({ ...p, folder: folderSlug, date }));
+  const path = await createNode(() => freePath(base), pageClipText({ ...p, folder: folderSlug, date }));
   await refreshNode(path);
   const slug = slugOf(path);
   s._existing.set(urlKey(p.url), path);
@@ -864,12 +857,13 @@ async function flush(s, { links = false, final = false } = {}) {
     const add = s._add;
     s._add = [];
     const grew = await onFolder(s.folder, async () => {
-      const text = await readNodeText(s.folder);
-      const node = parseNode(text, s.folder);
-      const before = Array.isArray(node.meta.clips) ? node.meta.clips.map(String) : [];
-      const after = [...before, ...add.filter((x) => !before.includes(x))];
-      if (after.length === before.length) return false;
-      await writeNode(s.folder, setField(text, 'clips', yamlValue(after), ['question', 'title_de', 'title']));
+      const { changed: longer } = await editNode(s.folder, (text) => {
+        const { clips } = parseNode(text, s.folder).meta;
+        const before = Array.isArray(clips) ? clips.map(String) : [];
+        const after = [...before, ...add.filter((x) => !before.includes(x))];
+        return after.length === before.length ? null : setField(text, 'clips', yamlValue(after), ['question', 'title_de', 'title']);
+      });
+      if (!longer) return false;
       await refreshNode(s.folder);
       return true;
     });
@@ -891,13 +885,14 @@ async function linkPass(s) {
     const was = s.linked[slug] || [];
     if (!targets.length || (targets.length === was.length && targets.every((x, i) => x === was[i]))) continue;
     try {
-      const text = await readNodeText(path);
-      const have = parseNode(text, path).meta.links;
-      const list = Array.isArray(have) ? have.map(String) : [];
-      const next = [...list, ...targets.filter((x) => !list.includes(x))];
+      const { changed } = await editNode(path, (text) => {
+        const have = parseNode(text, path).meta.links;
+        const list = Array.isArray(have) ? have.map(String) : [];
+        const next = [...list, ...targets.filter((x) => !list.includes(x))];
+        return next.length === list.length ? null : setField(text, 'links', yamlValue(next), ['crawl_depth', 'crawl', 'sources']);
+      });
       s.linked[slug] = targets;
-      if (next.length === list.length) continue;
-      await writeNode(path, setField(text, 'links', yamlValue(next), ['crawl_depth', 'crawl', 'sources']));
+      if (!changed) continue;
       await refreshNode(path);
       out.push(path);
     } catch { /* the clip is gone: nothing to link */ }
@@ -911,16 +906,16 @@ function markFolder(s, status) {
 }
 async function markFolderNow(s, status) {
   try {
-    const text = await readNodeText(s.folder);
-    let next = setField(text, 'crawl_state', q(status), ['crawl', 'clips']);
-    next = setField(next, 'crawl_pages', String(Object.keys(s.paths).length), ['crawl_state']);
-    next = setField(next, 'crawl_date', q(today()), ['crawl_pages']);
-    // for devices that only see the folder (a run on the Mac, 0.14.4): what waits, why it ended, when this was
-    next = setField(next, 'crawl_queue', String((s.queue || []).length), ['crawl_date']);
-    next = setField(next, 'crawl_why', q(s.why || ''), ['crawl_queue']);
-    next = setField(next, 'crawl_at', q(new Date().toISOString()), ['crawl_why']);
-    if (next === text) return false;
-    await writeNode(s.folder, next);
+    const { changed } = await editNode(s.folder, (text) => {
+      let next = setField(text, 'crawl_state', q(status), ['crawl', 'clips']);
+      next = setField(next, 'crawl_pages', String(Object.keys(s.paths).length), ['crawl_state']);
+      next = setField(next, 'crawl_date', q(today()), ['crawl_pages']);
+      // for devices that only see the folder (a run on the Mac, 0.14.4): what waits, why it ended, when this was
+      next = setField(next, 'crawl_queue', String((s.queue || []).length), ['crawl_date']);
+      next = setField(next, 'crawl_why', q(s.why || ''), ['crawl_queue']);
+      return setField(next, 'crawl_at', q(new Date().toISOString()), ['crawl_why']);
+    });
+    if (!changed) return false;
     await refreshNode(s.folder);
     if (status !== 'running') { await noteChanges([[s.folder, 'edited']]); announce([s.folder]); }
     return true;

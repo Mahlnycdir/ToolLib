@@ -225,7 +225,7 @@ export function mountEditor(opts) {
     done: () => savePref('library.split', split), reset: () => { split = 0; setSplit(0); } }));
   // 0.37.0: dictating into the page, where the cursor is
   const dictate = dictateButton({ cls: 'btn small pe-dictate', session: () => editor.dictate() });
-  el.append(h('div', { class: 'pe-head' }, title, helpsBox), h('div', { class: 'pe-tools' }, bar, dictate, modes, status), wrapEl);
+  el.append(...(opts.top ? [opts.top] : []), h('div', { class: 'pe-head' }, title, helpsBox), h('div', { class: 'pe-tools' }, bar, dictate, modes, status), wrapEl);
 
   // ---------------------------------------------------------------- what the completion offers
   const linkHits = (q) => {
@@ -350,7 +350,8 @@ export function mountEditor(opts) {
 
   title.addEventListener('input', changed);
   title.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); editor.focus(); } });
-  helps.addEventListener('input', () => { helpsBox.querySelector('summary span').textContent = helps.value.trim() ? `${t('editor.helps')}: ${helps.value.trim()}` : t('editor.helps.add'); });
+  const showHelps = () => { helpsBox.querySelector('summary span').textContent = helps.value.trim() ? `${t('editor.helps')}: ${helps.value.trim()}` : t('editor.helps.add'); };
+  helps.addEventListener('input', showHelps);
   helps.addEventListener('input', changed);
   for (const f of [title, helps]) f.addEventListener('blur', () => opts.onLeave?.());
 
@@ -385,7 +386,12 @@ export function mountEditor(opts) {
     headings: () => headingsOf(editor.value()),
     setStatus(kind) { status.textContent = kind ? t(`editor.status.${kind}`) : ''; status.dataset.kind = kind || ''; },
     focus() { editor.focus(); },
-    refresh(body) { editor.setValue(body); drawPreview(); },
+    // head: { title, problems } when they came from elsewhere too
+    refresh(body, head = null) {
+      editor.setValue(body);
+      if (head) { title.value = head.title; helps.value = head.problems.join('; '); showHelps(); }
+      drawPreview();
+    },
     destroy() { window.removeEventListener('resize', onResize); editor.destroy(); },
   };
 }

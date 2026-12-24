@@ -1104,7 +1104,9 @@ export function startShell(root) {
     refreshPending();
     window.dispatchEvent(new CustomEvent('toollib:nodes', { detail: msg.paths }));
     const route = currentRoute();
-    if (route.kind === 'node' && msg.paths.includes(route.path)) render();
+    if (route.kind !== 'node' || !msg.paths.includes(route.path)) return;
+    // 0.49.1: not under your hands either: while you write here, it waits like what a sync brings
+    if (busyInMain()) { stale = !staleWaiting ? [...msg.paths] : stale && [...stale, ...msg.paths]; staleWaiting = true; } else render();
   });
 
   // Sync by itself (0.14.1.1): quiet, only a clash is reported. The page beside (0.33.0) leaves it to this window.

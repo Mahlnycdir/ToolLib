@@ -3,6 +3,8 @@
 //
 //   mergeFile(path, base, ours, theirs) → the merged text, or null when there is no safe way (then sync keeps both:
 //                                         GitHub's version and a conflict copy of this device's)
+//   textChanges(old, now)               → the places where two texts differ, so an editor can take a merged text over
+//                                         without moving the cursor (0.49.1)
 //
 // base is the version both sides began with ('' when there was none), ours is this device, theirs is GitHub.
 //
@@ -64,11 +66,23 @@ export function mergeLines(o, a, b, join = false) {
   for (const part of diff3Merge(a.match(LINES), o.match(LINES), b.match(LINES))) {
     if (!part.conflict) { text += part.ok.join(''); continue; }
     if (!join) return null;
-    const { a: mine, b: other } = part.conflict;
+    const { a: mine, b: other, o: was } = part.conflict;
+    // one side changed a line, the other only wrote something before or after it: that is no clash (0.49.1)
+    const beside = was.length ? besideOf(was, mine, other) || besideOf(was, other, mine) : null;
+    if (beside) { text += beside.map((l) => (l ? eol(l) : l)).join(''); continue; }
     const seen = new Set(other.map((l) => l.trim()).filter(Boolean));
     text += [...other, ...mine.filter((l) => !l.trim() || !seen.has(l.trim()))].map((l) => (l ? eol(l) : l)).join('');
   }
   return text;
+}
+
+// `was` with lines added before or after it by one side (more) and changed by the other: both in their order, or null.
+function besideOf(was, changed, more) {
+  const same = (list, at) => was.every((l, i) => list[at + i]?.trimEnd() === l.trimEnd());
+  if (more.length <= was.length) return null;
+  if (same(more, 0)) return [...changed, ...more.slice(was.length)];
+  if (same(more, more.length - was.length)) return [...more.slice(0, -was.length), ...changed];
+  return null;
 }
 
 // ------------------------------------------------------------------ keys in an order
@@ -491,4 +505,60 @@ function mergeCanvas(o, a, b) {
     return id === e.id ? e : { ...e, id };
   });
   return `${JSON.stringify({ ...mergeObject(co, ca, cb), nodes, edges }, null, 1)}\n`;
+}
+
+// Two versions of a text you write (a note, a part of a project) that began from the same one: never a clash, where
+// both changed the same line both stay (0.49.1).
+export function mergeText(base, mine, theirs) {
+  if (mine === theirs || theirs === base) return mine;
+  if (mine === base) return theirs;
+  return mergeFile('notes/x.md', `${base}\n`, `${mine}\n`, `${theirs}\n`).trimEnd();
+}
+
+// ------------------------------------------------------------------ what differs, for an editor
+// [{ from, to, insert }] in positions of old, from top to bottom: replacing each gives now. Line by line (the longest
+// common lines stay, like difflib.SequenceMatcher), and inside a changed place only from the first to the last letter
+// that differs. Two very different long texts give one single place.
+export function textChanges(old, now) {
+  if (old === now) return [];
+  const a = old.match(LINES).filter(Boolean);
+  const b = now.match(LINES).filter(Boolean);
+  let top = 0;
+  while (top < a.length && top < b.length && a[top] === b[top]) top++;
+  let end = 0;
+  while (end < a.length - top && end < b.length - top && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  const n = a.length - top - end;
+  const m = b.length - top - end;
+  const pairs = [];   // lines that stay: [index in a, index in b]
+  if (n && m && n * m <= 4e6) {
+    const w = m + 1;
+    const len = new Uint32Array((n + 1) * w);
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) len[i * w + j] = a[top + i] === b[top + j] ? len[(i + 1) * w + j + 1] + 1 : Math.max(len[(i + 1) * w + j], len[i * w + j + 1]);
+    for (let i = 0, j = 0; i < n && j < m;) {
+      if (a[top + i] === b[top + j]) { pairs.push([top + i, top + j]); i++; j++; }
+      else if (len[(i + 1) * w + j] >= len[i * w + j + 1]) i++;
+      else j++;
+    }
+  }
+  pairs.push([a.length - end, b.length - end]);
+  const out = [];
+  const size = (list, i, j) => { let k = 0; for (let x = i; x < j; x++) k += list[x].length; return k; };
+  let i = top;
+  let j = top;
+  let at = size(a, 0, top);
+  for (const [x, y] of pairs) {
+    const was = a.slice(i, x).join('');
+    const is = b.slice(j, y).join('');
+    if (was !== is) {
+      let s = 0;
+      while (s < was.length && s < is.length && was[s] === is[s]) s++;
+      let e = 0;
+      while (e < was.length - s && e < is.length - s && was[was.length - 1 - e] === is[is.length - 1 - e]) e++;
+      out.push({ from: at + s, to: at + was.length - e, insert: is.slice(s, is.length - e) });
+    }
+    at += was.length + (a[x]?.length || 0);
+    i = x + 1;
+    j = y + 1;
+  }
+  return out;
 }
