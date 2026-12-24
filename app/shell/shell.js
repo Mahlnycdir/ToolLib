@@ -50,6 +50,7 @@ import { mark } from '../services/trail.js';
 import { benchStrip, loomMark, openTabs } from './loom.js';
 import { toggleTalk } from './loom-talk.js';
 import { growPill, wireGrow, renderGarden } from './grow-ui.js';
+import { wireTexCopy } from './tex-copy.js';
 import { draggable, dropZone } from './drag.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
@@ -567,6 +568,7 @@ export function startShell(root) {
       // 0.40.5: the focus session (plant and time left) beside +, on every page while it runs
       cmd.append(menuBtn, tabs, h('div', { class: 'cmd-field' }, iconEl('cmdline', 'cmd-icon'), input, kbd, helpBtn), talkBtn, growPill({ go }), plusBtn, pill, results);
       wireGrow();
+      wireTexCopy();
       // 0.48.1.1: the forest reaches up behind the bar by exactly its height
       new ResizeObserver(() => app.style.setProperty('--cmd-h', `${cmd.offsetHeight}px`)).observe(cmd);
       app.append(fab);

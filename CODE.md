@@ -776,5 +776,11 @@ Im Etappenplan war das 0.48.3.
 - **reader-nlab.js** (`prepareNlab`, vor reader-html.js): Das nLab schreibt itex, nicht LaTeX; `itexToTex` übersetzt (`\array`, `\underoverset`, Buchstabenfolgen aufrecht, nackte Argumente). Was die Seite sonst per Skript macht, passiert hier: Nummern der Abschnitte, Definitionen und Gleichungen, Texte der Verweise. Definitionen, Sätze, Beweise werden Zitate, die mit ihrem fetten Namen beginnen; `theoremBoxes` findet sie im Markdown wieder, `boxName` im Bild, daraus entsteht der Knopf „Karte“ (reader-view.js `boxButtons`). SVG-Diagramme sind nur ein Link.
 - **Links:** `markLocal` und `goAnchor` (reader-view.js): eine andere Seite geht über `onOpenPage`, `st.readBack` in research-view.js ist der Weg zurück; ein Anker springt. Viele Namen führen zu einer Seite; nach dem Laden heißt das Werk wie die Seite, auf der es landete, und ein schon gemerkter Fund öffnet sich.
 - **Wikipedia** (reader-html.js): Die Seiten-Schnittstelle schickt die Formeln ohne `annotation`; ihre Quelle steht jetzt in `data-mw` (`body.extsrc`). Vorher fehlten z. B. in „Dirac equation“ alle Formeln. `{{math}}` (`span.texhtml`) wird über `htmlToTex` zu `$…$`.
-- Eine Formel im Satz kopiert ihr LaTeX beim Antippen (überall im Leser).
 - sw.js 0.51.0 mit nlab.js und reader-nlab.js. Tests L01 bis L06 in `loom-pruefung/tests/07-nlab.mjs`.
+
+## 0.51.1 Formeln kopieren beim Antippen (24.12.)
+
+- **tex-copy.js** (`wireTexCopy`, einmal in shell.js): ein Lauscher am Dokument für alle Formeln. `typeset` (math.js) schreibt das LaTeX in `data-tex`, die Ansichten müssen nichts tun. Der eigene Lauscher im Leser ist weg.
+- Er hört in der Fangphase (capture), damit in einer Notiz nicht zugleich der Editor aufgeht. Ausgenommen (`TAKEN`): Links, Knöpfe, Markierungen im Leser, der Editor und die Karten der Leinwand (dort wählt der Tipp die Karte). Ziehen und markierter Text kopieren nichts.
+- **iPhone:** `[data-tex]` braucht `cursor: pointer`, sonst schickt iOS keinen Klick bis zum Dokument.
+- sw.js 0.51.1 mit tex-copy.js. Tests M01 bis M05 in `loom-pruefung/tests/08-formeln.mjs`.

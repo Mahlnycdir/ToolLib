@@ -250,7 +250,7 @@ function codeBlock(code, lang, options) {
 function mathBlock(tex, options) {
   return h('div', { class: 'code-block math' },
     h('div', { class: 'code-head' }, h('span', { class: 'code-lang', text: 'LaTeX' }), copyButton(() => unmarkTex(tex), 'LaTeX', options)),
-    typeset(h('div', { class: 'math-display', dataset: { tex: unmarkTex(tex), display: '1' } }), tex, true));
+    typeset(h('div', { class: 'math-display', dataset: { display: '1' } }), tex, true));
 }
 
 function table(rows, options) {
@@ -328,7 +328,7 @@ export function inline(text, options = {}) {
       frag.append(url ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, inline(m[4], options)) : inline(m[4], options));
     } else if (m[6] != null) frag.append(h('strong', {}, inline(m[6], options)));
     else if (m[7] != null) frag.append(h('em', {}, inline(m[7], options)));
-    else if (m[8] != null) frag.append(typeset(h('span', { class: 'math-inline', title: unmarkTex(m[8]), dataset: { tex: unmarkTex(m[8]) } }), m[8], false));
+    else if (m[8] != null) frag.append(typeset(h('span', { class: 'math-inline', title: unmarkTex(m[8]) }), m[8], false));
     else if (m[9] != null) frag.append(h('a', { href: m[9], target: '_blank', rel: 'noopener noreferrer', text: m[9] }));
     else if (m[10] != null) frag.append(spotEl(m[10] === '\uE002', inline(m[11], options)));
     else if (m[13] != null) frag.append(image(m[12], m[13], options));

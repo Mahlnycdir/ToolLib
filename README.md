@@ -51,6 +51,7 @@ toollib/                 dieses Repository, öffentlich
                          formulary.js (Formelsammlung: Bereiche, Themen, Folgt aus / Führt zu, Symbole),
                          choice-box.js (offene Konventionen festlegen; Logik in services/choices.js),
                          research-view.js (Fenster Recherche: Mappen, Treffer, Fassungen und Notizen),
+                         tex-copy.js (ein Tipp auf eine Formel kopiert ihr LaTeX),
                          reader-view.js (der Leser: Gliederung, Text, Markierungen, Dein Wissen), reader-marks.js (Markierungen im Text finden),
                          library-view.js (eigene Bibliothek: Inhalt, Seite, Übernehmen), page-editor.js (Markdown mit Vorschau),
                          card-dialog.js (Kartenfenster für Auswahl und ganze Werke)
@@ -400,6 +401,7 @@ Einstellungen › Einstellungen sichern › „Als verschlüsselte Datei sichern
 - Befehlszeile (⌘K oder `/`, auf dem iPhone unten): Treffer aus dem Wissen stehen oben, darunter passende Befehle. Die Suche verzeiht Tippfehler, findet Wortanfänge und kennt englische und deutsche Namen (title, title_de, problems, problems_de, aliases, tags, Text).
 - Suche nach Problemen: Schreib, was du lösen willst, z. B. „wie kann ich eine Simulation animieren“. Füllwörter wie „wie kann ich eine“ zählen nicht, eine leichte Stammform macht „animieren“, „Animation“ und „animate“ gleich. Ein Knoten, bei dem ein einziger Problem-Satz die ganze Frage abdeckt, rückt nach oben, und der Treffer zeigt diesen Satz („Löst: …“).
 - Enter öffnet einen Knoten, ⇧ Enter oder das Kopier-Symbol kopiert ein Snippet sofort. Platzhalter wie `${x}` werden beim Kopieren zu `x`.
+- **Formeln** (0.51.1): Ein Tipp auf eine Formel kopiert ihr LaTeX, in Karten, Notizen, Seiten und im Leser. Die Formel leuchtet kurz auf. In einer Notiz öffnet ein Tipp neben die Formel den Editor.
 - Die Knoten-Ansicht zeigt den Text in der gewählten Sprache, Code und Formeln (als LaTeX) mit Kopierknopf, verwandte Knoten, die Quellen mit Link und Fundstelle sowie einen Link zur Datei auf GitHub.
 - Modul Python-Spickzettel: oben die Rezepte (Schritt für Schritt zu einem größeren Ziel), darunter alle Snippets nach Gruppen, mit Filter und Kopierknopf. Oben steht, wie viele schon geprüft sind; „Zu prüfen“ und „Geprüft“ zeigen nur diese.
 - Die Knoten-Ansicht zeigt unter dem Titel, wobei der Knoten hilft (problems in der gewählten Sprache).
@@ -577,5 +579,4 @@ Toollib heißt jetzt **Loom** und sieht aus wie der gewählte Entwurf (J5, „Wa
 - Das nLab (ncatlab.org) ist eine Quelle der Recherche, in „Paper“ und in „Lernen“ (dort im Überblick). Gesucht wird in den Titeln aller Seiten; die Liste liegt auf dem Gerät und wird alle zwei Wochen geholt. Es braucht den Holer oder den Mac-Helfer.
 - **In den Texten des nLab suchen:** der Knopf unter den Treffern. Er fragt das nLab nur, wenn du tippst, einmal je Tipp.
 - **Lesen:** Gliederung, Nummern der Definitionen und Sätze, Formeln wie bei einem arXiv-Paper. Ein Link zu einer anderen nLab-Seite öffnet sie in Loom, „Zurück“ führt zur vorigen Seite. Gezeichnete Diagramme sind ein Link zur Seite im Netz.
-- **Formeln kopieren:** eine abgesetzte Formel hat ihren Knopf, eine Formel im Satz kopierst du mit einem Tipp (in jedem Text des Lesers).
 - **Karte:** jede Definition, jeder Satz und jeder Beweis hat einen Knopf „Karte“; Titel, Art, Quelle und Link sind schon eingetragen.

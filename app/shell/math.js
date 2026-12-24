@@ -4,6 +4,7 @@
 // \html… commands do nothing. A formula KaTeX cannot read keeps its LaTeX in red.
 import { h } from '../services/ui.js';
 import { loadPref } from '../services/prefs.js';
+import { unmarkTex } from '../services/choices.js';
 
 // The macros of ENTE's paper draft and master thesis (Preamble/commands.tex), plus the parts of the physics
 // package that nodes use. Copying a formula gives the LaTeX as written, so it works in the paper unchanged.
@@ -120,8 +121,9 @@ function draw(el, tex, display) {
   el.classList.add('tex-error');
 }
 
-// Sets tex into el. Until KaTeX is there (first formula, a fraction of a second) the LaTeX shows as text.
+// Sets tex into el, which keeps the LaTeX to copy in data-tex (a tap copies it, tex-copy.js). Until KaTeX is there (first formula, a fraction of a second) the LaTeX shows as text.
 export function typeset(el, tex, display = false) {
+  el.dataset.tex = unmarkTex(tex);
   if (katex) draw(el, tex, display);
   else {
     el.textContent = tex;

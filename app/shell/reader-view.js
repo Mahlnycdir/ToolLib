@@ -238,19 +238,12 @@ export function mountReader(host, opts) {
       a.title = t('reader.localLink', { title: d.title });
     }
   }
-  inner.addEventListener('click', async (e) => {
+  inner.addEventListener('click', (e) => {
     const page = e.target.closest?.('a.rd-nlab:not(.rd-local)');
     if (page && !e.metaKey && !e.ctrlKey) {
       e.preventDefault();
       if (nlabTitle(page.href) === here()) goAnchor(new URL(page.href).hash, page.textContent);
       else opts.onOpenPage(page.href);
-      return;
-    }
-    // a formula in a line has no room for a button: a tap copies its LaTeX (display formulas have their button)
-    const tex = e.target.closest?.('.math-inline[data-tex]');
-    if (tex && !e.target.closest('a, mark, button') && !window.getSelection()?.toString()) {
-      const ok = await copyText(tex.dataset.tex);
-      toast(t(ok ? 'reader.texCopied' : 'node.copyFailed'), ok ? 'ok' : 'error');
       return;
     }
     const a = e.target.closest?.('a.rd-local');
