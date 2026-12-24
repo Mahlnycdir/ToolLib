@@ -2,7 +2,9 @@
 // An adapter builds the addresses for a search and reads the answers; research.js does the fetching.
 //   cors 'yes': the browser may read the answers directly; 'no': only through your fetcher (fetch-proxy/worker.js);
 //   'try': directly first, through the fetcher when the browser refuses.
+//   find(q, get, limit) instead of parse(): the source looks for itself (nLab).
 // All of them are free; OpenAlex wants a free key, Semantic Scholar works better with one. None gets your name.
+import { NLAB_ALL, nlabByTitle } from './nlab.js';
 import { arxivFromUrl, normArxiv, normDoi, normPmcid, normPmid, splitDoi } from './research-merge.js';
 
 const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -352,5 +354,16 @@ const doab = {
   parse: (data) => (Array.isArray(data) ? data : data?.items || []).map((it, i) => doabRecord(it, i)),
 };
 
-export const SOURCES = [openalex, crossref, arxiv, s2, europepmc, doaj, doab];
+// ------------------------------------------------------------------ nLab (0.51.0; the browser may not read it directly)
+// Its pages have no authors and no year; find() instead of parse(): the list of titles is on this device (nlab.js).
+const nlab = {
+  id: 'nlab', name: 'nLab', home: 'https://ncatlab.org', cors: 'no', gap: 2000, ttl: 86400, what: { en: 'definitions, theorems and proofs in mathematics and physics', de: 'Definitionen, Sätze und Beweise aus Mathematik und Physik' },
+  requests: (q) => (q.kind === 'text' ? [{ url: NLAB_ALL, as: 'text', once: true }] : []),
+  find: async (q, get, limit) => (await nlabByTitle(q.value, get, limit)).map((p, i) => ({
+    source: 'nlab', rank: i, title: p.title, authors: [], year: null, venue: 'nLab', type: 'page', abstract: '', cited: 0,
+    ids: { nlab: p.title }, versions: [{ kind: 'other', free: true, url: p.url, pdf: '', host: 'nLab', license: '' }],
+  })),
+};
+
+export const SOURCES = [openalex, crossref, arxiv, s2, europepmc, doaj, doab, nlab];
 export const sourceById = (id) => SOURCES.find((s) => s.id === id) || null;

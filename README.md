@@ -30,6 +30,7 @@ toollib/                 dieses Repository, öffentlich
                          search.js (Suchindex), python.js und python-host.js (Python ausführen, ein Worker mit Kobra),
                          toollib_snippets.py (baut aus Snippet, benötigten Snippets und Check ein Programm),
                          research.js (Suche über alle Quellen, Holer, Einstellungen), research-sources.js (die Quellen),
+                         nlab.js, reader-nlab.js (nLab: Titel, Volltext, Seite für den Leser),
                          research-merge.js (Fassungen zusammenführen und ordnen), research-store.js (Funde und Mappen
                          als Knoten), channel.js (Fenster sagen einander, welche Knoten sich geändert haben),
                          settings-file.js (Einstellungen als verschlüsselte Datei, 0.14.4.1),
@@ -78,7 +79,7 @@ Der Rahmen ist um eine Arbeitsweise gebaut: sammeln, festhalten, anwenden, und z
 - **Bearbeiten** (`#/src/<pfad>`): Jeder Knoten außer Funden, Mappen, Bibliotheken, Seiten, Projekten und Notizen öffnet sich so, wie er geschrieben ist, mit Vorschau daneben (iPhone: zwei Reiter). Gespeichert wird nur, wenn der Kopf lesbar ist und `type` und `title` hat; `type` bleibt.
 - **Befehlszeile ohne Eingabe**: Start und alle Werkzeuge als Kacheln, deine Projekte mit ihrem nächsten Schritt, zuletzt Geöffnetes. Alt+1 … Alt+7 springt direkt.
 - **Bibliothek** (`#/m/library`): eigenes Werkzeug statt im Fenster Recherche. Die Seite hat den Platz; „Übernehmen“ (Markierungen, Wissen, Quellen) öffnet sich daneben, „Nur die Seite“ blendet den Inhalt aus. Ein `/` am Zeilenanfang bietet Überschrift, Formel, Liste, Aufgabe, Zitat, Code, Tabelle, Verweis, Trennlinie. Die Überschriften der offenen Seite stehen im Inhalt und führen hin. Seiten ordnest du durch Ziehen (auf eine Seite: davor; auf ein Kapitel: ans Ende). Doppelklick auf ein Kapitel benennt es um.
-- **Recherche „Lernen“** (`app/services/learn.js`): Für ein Thema Überblick (Wikipedia), Einführungen und Übersichtsartikel (OpenAlex, nach „lehrt“ geordnet), Bücher (OpenAlex, Open Library), Kurse (Wikibooks, Wikiversity), Ausprobieren (GitHub) und mit dem Mac-Helfer Tutorials (SearXNG). „Paper“ fragt die sieben Paper-Quellen wie bisher; eine DOI sucht immer Paper. Wikipedia und Wikibooks liest der Leser ohne Holer. Tasten in der Trefferliste: ↑↓ oder j/k, Enter, L lesen, M merken.
+- **Recherche „Lernen“** (`app/services/learn.js`): Für ein Thema Überblick (Wikipedia, für Mathematik das nLab), Einführungen und Übersichtsartikel (OpenAlex, nach „lehrt“ geordnet), Bücher (OpenAlex, Open Library), Kurse (Wikibooks, Wikiversity), Ausprobieren (GitHub) und mit dem Mac-Helfer Tutorials (SearXNG). „Paper“ fragt die acht Quellen wie bisher; eine DOI sucht immer Paper. Wikipedia und Wikibooks liest der Leser ohne Holer. Tasten in der Trefferliste: ↑↓ oder j/k, Enter, L lesen, M merken.
 
 ## Recherche, Projekt und Schreiben als eins (0.16.0)
 
@@ -461,7 +462,7 @@ Die Formelsammlung (Modulleiste oder Befehlszeile) zeigt die Karten des Wissens:
 
 ## Recherche
 
-Das Fenster Recherche (Modulleiste, Befehlszeile oder „Paper suchen“ in der Befehlszeile) sucht Paper und Bücher in sieben offenen Quellen zugleich: OpenAlex, Crossref, arXiv, Semantic Scholar, Europe PMC (Medizin und Pflege), DOAJ (Open-Access-Zeitschriften) und DOAB (Open-Access-Bücher). Alle sind kostenlos und legal; Schattenbibliotheken fragt Toollib nicht.
+Das Fenster Recherche (Modulleiste, Befehlszeile oder „Paper suchen“ in der Befehlszeile) sucht Paper, Bücher und Seiten des nLab in acht offenen Quellen zugleich: OpenAlex, Crossref, arXiv, Semantic Scholar, Europe PMC (Medizin und Pflege), DOAJ (Open-Access-Zeitschriften) und DOAB (Open-Access-Bücher), nLab (Definitionen und Sätze der Mathematik). Alle sind kostenlos und legal; Schattenbibliotheken fragt Toollib nicht.
 
 - Eingabe: Wörter, ein Titel, eine DOI, eine arXiv-ID, eine PMID oder PMC-Nummer, eine ISBN. Eine DOI oder arXiv-ID in der Befehlszeile führt direkt hierher.
 - Toollib führt die Treffer derselben Arbeit zusammen (gleiche DOI, arXiv-ID oder PMID, sonst gleicher Titel mit gemeinsamem Autor) und ordnet ihre Fassungen: frei veröffentlicht, dann angenommene Fassung, dann Preprint, dann andere freie Kopien, zuletzt die nicht freien. Die Reihenfolge der Treffer kommt aus allen Quellen zusammen (Reciprocal Rank Fusion); freie Volltexte und die Wörter der Suche im Titel rücken nach oben.
@@ -570,3 +571,11 @@ Toollib heißt jetzt **Loom** und sieht aus wie der gewählte Entwurf (J5, „Wa
 - Solange du die Teile der Vorlage nicht von Hand geändert hast, ändert ein neuer Wert sie sofort. Selbst ergänzte Teile, Preise und Quellen bleiben immer.
 - Zahlen schreibst du, wie du willst: `1.800`, `1800`, `89,90`, `1.299,00`.
 - **Online-Tools** (`#/m/online`, in der Leiste „Online“): Tinkercad oben, darunter Kandidaten für Elektronik, 3D-Druck, Metall und Reparatur. Jedes öffnet in einem neuen Tab und lässt sich an ein Projekt hängen. Für Holz gibt es keine fremden Programme mehr, das macht die Werkstatt.
+
+## nLab (0.51.0)
+
+- Das nLab (ncatlab.org) ist eine Quelle der Recherche, in „Paper“ und in „Lernen“ (dort im Überblick). Gesucht wird in den Titeln aller Seiten; die Liste liegt auf dem Gerät und wird alle zwei Wochen geholt. Es braucht den Holer oder den Mac-Helfer.
+- **In den Texten des nLab suchen:** der Knopf unter den Treffern. Er fragt das nLab nur, wenn du tippst, einmal je Tipp.
+- **Lesen:** Gliederung, Nummern der Definitionen und Sätze, Formeln wie bei einem arXiv-Paper. Ein Link zu einer anderen nLab-Seite öffnet sie in Loom, „Zurück“ führt zur vorigen Seite. Gezeichnete Diagramme sind ein Link zur Seite im Netz.
+- **Formeln kopieren:** eine abgesetzte Formel hat ihren Knopf, eine Formel im Satz kopierst du mit einem Tipp (in jedem Text des Lesers).
+- **Karte:** jede Definition, jeder Satz und jeder Beweis hat einen Knopf „Karte“; Titel, Art, Quelle und Link sind schon eingetragen.

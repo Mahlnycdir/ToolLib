@@ -765,3 +765,16 @@ ENTE (06.12.): „online Tool Tinkercad hinzufügen … einen neuen Abschnitt On
 - **Rechnen:** `packSheets` legt mit und ohne Drehen und nimmt den Plan mit weniger Platten; Latte ohne Länge meldet `length`; `evalExpr` kennt das Dezimalkomma. „Zuschnittliste kopieren“ (`cutLines`) für den Baumarkt.
 - **Leiste:** unter 980 px Fensterhöhe rückt sie zusammen, unter 820 px ohne Gruppennamen, damit die Einstellungen sichtbar bleiben.
 - sw.js 0.50.0 mit online-view.js. Tests W07 bis W10 in `loom-pruefung/tests`; W02 bis W05 sind jetzt grün.
+
+## 0.51.0 nLab in der Recherche (24.12.)
+
+Im Etappenplan war das 0.48.3.
+
+- **Quelle** (research-sources.js `nlab`): statt `parse()` hat sie `find(q, get, limit)`; `runOne` (research.js) kennt beides. Treffer haben `ids.nlab`, damit eine nLab-Seite nie mit einem gleichnamigen Paper zusammenfällt (research-merge.js).
+- **nlab.js** (ohne Netz und ohne Browser, damit die Node-Tests es laden): Adressen (`nlabTitle`, `nlabUrl`), Titelsuche (`rankTitles`), Titelliste (`nlabTitles`: einmal in 14 Tagen `/nlab/all_pages`, liegt im Cache-Speicher `loom-nlab`), Volltext (`nlabFullText`).
+- **Höflich:** 2 s Abstand, gelesene Seiten 30 Minuten im Speicher (`fetchPage`, „Neu laden“ fragt frisch). Die robots.txt des nLab schließt `/nlab/search` und `/nlab/source` für Programme. Darum läuft der Volltext nur auf Knopfdruck und darf nie von selbst laufen (nicht aus „Lernen“, nicht aus einem Helfer); die Rohquelle holt Loom nicht. Für Helfer ist `nlabPages` da (Titelsuche).
+- **reader-nlab.js** (`prepareNlab`, vor reader-html.js): Das nLab schreibt itex, nicht LaTeX; `itexToTex` übersetzt (`\array`, `\underoverset`, Buchstabenfolgen aufrecht, nackte Argumente). Was die Seite sonst per Skript macht, passiert hier: Nummern der Abschnitte, Definitionen und Gleichungen, Texte der Verweise. Definitionen, Sätze, Beweise werden Zitate, die mit ihrem fetten Namen beginnen; `theoremBoxes` findet sie im Markdown wieder, `boxName` im Bild, daraus entsteht der Knopf „Karte“ (reader-view.js `boxButtons`). SVG-Diagramme sind nur ein Link.
+- **Links:** `markLocal` und `goAnchor` (reader-view.js): eine andere Seite geht über `onOpenPage`, `st.readBack` in research-view.js ist der Weg zurück; ein Anker springt. Viele Namen führen zu einer Seite; nach dem Laden heißt das Werk wie die Seite, auf der es landete, und ein schon gemerkter Fund öffnet sich.
+- **Wikipedia** (reader-html.js): Die Seiten-Schnittstelle schickt die Formeln ohne `annotation`; ihre Quelle steht jetzt in `data-mw` (`body.extsrc`). Vorher fehlten z. B. in „Dirac equation“ alle Formeln. `{{math}}` (`span.texhtml`) wird über `htmlToTex` zu `$…$`.
+- Eine Formel im Satz kopiert ihr LaTeX beim Antippen (überall im Leser).
+- sw.js 0.51.0 mit nlab.js und reader-nlab.js. Tests L01 bis L06 in `loom-pruefung/tests/07-nlab.mjs`.

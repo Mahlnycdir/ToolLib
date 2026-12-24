@@ -1,6 +1,10 @@
 // Reader (0.14.1): a web page -> Markdown. Readability finds the main text, Turndown writes Markdown, and formulas the
 // page carries as LaTeX (KaTeX and MathJax annotations, Wikipedia's alt text, math/tex scripts) are taken over unchanged.
+// Formulas Wikipedia writes as text ({{math}}: letters, <sub>, <sup>) become LaTeX too (0.51.0), and a page of the nLab
+// is taken as reader-nlab.js prepares it.
 // Needs a DOM (DOMParser); the libraries come from vendor/reader.js when the first page is read.
+import { nlabTitle } from './nlab.js';
+import { prepareNlab } from './reader-nlab.js';
 
 let lib = null;
 const load = async () => { lib = lib || (await import('../../vendor/reader.js')); return lib; };
@@ -22,6 +26,15 @@ const stripDisplay = (tex) => String(tex || '').trim().replace(/^\{\\(?:displays
 // Looks into one math element or container for LaTeX; returns { tex, display } or null.
 function texOf(el) {
   const tag = el.localName;
+  // 0.51.0: Wikipedia's page API sends most formulas without an annotation now; their source stands in data-mw
+  const wiki = el.matches('[typeof~="mw:Extension/math"]') ? el : el.querySelector?.('[typeof~="mw:Extension/math"]');
+  if (wiki) {
+    let src = '';
+    try { src = String(JSON.parse(wiki.getAttribute('data-mw') || '{}').body?.extsrc || '').trim(); } catch { /* the ways below */ }
+    // two words of MediaWiki that LaTeX does not know; aligned lines are always a formula of their own
+    src = src.replace(/\\(Q|C)(?![a-zA-Z])/g, '\\mathbb{$1}').replace(/\\part(?![a-zA-Z])/g, '\\partial');
+    if (src) return { tex: stripDisplay(src), display: displayOf(el) || alone(el) || /^\\begin\{(align|gather|equation)/.test(src) };
+  }
   if (tag === 'script') {
     const type = el.getAttribute('type') || '';
     return { tex: el.textContent.trim(), display: /mode=display/.test(type) };
@@ -34,7 +47,10 @@ function texOf(el) {
   if (img && /^\{\\(?:displaystyle|textstyle)/.test(img.getAttribute('alt') || '')) return { tex: stripDisplay(img.getAttribute('alt')), display: displayOf(el) };
   return null;
 }
+// a formula that is all of an indented line (":<math>…</math>.")
+const alone = (el) => el.parentElement?.localName === 'dd' && /^[\s.,;]*$/.test([...el.parentElement.childNodes].filter((n) => n !== el).map((n) => n.textContent).join(''));
 function displayOf(el) {
+  if (el.matches?.('.mwe-math-element-block')) return true;
   if (el.closest?.('.katex-display, .MathJax_Display, .mwe-math-mathml-display')) return true;
   if (el.querySelector?.('.mwe-math-mathml-display')) return true;
   const d = el.getAttribute?.('display') || el.querySelector?.('math[display]')?.getAttribute('display');
@@ -71,6 +87,74 @@ function takeEquationTables(doc, maths) {
     const p = doc.createElement('p');
     p.textContent = `${MATH_OPEN}${maths.length - 1}${MATH_CLOSE}`;
     tbl.replaceWith(p);
+  }
+}
+
+// 0.51.0: Wikipedia's {{math}} and {{mvar}} (span.texhtml) as LaTeX: slanted letters, bold, <sub> and <sup>, signs,
+// roots and fractions. null for anything else in it (a table, a line break, an unknown sign): then it stays text.
+const TEX_SIGN = Object.fromEntries(('α alpha β beta γ gamma δ delta ε varepsilon ϵ epsilon ζ zeta η eta θ theta ϑ vartheta ι iota κ kappa λ lambda μ mu µ mu ν nu ξ xi π pi ϖ varpi ρ rho ϱ varrho σ sigma ς varsigma τ tau υ upsilon φ varphi ϕ phi χ chi ψ psi ω omega '
+  + 'Γ Gamma Δ Delta Θ Theta Λ Lambda Ξ Xi Π Pi Σ Sigma Υ Upsilon Φ Phi Ψ Psi Ω Omega ∆ Delta ℏ hbar ħ hbar ℓ ell ∂ partial ∇ nabla ∞ infty ∅ varnothing ∀ forall ∃ exists ¬ neg '
+  + '× times · cdot ⋅ cdot ∗ ast ∘ circ • bullet ± pm ∓ mp ÷ div ⊗ otimes ⊕ oplus ∧ wedge ∨ vee ∩ cap ∪ cup ∖ setminus † dagger ‡ ddagger ⊥ perp ∥ parallel '
+  + '≤ leq ≥ geq ≪ ll ≫ gg ≠ neq ≡ equiv ≈ approx ≅ cong ≃ simeq ∼ sim ∝ propto ∈ in ∉ notin ∋ ni ⊂ subset ⊃ supset ⊆ subseteq ⊇ supseteq ∣ mid ∤ nmid ⊢ vdash ⊨ models '
+  + '→ to ← leftarrow ↔ leftrightarrow ⇒ Rightarrow ⇐ Leftarrow ⇔ Leftrightarrow ↦ mapsto ↑ uparrow ↓ downarrow ⟨ langle ⟩ rangle 〈 langle 〉 rangle ∑ sum ∏ prod ∫ int ∮ oint … ldots ⋯ cdots ⋮ vdots').split(' ').reduce((a, x, i, l) => (i % 2 ? a : [...a, [x, `\\${l[i + 1]}`]]), []));
+const TEX_PLAIN = { '−': '-', '′': "'", '″': "''", '‴': "'''", '{': '\\{', '}': '\\}', '%': '\\%', '#': '\\#', '&': '\\&', _: '\\_', '~': '\\sim ', '–': '\\text{–}', '¯': null, '\\': '\\setminus ' };
+const TEX_NAMES = /^(sin|cos|tan|cot|sec|csc|sinh|cosh|tanh|coth|arcsin|arccos|arctan|exp|log|ln|lim|sup|inf|max|min|det|dim|ker|hom|arg|gcd|deg|Pr)$/;
+const TEX_DOUBLE = Object.fromEntries([...'ℕNℤZℚQℝRℂCℍHℙP𝔽F𝕂K'].reduce((a, x, i, l) => (i % 2 ? a : [...a, [x, `\\mathbb{${l[i + 1]}}`]]), []));
+
+function signsToTex(text, slanted) {
+  let out = '';
+  const add = (x) => { out += /\\[a-zA-Z]+$/.test(out) && /^[a-zA-Z]/.test(x) ? ` ${x}` : x; };
+  for (const m of text.matchAll(/[a-zA-Z]+|\s+|[^]/gu)) {
+    const c = m[0];
+    if (/^[a-zA-Z]/.test(c)) add(slanted ? c : TEX_NAMES.test(c) ? `\\${c}` : `\\mathrm{${c}}`);
+    else if (/^\s/.test(c)) out += /\\mathrm\{[a-zA-Z]{2,}\}$/.test(out) ? '\\ ' : ' ';
+    else if (/[\u200b-\u200f\u2060-\u2064\ufeff]/.test(c)) continue;
+    else if (TEX_SIGN[c]) add(TEX_SIGN[c]);
+    else if (TEX_DOUBLE[c]) add(TEX_DOUBLE[c]);
+    else if (c in TEX_PLAIN) { if (TEX_PLAIN[c] == null) return null; add(TEX_PLAIN[c]); }
+    else if (/[\x21-\x7e√]/.test(c)) add(c);   // "√" waits for the bar behind it
+    else return null;
+  }
+  return out;
+}
+export function htmlToTex(el, slanted = el.classList?.contains('mvar') || false) {
+  let out = '';
+  for (const n of el.childNodes) {
+    let x = '';
+    if (n.nodeType === 3) x = signsToTex(n.nodeValue, slanted);
+    else if (n.nodeType !== 1 || /^(link|style|meta)$/.test(n.localName) || n.matches('.sr-only, sup.reference, .mw-ref')) continue;
+    else {
+      const tag = n.localName;
+      const style = n.getAttribute('style') || '';
+      const num = n.matches('.sfrac, .frac') && n.querySelector('.num');
+      const den = num && n.querySelector('.den');
+      if (num && den) { const a = htmlToTex(num, slanted); const b = htmlToTex(den, slanted); x = a == null || b == null ? null : `\\frac{${a}}{${b}}`; } else if (!/^(i|em|var|b|strong|sub|sup|span|a|small|big)$/.test(tag) || /inline-block|inline-table/.test(style)) return null;
+      else {
+        x = htmlToTex(n, /^(i|em|var)$/.test(tag) || n.matches('.mvar') ? true : slanted);
+        if (x == null) return null;
+        x = x.trim() && /^(sub|sup)$/.test(tag) ? `${tag === 'sub' ? '_' : '^'}{${x.trim()}}` : x;
+        if (/^(b|strong)$/.test(tag) && x.trim()) x = `\\mathbf{${x.replace(/^\\mathrm\{([a-zA-Z]+)\}$/, '$1')}}`;
+        // the bar over the number behind a root sign belongs to the root
+        if (/border-top|overline/.test(style)) {
+          if (/√\s*$/.test(out)) { out = out.replace(/√\s*$/, ''); x = `\\sqrt{${x.trim()}}`; } else if (x.trim()) x = `\\overline{${x.trim()}}`;
+        }
+      }
+    }
+    if (x == null) return null;
+    // TeX allows one exponent: x² with a prime behind it needs a new base
+    if (/^['^]/.test(x) && /(\^\{(?:[^{}]|\{[^{}]*\})*\}|')$/.test(out) && !(x[0] === "'" && out.endsWith("'")) && !(x[0] === '^' && out.endsWith("'"))) out += '{}';
+    if (/\\[a-zA-Z]+$/.test(out) && /^[a-zA-Z]/.test(x)) out += ' ';
+    out += x;
+  }
+  return out;
+}
+function takeTextMath(doc, maths) {
+  for (const el of doc.querySelectorAll('span.texhtml')) {
+    if (!el.isConnected || el.parentElement?.closest('span.texhtml') || el.querySelector('math, img, .mwe-math-element')) continue;
+    const tex = htmlToTex(el)?.replace(/\s+/g, ' ').trim();
+    if (!tex || tex.includes('√') || tex.length > 400) continue;
+    maths.push({ tex, display: false });
+    el.replaceWith(doc.createTextNode(`${MATH_OPEN}${maths.length - 1}${MATH_CLOSE}`));
   }
 }
 
@@ -140,18 +224,20 @@ export async function htmlToDoc(html, url) {
   const doc = parse();
   const siteTitle = doc.querySelector('meta[property="og:site_name"]')?.getAttribute('content') || '';
   const maths = [];
+  const nlab = nlabTitle(url) ? prepareNlab(doc, url) : null;
   takeEquationTables(doc, maths);
   takeMath(doc, maths);
-  takeInlineTex(doc, maths);
+  takeTextMath(doc, maths);
+  if (!nlab) takeInlineTex(doc, maths);
   for (const el of doc.querySelectorAll(JUNK)) el.remove();
   // permalink marks behind headings (Sphinx "#", MkDocs "¶", GitHub's anchor): no part of the text
   for (const el of doc.querySelectorAll('a.headerlink, a.anchor, a.anchorjs-link, a.header-anchor, a.heading-anchor, a.hash-link, a[title^="Link to this"], a[title^="Permalink"], a[aria-label^="Permalink"], a[aria-label^="Link to this"]')) el.remove();
 
   let article = null;
-  try { article = new Readability(doc.cloneNode(true), { charThreshold: 150, keepClasses: false }).parse(); } catch { article = null; }
-  let contentHtml = article?.content || '';
-  let title = (article?.title || doc.title || '').trim();
-  if (!article || (article.textContent || '').trim().length < 300) {
+  if (!nlab) try { article = new Readability(doc.cloneNode(true), { charThreshold: 150, keepClasses: false }).parse(); } catch { article = null; }
+  let contentHtml = nlab ? nlab.root.innerHTML : article?.content || '';
+  let title = (nlab?.title || article?.title || doc.title || '').trim();
+  if (nlab) { /* the text is known: nothing to look for */ } else if (!article || (article.textContent || '').trim().length < 300) {
     const main = doc.querySelector('main, article, #content, #main, .content, [role="main"]') || doc.body;
     if (main && (main.textContent || '').trim().length > (article?.textContent || '').trim().length) contentHtml = main.innerHTML;
   }
@@ -218,12 +304,16 @@ export async function htmlToDoc(html, url) {
   let md = td.turndown(contentHtml || '');
 
   // formulas back, as LaTeX
-  md = md.replace(new RegExp(`${MATH_OPEN}(\\d+)${MATH_CLOSE}`, 'g'), (all, k) => {
+  md = md.replace(new RegExp(`${MATH_OPEN}(\\d+)${MATH_CLOSE}`, 'g'), (all, k, at, whole) => {
     const f = maths[Number(k)];
     if (!f) return '';
     const tex = f.tex.replace(/\s*\n\s*/g, ' ').replace(/\$/g, '');
-    return f.display ? `\n\n$$\n${tex}\n$$\n\n` : `$${tex}$`;
+    if (!f.display) return `$${tex}$`;
+    // 0.51.0: inside a quote the formula stays inside it (every line keeps its ">")
+    const quote = whole.slice(whole.lastIndexOf('\n', at) + 1).match(/^(?:>\s?)*/)[0].replace(/\s*$/, '');
+    return `\n\n$$\n${tex}\n$$\n\n`.replace(/\n/g, `\n${quote ? `${quote} ` : ''}`);
   });
+  md = md.replace(/^(> ?)+[ \t]*$/gm, (l) => l.trimEnd()).replace(/(?:^>\n){2,}/gm, '>\n');
   md = md.replace(/^\s*\*\*\*\s*$/gm, '---').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   // the title is shown by the reader: drop it when the text starts with it
   const firstHeading = md.match(/^### (.+)\n/);
@@ -231,9 +321,9 @@ export async function htmlToDoc(html, url) {
 
   const warnings = [];
   const plainLength = md.replace(/\$\$[\s\S]*?\$\$|\$[^$]*\$/g, '').length;
-  if (plainLength < 600) warnings.push('thin');
+  if (plainLength < 600 && !nlab) warnings.push('thin');
   return {
-    title, byline: article?.byline || '', site: article?.siteName || siteTitle, lang: article?.lang || doc.documentElement.lang || '',
+    title, byline: article?.byline || '', site: nlab ? 'nLab' : article?.siteName || siteTitle, lang: article?.lang || doc.documentElement.lang || '',
     markdown: md, abstract: '', references: [], via: 'html', warnings, stats: { formulas: maths.length, characters: md.length },
   };
 }

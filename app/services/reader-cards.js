@@ -127,7 +127,7 @@ export function knowledgeFor(query, { skip = '', limit = 6 } = {}) {
 
 // The cards and snippets made from this work: they name its link, DOI or arXiv id in their sources.
 export function madeFrom(work, clipPath = '') {
-  const keys = [work.url, work.ids?.doi && `https://doi.org/${work.ids.doi}`, work.ids?.arxiv && `https://arxiv.org/abs/${work.ids.arxiv}`]
+  const keys = [work.url, work.type === 'page' && work.versions?.[0]?.url, work.ids?.doi && `https://doi.org/${work.ids.doi}`, work.ids?.arxiv && `https://arxiv.org/abs/${work.ids.arxiv}`]
     .filter(Boolean).map((u) => u.toLowerCase());
   const doi = work.ids?.doi || '';
   return allNodes().filter((d) => isKnowledge(d, clipPath) && d.type !== 'clip'

@@ -1,5 +1,5 @@
 // Learning a subject (0.15.1): papers alone rarely teach it. For one query this asks, side by side, for what gets
-// you started: an overview (Wikipedia), introductions, lecture notes and reviews (OpenAlex), free books (OpenAlex,
+// you started: an overview (Wikipedia, for mathematics the nLab), introductions, lecture notes and reviews (OpenAlex), free books (OpenAlex,
 // Open Library), courses and textbooks on the web (Wikibooks, Wikiversity), things to try (GitHub) and, with the Mac
 // helper, tutorials on the web (SearXNG). Each part reports by itself; a part that fails is left out.
 //   groups: overview, intro, books, courses, practice, web
@@ -9,11 +9,12 @@ import { loadPref, savePref } from './prefs.js';
 import { getLang } from '../i18n/i18n.js';
 import { sourceById } from './research-sources.js';
 import { mergeRecords, titleTokens } from './research-merge.js';
-import { canWebSearch, getFor, helperReady, researchSettings, webSearch } from './research.js';
+import { canWebSearch, getFor, hasFetcher, helperReady, nlabPages, researchSettings, webSearch } from './research.js';
 
 export const LEARN_GROUPS = ['overview', 'intro', 'books', 'courses', 'practice', 'web'];
 export const LEARN_SOURCES = [
   { id: 'wikipedia', name: 'Wikipedia', groups: ['overview'] },
+  { id: 'nlab', name: 'nLab', groups: ['overview'] },
   { id: 'openalex', name: 'OpenAlex', groups: ['intro', 'books'] },
   { id: 'openlibrary', name: 'Open Library', groups: ['books'] },
   { id: 'wikibooks', name: 'Wikibooks', groups: ['courses'] },
@@ -129,6 +130,9 @@ export function learnSearch(raw, { onUpdate } = {}) {
     if (!a.length && !b.length) throw new Error('Wikipedia');
     return { overview: { items: [...a, ...b] } };
   }));
+  if (learnOn('nlab') && hasFetcher()) jobs.push(part(['overview'], async () => ({
+    overview: { items: (await nlabPages(query, { signal: ctrl.signal, limit: 3 })).map((r) => ({ title: r.title, url: r.versions[0].url, content: '' })) },
+  })));
   if (learnOn('openalex')) jobs.push(part(['intro'], async () => {
     const r = await openalex(query, ctrl.signal);
     groups.books = { ...groups.books, state: groups.books.state === 'off' ? 'done' : groups.books.state, works: r.books };

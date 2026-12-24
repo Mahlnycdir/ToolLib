@@ -32,9 +32,9 @@ export function planFor(work, version = null) {
 }
 
 // ------------------------------------------------------------------ reading
-async function readStep(step, { signal, onStatus }) {
+async function readStep(step, { signal, onStatus, fresh }) {
   onStatus?.({ step: 'fetch', via: step.via, url: step.url });
-  const page = await fetchPage(step.url, { signal, keep: true, onProgress: (got, total) => onStatus?.({ step: 'fetch', via: step.via, url: step.url, got, total }) });
+  const page = await fetchPage(step.url, { signal, fresh, keep: true, onProgress: (got, total) => onStatus?.({ step: 'fetch', via: step.via, url: step.url, got, total }) });
   // a PDF the Mac helper kept: its place in your PDF folder (0.14.4)
   const done = { url: step.url, finalUrl: page.finalUrl, fetched: today(), ...(page.savedAs ? { file: page.savedAs, fileSha1: page.sha1 } : {}) };
   onStatus?.({ step: 'convert', via: step.via });
@@ -73,11 +73,11 @@ async function readStep(step, { signal, onStatus }) {
 }
 
 // Tries the steps in order; the first that gives text wins. A failed first step is told (the reader shows it).
-export async function readWork(plan, { signal, onStatus } = {}) {
+export async function readWork(plan, { signal, onStatus, fresh = false } = {}) {
   let first = null;
   for (const step of plan.steps) {
     try {
-      const doc = await readStep(step, { signal, onStatus });
+      const doc = await readStep(step, { signal, onStatus, fresh });
       if (first && step !== plan.steps[0]) doc.warnings = [...(doc.warnings || []), `fallback:${first.code}`];
       return doc;
     } catch (e) {

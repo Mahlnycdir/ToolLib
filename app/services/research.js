@@ -8,6 +8,7 @@
 // helper for a page as Chromium shows it after its scripts ran.
 import { loadPref, savePref } from './prefs.js';
 import { SOURCES, sourceById } from './research-sources.js';
+import { nlabFullText, nlabTitle } from './nlab.js';
 import { absorb, mergeRecords, parseQuery } from './research-merge.js';
 
 const LIMIT = 15;
@@ -179,6 +180,7 @@ export async function getFor(src, req, { settings = researchSettings(), signal, 
   if (!fresh && hit && Date.now() - hit.time < CACHE_MS) return hit.data;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new ResearchError('offline');
   await wait(src, signal);
+  const remember = (data) => { if (!req.once) cache.set(req.url, { time: Date.now(), data }); };   // once: who asked keeps it
   const headers = { Accept: req.as === 'text' ? 'application/atom+xml, application/xml, text/xml, */*' : 'application/json', ...(req.headers || {}) };
   const t = timed(signal, TIMEOUT_MS);
   try {
@@ -188,7 +190,7 @@ export async function getFor(src, req, { settings = researchSettings(), signal, 
       try {
         const res = await fetch(req.url, { headers, signal: t.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
         data = await readAnswer(res, req, '', src);
-        cache.set(req.url, { time: Date.now(), data });
+        remember(data);
         return data;
       } catch (e) {
         if (t.signal.aborted) throw t.signal.reason instanceof ResearchError ? t.signal.reason : new ResearchError('aborted');
@@ -207,7 +209,7 @@ export async function getFor(src, req, { settings = researchSettings(), signal, 
       if (res) {
         data = await readAnswer(res, req, 'helper', src);
         blocked.delete(src.id);
-        cache.set(req.url, { time: Date.now(), data });
+        remember(data);
         return data;
       }
     }
@@ -224,7 +226,7 @@ export async function getFor(src, req, { settings = researchSettings(), signal, 
       throw new ResearchError('worker', { detail: 'unreachable' });
     }
     data = await readAnswer(res, req, 'worker', src);
-    cache.set(req.url, { time: Date.now(), data });
+    remember(data);
     return data;
   } finally {
     t.done();
@@ -233,12 +235,28 @@ export async function getFor(src, req, { settings = researchSettings(), signal, 
 
 // ------------------------------------------------------------------ pages and files for the reader
 const PAGE_TIMEOUT_MS = 120 * 1000;
-const hostGap = (host) => (/(^|\.)arxiv\.org$/.test(host) ? 3100 : 400);
+const hostGap = (host) => (/(^|\.)arxiv\.org$/.test(host) ? 3100 : /(^|\.)ncatlab\.org$/.test(host) ? 2000 : 400);
+// 0.51.0: pages of the nLab you just read stay for a while: going from page to page and back asks each one once
+const pages = new Map();   // url -> { time, page }
+const PAGES_MS = 30 * 60 * 1000;
 
 // A page, a PDF or an arXiv source: { bytes, finalUrl, contentType, via, savedAs, sha1 }. Through your Mac helper when
 // it answers, else your fetcher; without either only sites that allow it (CORS) answer. keep: the helper keeps a PDF
 // in your PDF folder (savedAs: its path there). onProgress(received, total) while the body comes in.
-export async function fetchPage(url, { signal, settings = researchSettings(), onProgress, keep = false } = {}) {
+// fresh: ask again, also when the page is still here.
+export async function fetchPage(url, { fresh = false, ...opts } = {}) {
+  const key = nlabTitle(url) ? url.replace(/#.*$/, '') : '';
+  const hit = key && pages.get(key);
+  if (hit && !fresh && Date.now() - hit.time < PAGES_MS) return hit.page;
+  const page = await fetchOne(url, opts);
+  if (key) {
+    pages.delete(key);
+    pages.set(key, { time: Date.now(), page });
+    if (pages.size > 20) pages.delete(pages.keys().next().value);
+  }
+  return page;
+}
+async function fetchOne(url, { signal, settings = researchSettings(), onProgress, keep = false } = {}) {
   let host = '';
   try {
     const u = new URL(url);
@@ -281,7 +299,7 @@ export async function fetchPage(url, { signal, settings = researchSettings(), on
     } else if (hasWorker(settings)) {
       via = 'worker';
       try {
-        res = await fetch(`${settings.worker}/fetch?url=${encodeURIComponent(url)}`, { headers: { Accept: '*/*', 'X-Toollib-Token': settings.token }, signal: t.signal, credentials: 'omit', cache: 'no-store' });
+        res = await fetch(`${settings.worker}/fetch?url=${encodeURIComponent(url)}${nlabTitle(url) ? '&ttl=3600' : ''}`, { headers: { Accept: '*/*', 'X-Toollib-Token': settings.token }, signal: t.signal, credentials: 'omit', cache: 'no-store' });
       } catch {
         if (t.signal.aborted) throw t.signal.reason instanceof ResearchError ? t.signal.reason : new ResearchError('aborted');
         throw new ResearchError('worker', { detail: 'unreachable' });
@@ -421,7 +439,11 @@ export function startSearch(raw, { onUpdate, only } = {}) {
     if (blocked.has(src.id) && !(await helperReady(settings))) { status[src.id] = { state: 'error', n: 0, error: 'blocked', status: 403 }; return; }
     try {
       let n = 0;
-      for (const req of reqs) {
+      if (src.find) {
+        const found = await src.find(query, (req) => getFor(src, req, { settings, signal: ctrl.signal }), LIMIT);
+        n = found.length;
+        records.push(...found);
+      } else for (const req of reqs) {
         const data = await getFor(src, req, { settings, signal: ctrl.signal });
         const found = src.parse(data, req);
         n += found.length;
@@ -487,6 +509,12 @@ export async function findVersions(work, { onUpdate, signal, settings = research
   }));
   return { work: current, added, failed };
 }
+
+// ------------------------------------------------------------------ the nLab (0.51.0)
+const askNlab = (signal) => (req) => getFor(sourceById('nlab'), req, { signal });
+export const nlabPages = (q, { signal, limit = 5 } = {}) => sourceById('nlab').find({ kind: 'text', value: q }, askNlab(signal), limit);
+// Its full text: only on a press of yours, see nlab.js.
+export const searchNlabText = (q, { signal } = {}) => nlabFullText(q, askNlab(signal));
 
 // ------------------------------------------------------------------ settings test
 // One line per check: { id, status: 'ok'|'warn'|'fail'|'info', key, vars }. onLine(lines) after every answer.
@@ -558,6 +586,7 @@ export async function testResearch(onLine, { only = '' } = {}) {
   probe('europepmc', { url: 'https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=nursing&format=json&pageSize=1', as: 'json' }, 'research.test.ok');
   probe('doaj', { url: 'https://doaj.org/api/search/articles/physics?pageSize=1', as: 'json' }, 'research.test.ok');
   probe('doab', { url: 'https://directory.doabooks.org/rest/search?query=physics&expand=metadata&limit=1', as: 'json' }, 'research.test.ok');
+  probe('nlab', { url: 'https://ncatlab.org/nlab/show/category', as: 'text' }, 'research.test.ok');
   await Promise.all(checks);
   return lines;
 }

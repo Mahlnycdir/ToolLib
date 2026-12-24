@@ -90,6 +90,7 @@ function shareAuthor(a, b) {
 export function sameWork(a, b) {
   if (a.ids.arxiv && b.ids.arxiv && a.ids.arxiv !== b.ids.arxiv) return false;
   if (a.ids.pmid && b.ids.pmid && a.ids.pmid !== b.ids.pmid) return false;
+  if ((a.ids.nlab || '') !== (b.ids.nlab || '')) return false;   // a page of the nLab is no copy of a paper with its title
   const ta = titleTokens(a.title);
   const tb = titleTokens(b.title);
   if (ta.length < 2 || tb.length < 2) return false;
@@ -187,7 +188,7 @@ function combine(group) {
   const versions = orderVersions(group.flatMap((r) => (r.versions || []).map((v) => ({ ...v, via: [r.source] }))));
   const type = pick((r) => (r.type && r.type !== 'other' && r.type !== 'preprint' ? r.type : null)) || pick((r) => r.type) || 'other';
   return {
-    key: ids.doi ? `doi:${ids.doi}` : ids.arxiv ? `arxiv:${ids.arxiv}` : ids.pmid ? `pmid:${ids.pmid}` : `t:${titleTokens(sorted[0].title).join('-')}`,
+    key: ids.doi ? `doi:${ids.doi}` : ids.arxiv ? `arxiv:${ids.arxiv}` : ids.pmid ? `pmid:${ids.pmid}` : ids.nlab ? `nlab:${ids.nlab}` : `t:${titleTokens(sorted[0].title).join('-')}`,
     title: pick((r) => r.title) || '',
     authors,
     year: published?.year || (years.length ? Math.min(...years) : null),

@@ -4,7 +4,7 @@
 // collect; a run through a website and the PDF inbox of the Mac are one entry each. On the iPhone the list and what
 // you picked take turns. "Read" turns the whole window into the reader; "Own window" opens it alone (?solo=1).
 // 0.35.0 "Recherche neu" (design board R): four tasks as tiles on top, each with one sentence, and one surface each:
-//   Suchen         papers and books in seven sources (or learning a subject): the sources as dots with their hits,
+//   Suchen         papers, books and the nLab in eight sources (or learning a subject): the sources as dots with their hits,
 //                  "nur freie Volltexte", merged hits with marks (free, cited n×, kept), on the right the work with
 //                  Lesen · Behalten · Karte daraus and what it already hangs on
 //   Lesen          an address, an arXiv id or a DOI straight into the reader (Wikipedia, Wikibooks, arXiv with all
@@ -19,7 +19,7 @@ import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { SOURCES, sourceById } from '../services/research-sources.js';
 import { bestFree, rankWorks, parseQuery, webUrl } from '../services/research-merge.js';
-import { canWebSearch, findVersions, hasFetcher, helperReady, helperState, researchSettings, setSourceOn, sourceOn, startSearch, webSearch } from '../services/research.js';
+import { canWebSearch, findVersions, hasFetcher, helperReady, helperState, researchSettings, searchNlabText, setSourceOn, sourceOn, startSearch, webSearch } from '../services/research.js';
 import { importInbox, onInbox, openOriginal } from '../services/pdf-inbox.js';
 import { clipFor, clipsIn, deleteClips, deleteFolder, dissolveFolder, folders, keepWork, orphanPages, runPages, updateClipVersions, workFromClip } from '../services/research-store.js';
 import { mark } from '../services/trail.js';
@@ -32,6 +32,7 @@ import { planFor } from '../services/reader.js';
 import { mountReader } from './reader-view.js';
 import { createFromWork } from './card-dialog.js';
 import { crawlState, onCrawl, pageWork, parseStart } from '../services/crawl.js';
+import { nlabTitle } from '../services/nlab.js';
 import { crawlDialog, crawlPanel, pageTree } from './crawl-view.js';
 import { projectAccent } from './projects-view.js';
 import { ownHelp } from './problem-ui.js';
@@ -67,6 +68,8 @@ const st = {
   address: '',           // an address in the search field (0.14.3): go through the website or read the page
   web: null,             // the same search on the web through SearXNG (0.14.4): { query, state, results, error }
   mode: loadPref('research.mode', 'learn'),   // learn | papers (0.15.1): what a search of words looks for first
+  nlab: null,            // the full text of the nLab, after a press on its button (0.51.0): { query, state, total, pages }
+  readBack: [],          // the pages you came from by links of the nLab: "Back" goes through them (0.51.0)
   learn: null,           // { query, groups, finished }: the search for learning
   learnSearch: null,
   webPdf: new Map(),     // key of a work -> { state, results }: "Search the web for a PDF"
@@ -120,7 +123,7 @@ export function errorText(id, code, status = '') {
   const text = t(own, { status: status || '' });
   return (text !== own ? text : t(`research.err.${code}`, { status: status || '' })).replace(/\s+/g, ' ').trim();
 }
-export const versionLabel = (v) => `${t(KIND_LABEL[v.kind] || KIND_LABEL.other)} · ${t(v.free ? 'research.free' : 'research.paid')}`;
+export const versionLabel = (v) => `${t(nlabTitle(v.url) ? 'nlab.page' : KIND_LABEL[v.kind] || KIND_LABEL.other)} · ${t(v.free ? 'research.free' : 'research.paid')}`;
 const LEARN_ICON = { overview: 'globe', intro: 'sparkle', books: 'book', courses: 'list', practice: 'code', web: 'search' };
 const authorLine = (a, n = 3) => (a.length > n ? `${a.slice(0, n).join(', ')} ${t('research.etal')}` : a.join(', '));
 const currentFolder = () => folders().find((f) => f.path === st.folder) || null;
@@ -208,7 +211,7 @@ export function renderResearch(main) {
   const form = h('form', { class: 'rs-search', role: 'search' }, input, go);
   form.addEventListener('submit', (e) => { e.preventDefault(); run(input.value); input.blur(); });
   // Learn or papers (0.15.1): learning asks for overviews, introductions, books, courses and code; papers asks the
-  // seven paper sources. The choice stays; switching runs the same words in the other way.
+  // eight sources. The choice stays; switching runs the same words in the other way.
   const modes = h('div', { class: 'segmented small rs-mode', role: 'group', 'aria-label': t('research.mode') });
   const drawModes = () => modes.replaceChildren(...['learn', 'papers'].map((m) => {
     const b = h('button', { type: 'button', class: st.mode === m ? 'on' : '', 'aria-pressed': String(st.mode === m), dataset: { mode: m } }, iconEl(m === 'learn' ? 'sparkle' : 'file'), h('span', { text: t(`research.mode.${m}`) }));
@@ -436,6 +439,8 @@ export function renderResearch(main) {
 
   // ---------------------------------------------------------------- the reader (0.14.1)
   let reading = null;
+  // from a page of the nLab to the next: "Back" leads to the one before, not out of the reader
+  const onward = () => { if (st.read && nlabTitle(st.read.work.versions?.[0]?.url)) st.readBack = [...st.readBack, st.read].slice(-30); };
   function showReader() {
     reading?.destroy();
     reading = null;
@@ -443,22 +448,24 @@ export function renderResearch(main) {
     readerHost.replaceChildren();
     root.dataset.mode = st.read ? 'read' : '';
     if (!st.read) return;
-    const { work, version } = st.read;
+    const { work, version, anchor } = st.read;
     reading = mountReader(readerHost, {
-      work, version, folderPath: '', query: st.result?.query.text || st.query || '',
-      onBack: closeReader,
+      work, version, anchor, folderPath: '', query: st.result?.query.text || st.query || '',
+      onBack: () => { const last = st.readBack.pop(); if (last) openReader(last.work, last.version); else closeReader(); },
+      onOpenPage: (url) => { onward(); openReader(pageWork(url), null, new URL(url).hash); },
       // a reference searched from the reader: the search runs here, also when you came from the library or your pages
       // (0.30.1, ENTE: "Search in Research" led back to the library and nothing else happened)
       onSearch: async (term) => { await closeReader({ stay: true }); input.value = term; run(term); },
       // a link to another page you went through (0.14.3) opens that page here
       onOpenClip: async (path) => {
         const next = await workFromClip(path).catch(() => null);
-        if (next) { st.kept = next; st.selected = null; openReader(next); }
+        if (next) { onward(); st.kept = next; st.selected = null; openReader(next); }
       },
       onChange: () => { if (view?.root.isConnected) drawList(); },
     });
   }
   async function closeReader({ stay = false } = {}) {
+    st.readBack = [];
     const clipPath = st.read?.work.clip?.path || (st.read && clipFor(st.read.work)?.path) || '';
     if (clipPath) mark('read', { path: clipPath, title: st.read.work.title });
     st.read = null;
@@ -470,10 +477,10 @@ export function renderResearch(main) {
     if (st.kept?.clip && clipPath === st.kept.clip.path) { try { st.kept = await workFromClip(clipPath) || st.kept; } catch { /* keep what is shown */ } }
     view.drawAll();
   }
-  function openReader(work, version = null) {
+  function openReader(work, version = null, anchor = '') {
     const kept = work.clip?.path || clipFor(work)?.path;
     if (kept) mark('read', { path: kept, title: work.title });
-    st.read = { work, version };
+    st.read = { work, version, anchor };
     showReader();
   }
   // A clip node or your pages hand over a path ("Read" there): open the reader on it here.
@@ -641,7 +648,7 @@ export function renderResearch(main) {
       const own = ownHelp(st.query, { go: (hash) => { location.hash = hash; } });
       if (own) list.append(h('li', { class: 'rs-own' }, own));
     }
-    if (learning()) { drawLearn(); return; }
+    if (learning()) { drawLearn(); if (st.learn?.finished) appendNlab(st.learn.query, learnOn('nlab')); return; }
     if (!st.result) {
       list.append(h('li', { class: 'rs-empty' }, h('p', { text: t('research.intro') }),
         h('ul', { class: 'muted small' }, ['research.example.topic', 'research.example.doi', 'research.example.arxiv', 'research.example.pmid'].map((k) => h('li', { text: t(k) })))));
@@ -650,12 +657,42 @@ export function renderResearch(main) {
     const works = shownWorks();
     if (!works.length) {
       list.append(h('li', { class: 'rs-empty muted', text: st.result.finished ? t(st.onlyFree && st.result.works.length ? 'research.noneFree' : 'research.none') : t('research.searching') }));
+      if (st.result.finished) appendNlab(st.query, sourceOn('nlab'));
       appendWeb();
       return;
     }
     for (const w of works.slice(0, 80)) list.append(hitRow(w));
     if (!st.result.finished) list.append(h('li', { class: 'rs-empty muted small' }, iconEl('refresh', 'spin'), h('span', { text: ` ${t('research.more')}` })));
+    else appendNlab(st.query, sourceOn('nlab'));
     appendWeb();
+  }
+
+  // ---------------------------------------------------------------- the full text of the nLab (0.51.0)
+  // The hits above come from its titles. Its own search in the texts runs only when you press (its robots.txt closes it
+  // to programs): one request per press.
+  function appendNlab(q, on) {
+    if (!on || !q || !hasFetcher() || parseQuery(q).kind !== 'text') return;
+    const x = st.nlab?.query === q ? st.nlab : null;
+    if (!x || x.state === 'error') {
+      const b = h('button', { type: 'button', class: 'btn small rs-nlab-go' }, iconEl('search'), h('span', { text: t('nlab.full') }));
+      b.addEventListener('click', async () => {
+        st.nlab = { query: q, state: 'busy', total: 0, pages: [] };
+        drawList();
+        let next;
+        try { next = { query: q, state: 'done', ...(await searchNlabText(q)) }; } catch (e) { next = { query: q, state: 'error', why: errorText('nlab', e?.code || 'network', e?.status), total: 0, pages: [] }; }
+        if (st.nlab?.query !== q) return;   // you asked something else meanwhile
+        st.nlab = next;
+        if (view?.root.isConnected) view.drawList();
+      });
+      list.append(h('li', { class: 'rs-empty rs-nlab' }, b, h('p', { class: `small ${x ? 'warn-text' : 'muted'}`, text: x ? `nLab: ${x.why}` : t('nlab.full.hint') })));
+      return;
+    }
+    list.append(h('li', { class: 'rs-web-head rs-nlab-head' }, iconEl('sigma'), h('strong', { text: t('nlab.full.title') }),
+      x.state === 'busy' ? iconEl('refresh', 'spin') : h('span', { class: 'rs-count', text: String(x.total) })));
+    if (x.state !== 'done') return;
+    if (!x.pages.length) list.append(h('li', { class: 'rs-empty muted small', text: t('nlab.full.none') }));
+    for (const p of x.pages) list.append(webRow({ title: p.title, url: p.url, content: '' }, { crawl: false }));
+    if (x.total > x.pages.length) list.append(h('li', { class: 'rs-empty muted small', text: t('nlab.full.more', { n: x.pages.length, total: x.total }) }));
   }
 
   // ---------------------------------------------------------------- learning a subject (0.15.1)
@@ -724,7 +761,7 @@ export function renderResearch(main) {
   const isKept = (clip) => { if (!clip) return false; const p = focusProject(); return !p || keptIn(clip.slug).some((x) => x.path === p.path); };
 
   function webRow(r, { crawl: canCrawl = true, overview = false } = {}) {
-    const host = hostOf(r.url) || r.url;
+    const host = nlabTitle(r.url) ? 'nLab' : hostOf(r.url) || r.url;
     const work = webWork(r);
     const on = st.web1?.url === r.url;
     const row = h('li', { class: `rs-hit rs-web${overview ? ' rs-overview' : ''}${on ? ' on' : ''}`, dataset: { url: r.url } },

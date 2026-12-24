@@ -19,6 +19,7 @@ import { announce, onAnnounce, post } from './channel.js';
 import { createFolder } from './research-store.js';
 import { composeBody, parseBody } from './reader.js';
 import { loadPref } from './prefs.js';
+import { nlabTitle, nlabUrl } from './nlab.js';
 
 const DIR = '/crawls';
 const LOCK = 'toollib-crawl';
@@ -950,11 +951,14 @@ export function clipByUrl(href) {
 
 // A single page as a work for the reader ("only this page").
 export function pageWork(url) {
+  // 0.51.0: a page of the nLab has a name, and one address however the link to it was written
+  const name = nlabTitle(url);
+  if (name) url = nlabUrl(name);
   const u = new URL(url);
-  const site = bareHost(u.hostname);
+  const site = name ? 'nLab' : bareHost(u.hostname);
   const pdf = isPdfUrl(url);
   return {
-    key: `url:${urlKey(url)}`, title: `${site}${u.pathname === '/' ? '' : u.pathname}`, authors: [], year: null, venue: site, type: 'page', abstract: '', cited: 0,
+    key: `url:${urlKey(url)}`, title: name || `${site}${u.pathname === '/' ? '' : u.pathname}`, authors: [], year: null, venue: site, type: 'page', abstract: '', cited: 0,
     ids: { doi: '', arxiv: '', pmid: '', pmcid: '', openalex: '', isbn: [] }, free: true, sources: [], ranks: {},
     versions: [{ kind: 'other', free: true, url, pdf: pdf ? url : '', host: site, license: '', via: [] }],
   };

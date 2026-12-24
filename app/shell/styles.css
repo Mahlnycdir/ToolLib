@@ -850,6 +850,10 @@ table.symbols td:first-child { white-space: nowrap; }
 .rd-inner img { max-width: 100%; height: auto; }
 .rd-inner table { display: block; overflow-x: auto; max-width: 100%; }
 .rd-inner blockquote { margin: 1em 0; padding: 2px 14px; border-left: 3px solid var(--border); color: color-mix(in srgb, var(--fg) 88%, var(--mix)); }
+.rd-inner blockquote.rd-box { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 5%, transparent); border-radius: 0 10px 10px 0; padding: 10px 14px 4px; color: var(--fg); }   /* 0.51.0: a definition or theorem of the nLab */
+.rd-box-card { float: right; margin: 0 0 6px 10px; }
+.rd-inner .math-inline[data-tex] { cursor: copy; }
+.rd-inner a .math-inline[data-tex] { cursor: inherit; }
 .rd-refs { margin-top: 2.5em; border-top: 1px solid var(--border); font-size: 0.9em; }
 .rd-refs p { margin: 0.5em 0; }
 .rd-outline-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
