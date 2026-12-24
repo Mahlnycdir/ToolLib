@@ -12,7 +12,8 @@
 import { h, toast, promptDialog, confirmDialog, actionSheet, debounce, loadPref, savePref, modal, copyText, openSheet } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { allNodes, nodeByPath, nodeBySlug, searchNodes } from '../services/search.js';
+import { filterBar } from './filter-bar.js';
+import { allNodes, nodeByPath, nodeBySlug } from '../services/search.js';
 import { getNode } from '../services/nodes.js';
 import { keepText } from '../services/drafts.js';
 import { cleanPart, keepNotes } from '../services/md-parts.js';
@@ -680,10 +681,11 @@ function knowledgePicker(p, ctx, section = null) {
   const input = h('input', { class: 'field', type: 'search', placeholder: t('project.fromKnowledge'), 'aria-label': t('project.fromKnowledge'), autocapitalize: 'off', spellcheck: 'false' });
   const list = h('ul', { class: 'members suggestions' });
   const has = new Set(p.links);
+  const bar = filterBar({ place: 'pick', once: true, onChange: () => draw() });   // 0.52.0
   let changed = false;
   const draw = () => {
     const query = input.value.trim() || `${p.title} ${p.goal}`.trim();
-    const hits = searchNodes(query, { limit: 12, filter: (n) => n && !n.conflict && n.type !== 'project' && !has.has(n.slug) && !(n.type === 'clip' && n.run) && n.path !== path });
+    const { hits } = bar.find(query, { limit: 12, filter: (n) => n && !n.conflict && n.type !== 'project' && !has.has(n.slug) && !(n.type === 'clip' && n.run) && n.path !== path });
     list.replaceChildren(...(hits.length ? hits.map((n) => {
       const add = h('button', { type: 'button', class: 'btn small member-add', 'aria-label': `${t('project.add')}: ${nodeTitle(n, lang)}` }, iconEl('plus'), h('span', { text: t('project.add') }));
       add.addEventListener('click', async () => {
@@ -696,11 +698,11 @@ function knowledgePicker(p, ctx, section = null) {
       });
       return h('li', { class: 'member' }, h('span', { class: 'member-main' }, typeTile(n.type, 'small'),
         h('span', { class: 'member-text' }, h('span', { class: 'member-title', text: nodeTitle(n, lang) }), h('span', { class: 'muted small member-lead', text: typeLabel(n.type) }))), add);
-    }) : [h('li', { class: 'muted small', text: t(input.value.trim() ? 'project.fromKnowledge.none' : 'project.fromKnowledge.empty') })]));
+    }) : [h('li', {}, bar.none(t(input.value.trim() ? 'project.fromKnowledge.none' : 'project.fromKnowledge.empty')))]));
   };
   input.addEventListener('input', debounce(draw, 150));
   draw();
-  modal({ title: section ? t('board.add.into', { section: sectionTitle(section) }) : t('project.fits'), body: h('div', { class: 'project-suggest' }, input, list), actions: [{ label: t('action.close'), value: true, kind: 'primary' }], onOpen: () => setTimeout(() => input.focus(), 60) })
+  modal({ title: section ? t('board.add.into', { section: sectionTitle(section) }) : t('project.fits'), body: h('div', { class: 'project-suggest' }, input, bar.el, list), actions: [{ label: t('action.close'), value: true, kind: 'primary' }], onOpen: () => setTimeout(() => input.focus(), 60) })
     .then(() => { if (changed) redraw(); });
 }
 
@@ -925,20 +927,23 @@ function pinPicker(p, ctx) {
   const { path, redraw } = ctx;
   const input = h('input', { class: 'field', type: 'search', placeholder: t('pins.search'), 'aria-label': t('pins.search'), autocapitalize: 'off', spellcheck: 'false' });
   const list = h('ul', { class: 'members' });
+  const bar = filterBar({ place: 'pick', once: true, onChange: () => draw() });   // 0.52.0
   let changed = false;
   const draw = () => {
     const q = input.value.trim();
     const own = projectNodes(p.links).filter((n) => ['formula', 'definition', 'theorem', 'term', 'snippet', 'convention', 'recipe'].includes(n.type) && !p.pins.includes(n.slug));
-    const hits = q ? searchNodes(q, { limit: 12, filter: (n) => n && !n.conflict && !p.pins.includes(n.slug) && n.type !== 'project' }) : own.slice(0, 12);
+    // without words: the cards of the project; a filter alone looks through everything
+    const found = bar.find(q, { limit: 12, filter: (n) => n && !n.conflict && !p.pins.includes(n.slug) && n.type !== 'project' });
+    const hits = q || found.on ? found.hits : own.slice(0, 12);
     list.replaceChildren(...(hits.length ? hits.map((n) => {
       const b = h('button', { type: 'button', class: 'btn small' }, iconEl('bookmark'), h('span', { text: t('board.pin') }));
       b.addEventListener('click', async () => { b.disabled = true; await addToProject(path, [n.slug]); await setPinned(path, n.slug, true); p.pins.push(n.slug); changed = true; b.replaceChildren(iconEl('check')); });
       return h('li', { class: 'member' }, h('span', { class: 'member-main' }, typeTile(n.type, 'small'), h('span', { class: 'member-text' }, h('span', { class: 'member-title', text: nodeTitle(n) }), h('span', { class: 'muted small member-lead', text: typeLabel(n.type) }))), b);
-    }) : [h('li', { class: 'muted small', text: t('project.fromKnowledge.none') })]));
+    }) : [h('li', {}, bar.none(t('project.fromKnowledge.none')))]));
   };
   input.addEventListener('input', debounce(draw, 150));
   draw();
-  modal({ title: t('pins.add'), body: h('div', {}, input, list), actions: [{ label: t('action.close'), value: true, kind: 'primary' }], onOpen: () => setTimeout(() => input.focus(), 60) }).then(() => { if (changed) redraw(); });
+  modal({ title: t('pins.add'), body: h('div', {}, input, bar.el, list), actions: [{ label: t('action.close'), value: true, kind: 'primary' }], onOpen: () => setTimeout(() => input.focus(), 60) }).then(() => { if (changed) redraw(); });
 }
 
 // ------------------------------------------------------------------ the drawer: the project in focus, from anywhere

@@ -350,6 +350,7 @@ export function summary(node) {
     // where a card comes from (0.14.1): the links of its sources, so a work finds the cards made from it
     sourceUrls: (Array.isArray(m.sources) ? m.sources : []).map((s) => (s && typeof s === 'object' ? String(s.url || '') : '')).filter(Boolean),
     verified: m.verified !== false,
+    checked: m.verified === true ? 'yes' : m.verified === false ? 'no' : '',   // 0.52.0 for the filter: '' = nothing to check (a note, a project)
     conflict: node.conflict,
     error: node.error,
     code: blocks.length ? fillPlaceholders(blocks[0].code) : '',

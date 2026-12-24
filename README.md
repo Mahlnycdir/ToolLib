@@ -580,3 +580,10 @@ Toollib heißt jetzt **Loom** und sieht aus wie der gewählte Entwurf (J5, „Wa
 - **In den Texten des nLab suchen:** der Knopf unter den Treffern. Er fragt das nLab nur, wenn du tippst, einmal je Tipp.
 - **Lesen:** Gliederung, Nummern der Definitionen und Sätze, Formeln wie bei einem arXiv-Paper. Ein Link zu einer anderen nLab-Seite öffnet sie in Loom, „Zurück“ führt zur vorigen Seite. Gezeichnete Diagramme sind ein Link zur Seite im Netz.
 - **Karte:** jede Definition, jeder Satz und jeder Beweis hat einen Knopf „Karte“; Titel, Art, Quelle und Link sind schon eingetragen.
+
+## Filter in der Suche (0.52.0)
+
+- Unter jedem Suchfeld über dein Wissen steht dieselbe Leiste: **Titel**, **Probleme** und **Filter**. Nichts gewählt heißt: überall suchen.
+- **Filter** öffnet alles Weitere: Suchen in (auch „Hilft, wenn“, „Liefert“, „Braucht“ und Text), Art, Thema, Quelle, Geprüft, Enthält (Probleme, KI-Felder oder was davon fehlt). Hinter jeder Wahl steht, wie viele Treffer sie übrig lässt.
+- Es geht auch ohne Suchwort: Filter öffnen, „Formel“ und „Noch nicht“ wählen, und du siehst alle ungeprüften Formeln.
+- „Zurücksetzen“ nimmt alle Filter weg.

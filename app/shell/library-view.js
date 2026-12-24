@@ -19,6 +19,7 @@ import { ownNumbers } from '../services/library-store.js';
 import { loadClipDoc, keepWork, clipFor } from '../services/research-store.js';
 import { startSearch } from '../services/research.js';
 import { knowledgeFor } from '../services/reader-cards.js';
+import { filterBar } from './filter-bar.js';
 import { projectWorks, addToProject, loadProject, nextUp, setStepStatus, widgetsOf } from '../services/projects.js';
 import { lightButton, stepsEditor } from './steps-ui.js';
 import { mountEditor, sectionOf } from './page-editor.js';
@@ -727,12 +728,13 @@ export function mountLibrary(host, opts) {
   function drawKnow() {
     const input = h('input', { class: 'field', type: 'search', placeholder: t('reader.know.placeholder'), 'aria-label': t('reader.know.placeholder'), value: state.know });
     const list = h('div', { class: 'lb-know' });
-    sideBody.replaceChildren(input, list);
+    const bar = filterBar({ place: 'know', onChange: () => fill() });   // 0.52.0
+    sideBody.replaceChildren(input, bar.el, list);
     input.addEventListener('input', debounce(() => { state.know = input.value.trim(); fill(); }, 200));
     fill();
     function fill() {
       const query = state.know || (state.page ? `${state.page.title} ${state.page.problems.join(' ')}` : state.lib?.title || '');
-      const hits = knowledgeFor(query, { skip: state.page?.path || '', limit: 10 }).filter((d) => d.type !== 'clip');
+      const hits = knowledgeFor(query, { skip: state.page?.path || '', limit: 10, find: bar.find }).filter((d) => d.type !== 'clip');
       list.replaceChildren(
         h('h4', { text: state.know ? t('reader.know.search') : t('library.know.fits') }),
         hits.length ? h('ul', { class: 'rd-know-list' }, ...hits.map((d) => h('li', { class: 'lb-know-row' },
@@ -741,7 +743,7 @@ export function mountLibrary(host, opts) {
             d.lead?.[lang] || d.lead?.en ? h('span', { class: 'rd-know-lead muted small', text: (d.lead[lang] || d.lead.en).slice(0, 110) }) : null),
           h('div', { class: 'btn-row' },
             h('button', { type: 'button', class: 'btn small lb-link', onclick: () => put(`[[${d.slug}]]`, { inline: true }) }, iconEl('link'), h('span', { text: t('library.know.link') })),
-            CARDS.has(d.type) ? h('button', { type: 'button', class: 'btn small lb-formula', onclick: () => putFormula(d) }, h('span', { class: 'pe-tool-text', text: '$$' }), h('span', { text: t('library.know.formula') })) : null)))) : h('p', { class: 'muted small', text: t('reader.know.none') }));
+            CARDS.has(d.type) ? h('button', { type: 'button', class: 'btn small lb-formula', onclick: () => putFormula(d) }, h('span', { class: 'pe-tool-text', text: '$$' }), h('span', { text: t('library.know.formula') })) : null)))) : bar.none(t('reader.know.none')));
     }
   }
   async function putFormula(d) {

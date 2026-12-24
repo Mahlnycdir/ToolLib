@@ -4700,10 +4700,6 @@ a.ar-use-tool { color: var(--fg); }
 /* ---------------------------------------------------------------- 0.44.2 */
 .defaults-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
 .defaults-name { min-width: 0; overflow-wrap: anywhere; }
-.cmd-scope { display: flex; gap: 6px; padding: 2px 12px 6px; flex-wrap: wrap; }
-.cmd-scope .chip[aria-pressed="false"] { opacity: 0.55; }
-.cs-scope { display: flex; gap: 6px; margin: 4px 0 8px; flex-wrap: wrap; }
-.cs-scope .chip[aria-pressed="false"] { opacity: 0.55; }
 
 /* ---------------------------------------------------------------- 0.45 PDF for everything */
 .ds-page { line-height: var(--dlh, 1.45); }
@@ -5284,4 +5280,33 @@ textarea.step-sub-input { min-height: 32px; padding: 6px 10px; font-size: var(--
   .rail-group { display: none; }
   .rail-btn .tile { width: 26px; height: 26px; }
   .rail-short { line-height: 14px; }
+}
+
+/* 0.52.0: the filter of every search (filter-bar.js), the same row in the command bar, the lists and the dialogs */
+.sf { margin: 0 0 12px; }
+.cmd-results .sf { margin: 0; padding: 4px 4px 8px; }
+.sf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sf .lang-chip { flex: none; height: 32px; font: inherit; font-size: var(--f2); color: var(--fg); background: none; border-color: var(--line); white-space: nowrap; }
+.sf .lang-chip:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+.sf .lang-chip.on { color: var(--light); border-color: var(--light-line); background: var(--light-soft); }
+.sf .lang-chip.on .count { color: inherit; }
+.sf .lang-chip:focus-visible, .sf-reset:focus-visible { outline: 2px solid var(--light); outline-offset: 2px; }
+.sf-toggle .ic { width: 16px; height: 16px; }
+.sf-toggle .icon { display: inline-flex; }
+.sf-reset { height: 32px; padding: 0 8px; border: 0; border-radius: 16px; background: none; color: var(--muted); font: inherit; font-size: var(--f2); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.sf-reset:hover { color: var(--fg); }
+.sf-panel { display: grid; gap: 8px; margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--fg) 3%, transparent); }
+.sf-group { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.sf-label { font-size: var(--f2); color: var(--muted); }
+.sf-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sf-none { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.sf-none p { margin: 0; }
+.cmd-results .sf-none { padding: 4px 12px 8px; }
+@media (max-width: 759px) {
+  .sf .lang-chip, .sf-reset { height: 36px; }
+  .sf-panel { padding: 10px 0 10px 12px; }
+  .sf-group { grid-template-columns: 72px minmax(0, 1fr); align-items: center; }
+  /* one sliding row for each facet, so the panel stays short above the keyboard */
+  .sf-chips { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; padding: 2px 12px 2px 2px; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .sf-chips::-webkit-scrollbar { display: none; }
 }

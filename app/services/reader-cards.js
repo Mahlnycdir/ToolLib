@@ -119,8 +119,10 @@ export async function createCard(v) {
 // ------------------------------------------------------------------ what your knowledge says
 const isKnowledge = (d, skip) => d && !d.conflict && d.type !== 'research' && d.path !== skip;
 
-export function knowledgeFor(query, { skip = '', limit = 6 } = {}) {
+// find (0.52.0): the search of a filter bar, instead of the plain one
+export function knowledgeFor(query, { skip = '', limit = 6, find = null } = {}) {
   const text = plain(query).slice(0, 160);
+  if (find) { const r = find(text, { limit, filter: (d) => isKnowledge(d, skip) }); return text || r.on ? r.hits : []; }
   if (!text) return [];
   return searchNodes(text, { limit, filter: (d) => isKnowledge(d, skip) });
 }

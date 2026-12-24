@@ -6,8 +6,8 @@ import { loadPref, savePref } from '../services/prefs.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { editNode, getNode, isOwn, languageName, localize, replaceBlock, runParts, setVerified, sourcesOf, summary, titleOf } from '../services/nodes.js';
-import { allNodes, bestProblem, indexState, nodeByPath, nodeBySlug, onIndexChange, refreshNode, searchNodes, searchDetailed, searchScope, rememberPick } from '../services/search.js';
-import { scopeChips } from './scope-chips.js';
+import { allNodes, indexState, nodeByPath, nodeBySlug, onIndexChange, refreshNode, rememberPick } from '../services/search.js';
+import { filterBar, whyLine } from './filter-bar.js';
 import { searchNote } from './search-note.js';
 import { githubRepo, isConfigured, noteChange, repoUrl } from '../services/sync.js';
 import { moduleOfType, paintAccent } from './modules.js';
@@ -397,7 +397,9 @@ export function renderCheatsheet(main, mod, { go }) {
   // groups (0.19.0): one tap shows only that group; remembered on this device, hidden while you search
   let only1 = loadPref('cheatsheet.group', '');
   const groupChips = h('div', { class: 'lang-chips group-chips', role: 'group', 'aria-label': t('cheatsheet.groups') });
-  main.append(head, h('div', { class: 'filter-row' }, iconEl('search'), input), langs, groupChips, h('div', { class: 'cheat-bar' }, tools, newBtn), list);
+  // 0.52.0: the filter of every search; language, group and checked have their own rows here
+  const bar = filterBar({ place: 'cheatsheet', facets: ['source', 'has'], onChange: () => draw() });
+  main.append(head, h('div', { class: 'filter-row' }, iconEl('search'), input), bar.el, langs, groupChips, h('div', { class: 'cheat-bar' }, tools, newBtn), list);
   let allGroups = false;   // 0.39.0: all groups shown, or the most used
   function drawGroups(all) {
     const count = {};
@@ -442,8 +444,7 @@ export function renderCheatsheet(main, mod, { go }) {
   const wanted = (d) => !checking || show === 'all' || (show === 'open' ? !d.verified : d.verified);
   const lead = (d) => {
     const q = input.value.trim();
-    const problem = q ? bestProblem(d, q, getLang()) : '';
-    return problem ? t('commandbar.solves', { problem }) : nodeLead(d);
+    return (q && whyLine(d, q)) || nodeLead(d);
   };
   const row = (d) => h('div', { class: 'snip-row' },
     h('a', { class: 'snip-main', href: nodeHref(d.path), onclick: () => pick(d) },
@@ -486,12 +487,11 @@ export function renderCheatsheet(main, mod, { go }) {
       return;
     }
     const q = input.value.trim();
-    if (q) {
-      const { hits, note } = searchDetailed(q, { limit: 200, scope: searchScope(), filter: (d) => inCheatsheet(d) && wanted(d) && inLang(d) });
-      list.append(scopeChips(() => draw(), 'cs-scope'));   // 0.44.2
-      const how = searchNote(note);
+    const { hits, note, on } = bar.find(q, { limit: q ? 200 : Infinity, filter: (d) => inCheatsheet(d) && wanted(d) && inLang(d) && (q || !only1 || (d.group || 'other') === only1) });
+    if (q || on) {
+      const how = note && searchNote(note);
       if (how) list.append(how);
-      list.append(hits.length ? h('div', { class: 'card snip-card' }, hits.map(row)) : h('p', { class: 'muted', text: t('cheatsheet.none') }));
+      list.append(hits.length ? h('div', { class: 'card snip-card' }, hits.map(row)) : bar.none(t('cheatsheet.none')));
       return;
     }
     const byTitle = (a, b) => nodeTitle(a).localeCompare(nodeTitle(b));

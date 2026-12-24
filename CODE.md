@@ -791,3 +791,15 @@ Im Etappenplan war das 0.48.3.
 - `.math-display` ist nur so breit wie die Formel: Ein Tipp daneben meint in einer Notiz weiter den Text. Mit Nummer (`\tag`) nimmt sie die ganze Zeile, damit die Nummer rechts steht.
 - Zu breite Formeln blenden rechts aus, bis man am Ende ist (`tex-more`, reines CSS mit `animation-timeline`; ältere Browser zeigen nur die Kante).
 - sw.js 0.51.2. Test M06.
+
+## 0.52.0 Filter in jeder Suche (24.12.)
+
+ENTE (24.12.): „Suche braucht diese Filterfunktion: Probleme, Titel (und was noch gute Kriterien sind, passt zum Design ein, muss überall passend sein)“.
+
+- **Eine Leiste für alle** (`shell/filter-bar.js`, `filterBar({ place, onChange, facets, once })`, ersetzt scope-chips.js): `bar.el` in die Seite, `bar.find(wörter, { filter, limit })` statt `searchNodes`. Benutzt in Befehlszeile, Formelsammlung, Spickzettel, Archiv (Übersicht und jede Sammlung), „Verknüpfen“ (`pickNode`), „Aus deinem Wissen“ und „Anheften“ im Projekt, „Wissen“ neben Seite und Leser. Eine neue Suche über Knoten nimmt sie auch. Ausgenommen sind Vervollständigungen beim Schreiben und Listen mit eigenen Filtern (Netz, Library, Quellen, Recherche).
+- **Suchen in** (`SCOPE_FIELDS`, `WHERE` in search.js): Titel (mit anderen Namen, Schlagwörtern), Probleme, Hilft wenn (`use_when`), Liefert (`gives`), Braucht (`needs`), Text. Nichts gewählt = überall. Eine Einstellung für alle Stellen (`search.scope`, jetzt eine Liste; die alte Form wird beim Lesen umgeschrieben). Die drei KI-Felder sind eigene Felder im Index, zählen bei einer Suche überall aber nur über `text` wie bisher: Die Reihenfolge ohne Filter ist unverändert.
+- **Facetten** (`services/search-filter.js`, ohne Oberfläche): Art, Thema (Themen mit ihren Oberthemen, Gruppen der Snippets), Quelle, Geprüft, Enthält. In einer Facette gilt „eins davon“, nur bei Enthält „alles davon“. „fehlt“ gibt es nur bei Karten und Snippets (`WANTS`). `summary` hat dafür `checked` (yes/no/leer): Notizen und Projekte sind weder geprüft noch ungeprüft.
+- **Zahlen:** `refine` in `searchDetailed` nimmt erst nach dem Suchen weg, `pool` ist die Menge davor; `countsOf` zählt, was jede Wahl übrig ließe.
+- **Ohne Wörter** wählen die Facetten allein aus, nach Titel sortiert. Facetten gelten je Stelle, solange die App läuft; in Dialogen und nach dem Öffnen eines Treffers in der Befehlszeile beginnen sie leer.
+- `whyLine` zeigt am Treffer die Zeile, die passt: das Problem oder das KI-Feld, in dem du suchst.
+- sw.js 0.52.0 mit filter-bar.js und search-filter.js, ohne scope-chips.js. Tests Q01 bis Q09 in `loom-pruefung/tests/09-filter.mjs`.

@@ -52,6 +52,8 @@ export const searchTokenize = (text) => (String(text).match(CHUNK) || []).flatMa
 const words = (s) => searchTokenize(s).map(processTerm).filter(Boolean);
 
 const FIELDS = ['title', 'title_de', 'problems', 'problems_de', 'aliases', 'tags', 'slug', 'group', 'language', 'text'];
+// 0.52.0: the AI fields also stand alone, for a search only in them; a search everywhere finds their words in text
+const AI_FIELDS = ['needs', 'gives', 'useWhen'];
 const BOOST = { title: 4, title_de: 4, problems: 3, problems_de: 3, aliases: 3, tags: 2, slug: 2, group: 1, language: 1, text: 1 };
 const SYN_BOOST = Object.fromEntries(Object.entries(BOOST).map(([k, v]) => [k, v * 0.6]));   // a synonym counts a little less
 
@@ -92,7 +94,7 @@ export function buildIndex() {
       const nodes = await loadAllNodes();
       const next = new MiniSearch({
         idField: 'path',
-        fields: FIELDS,
+        fields: [...FIELDS, ...AI_FIELDS],
         storeFields: ['path'],
         processTerm,
         tokenize: indexTokenize,
@@ -261,13 +263,26 @@ function learnedFor(query) {
 export function searchNodes(query, opts) { return searchDetailed(query, opts).hits; }
 
 // Hits plus how they were found: { hits, note: { corrected: [{ from, to }], via: [names], learned } }.
-// scope (0.44.2): { names, problems } — names: title, other names, tags, slug; problems: the problems a node solves
-// and its text. Both on (or both off) = everything. The command bar and the cheat sheet pass the setting search.scope.
-export const SCOPE_FIELDS = { names: ['title', 'title_de', 'aliases', 'tags', 'slug', 'group', 'language'], problems: ['problems', 'problems_de', 'text'] };
-export const searchScope = () => { const v = loadPref('search.scope', null); return { names: v?.names !== false, problems: v?.problems !== false }; };
-export function searchDetailed(query, { limit = 8, filter, scope = null } = {}) {
+// scope (0.44.2, since 0.52.0 a list): where to look, keys of SCOPE_FIELDS; an empty list = everywhere. The filter bar
+// passes the setting search.scope. refine (0.52.0) takes hits away after the search, so a filter only ever narrows
+// what the words found; pool = the hits before that, for the numbers in the filter.
+export const SCOPE_FIELDS = {
+  title: ['title', 'title_de', 'aliases', 'tags', 'slug', 'group', 'language'], problems: ['problems', 'problems_de'],
+  when: ['useWhen'], gives: ['gives'], needs: ['needs'], text: ['text'],
+};
+export const WHERE = Object.keys(SCOPE_FIELDS);
+export function searchScope() {
+  const v = loadPref('search.scope', []);
+  if (Array.isArray(v)) return WHERE.filter((k) => v.includes(k));
+  // before 0.52.0: { names, problems }, both on = everywhere
+  const names = v?.names !== false; const problems = v?.problems !== false;
+  const next = names === problems ? [] : [names ? 'title' : 'problems'];
+  savePref('search.scope', next);
+  return next;
+}
+export function searchDetailed(query, { limit = 8, filter, scope = [], refine = null } = {}) {
   const note = { corrected: [], via: [], learned: false };
-  if (!mini || !String(query).trim()) return { hits: [], note };
+  if (!mini || !String(query).trim()) return { hits: [], note, pool: [] };
   let units = unitsOf(query);
   for (let i = units.length - 1; i >= 0; i--) {
     const u = units[i];
@@ -277,9 +292,9 @@ export function searchDetailed(query, { limit = 8, filter, scope = null } = {}) 
     units.splice(i, 1, ...to.split(' ').map((w) => unit(w, w)));
   }
   note.corrected.reverse();
-  const fields = scope && scope.names !== scope.problems ? SCOPE_FIELDS[scope.names ? 'names' : 'problems'] : null;
+  const fields = scope.length ? scope.flatMap((k) => SCOPE_FIELDS[k]) : FIELDS;
   const opts = {
-    ...(fields ? { fields } : {}),
+    fields,
     boost: BOOST,
     prefix: true,
     fuzzy: (term) => (term.length > 3 ? 0.2 : false),
@@ -325,11 +340,13 @@ export function searchDetailed(query, { limit = 8, filter, scope = null } = {}) 
       if (!d || (filter && !filter(d))) continue;
       const r = hits.find((x) => x.id === d.path);
       if (r) r.score = Math.max(r.score, top) * (1.5 + 0.1 * n);
-      else hits.push({ id: d.path, score: top * (1.2 + 0.1 * n), queryTerms: [] });
-      note.learned = true;
+      else if (!scope.length) hits.push({ id: d.path, score: top * (1.2 + 0.1 * n), queryTerms: [] });
+      if (r || !scope.length) note.learned = true;
     }
   }
   hits.sort((a, b) => b.score - a.score);
+  const pool = hits.map((r) => byPath.get(r.id)).filter(Boolean);
+  if (refine) hits = hits.filter((r) => byPath.has(r.id) && refine(byPath.get(r.id)));
   hits = hits.slice(0, limit);
   // the other names that found a hit whose words were not yours
   for (const r of hits) {
@@ -339,7 +356,7 @@ export function searchDetailed(query, { limit = 8, filter, scope = null } = {}) 
       for (const e of u.syn) if (note.via.length < 4 && !note.via.includes(e) && words(e).every((w) => got.has(w))) note.via.push(e);
     }
   }
-  return { hits: hits.map((r) => byPath.get(r.id)).filter(Boolean), note };
+  return { hits: hits.map((r) => byPath.get(r.id)).filter(Boolean), note, pool };
 }
 
 // After a node changed on this device (e.g. marked as verified): update just this one entry.
@@ -425,6 +442,21 @@ export function bestProblem(d, query, lang = 'en') {
   if (q.length < 2) return '';
   const m = matchProblem(d, q, lang);
   return m.coverage >= 0.5 ? m.phrase : '';
+}
+
+// The line of a node that answers a search (0.52.0): { where, text } or null. Searching everywhere it is the problem,
+// as bestProblem; searching only in problems or AI fields it is the best line of those, also for a single word.
+const LINES = { problems: null, when: 'useWhen', gives: 'gives', needs: 'needs' };
+export function bestLine(d, query, lang = 'en', scope = []) {
+  const only = scope.filter((k) => k in LINES);
+  if (!only.length) { const text = bestProblem(d, query, lang); return text ? { where: 'problems', text } : null; }
+  const q = words(query);
+  let best = null;
+  for (const where of only) {
+    const m = where === 'problems' ? matchProblem(d, q, lang) : matchProblem({ problems: d[LINES[where]] }, q);
+    if (m.phrase && m.coverage > (best?.coverage || 0)) best = { where, text: m.phrase, coverage: m.coverage };
+  }
+  return best && best.coverage >= 0.5 ? { where: best.where, text: best.text } : null;
 }
 
 export const nodeByPath = (path) => byPath.get(path) || null;

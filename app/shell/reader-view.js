@@ -8,6 +8,7 @@ import { renderMarkdown } from './markdown.js';
 import { outlineOf, planFor, readWork } from '../services/reader.js';
 import { clipFor, keepWork, loadClipDoc, saveClipDoc, saveHighlights } from '../services/research-store.js';
 import { hasFetcher, researchSettings } from '../services/research.js';
+import { filterBar } from './filter-bar.js';
 import { clipForEntry, createCard, knowledgeFor, linkCitations, madeFrom, referenceEntry, searchTermFor } from '../services/reader-cards.js';
 import { insertIntoPage } from '../services/library-store.js';
 import { nodeByPath } from '../services/search.js';
@@ -538,11 +539,12 @@ export function mountReader(host, opts) {
       h('span', { class: 'rd-know-title', text: nodeTitle(d) }),
       d.lead?.[getLang()] || d.lead?.en ? h('span', { class: 'rd-know-lead muted small', text: (d.lead[getLang()] || d.lead.en).slice(0, 110) }) : null));
   }
+  let knowBar = null;   // 0.52.0
   function drawKnowList() {
     const list = knowHost.querySelector('.rd-know-results');
     if (!list) return;
     const query = state.knowQuery || state.section || '';
-    const hits = knowledgeFor(query, { skip: state.clipPath || '', limit: 6 });
+    const hits = knowledgeFor(query, { skip: state.clipPath || '', limit: 6, find: knowBar.find });
     const made = madeFrom(work, state.clipPath || '');
     const madePaths = new Set(made.map((d) => d.path));
     const rest = hits.filter((d) => !madePaths.has(d.path));
@@ -551,13 +553,14 @@ export function mountReader(host, opts) {
       made.length ? h('ul', { class: 'rd-know-list' }, ...made.map(knowItem)) : null,
       h('h4', { text: state.knowQuery ? t('reader.know.search') : t('reader.know.here') }),
       !state.knowQuery && state.section ? h('p', { class: 'muted small rd-know-sec', text: state.section.slice(0, 80) }) : null,
-      rest.length ? h('ul', { class: 'rd-know-list' }, ...rest.map(knowItem)) : h('p', { class: 'muted small', text: t('reader.know.none') }),
+      rest.length ? h('ul', { class: 'rd-know-list' }, ...rest.map(knowItem)) : knowBar.none(t('reader.know.none')),
     ].filter(Boolean));
   }
   function drawKnow() {
     const input = h('input', { class: 'field', type: 'search', placeholder: t('reader.know.placeholder'), 'aria-label': t('reader.know.placeholder'), value: state.knowQuery });
     input.addEventListener('input', debounce(() => { state.knowQuery = input.value.trim(); drawKnowList(); }, 200));
-    knowHost.replaceChildren(input, h('div', { class: 'rd-know-results' }));
+    knowBar = filterBar({ place: 'know', onChange: () => drawKnowList() });
+    knowHost.replaceChildren(input, knowBar.el, h('div', { class: 'rd-know-results' }));
     drawKnowList();
   }
 
