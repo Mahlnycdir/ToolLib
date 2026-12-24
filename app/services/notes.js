@@ -10,6 +10,7 @@ import { noteChange } from './sync.js';
 import { announce } from './channel.js';
 import { addToProject, projects, skipAutoLink } from './projects.js';
 import { trashFiles } from './trash.js';
+import { t } from '../i18n/i18n.js';
 
 const q = (v) => JSON.stringify(String(v));
 const pad = (n) => String(n).padStart(2, '0');
@@ -17,7 +18,10 @@ const stamp = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-$
 
 // The first line of a text as a title: without Markdown marks, at most 70 characters.
 export function noteTitle(text) {
-  const line = String(text).split('\n').map((l) => l.trim()).find(Boolean) || '';
+  // 0.53.1: a photo has no words: the first line that has some, else "Foto"
+  const all = String(text).split('\n').map((l) => l.trim()).filter(Boolean);
+  const words = all.map((l) => l.replace(/!\[([^\]]*)\]\([^()\s]+(?:\s+"[^"]*")?\)/g, '$1').trim());
+  const line = words.find(Boolean) || (all.length ? t('note.photo') : '');
   const plain = line.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (all, a, b) => b || a).replace(/^#+\s*/, '').replace(/^[-*+]\s+/, '').replace(/[*`]/g, '').replace(/\s+/g, ' ').trim();
   return plain.length > 70 ? `${plain.slice(0, 69).trimEnd()}…` : plain;
 }

@@ -595,3 +595,5 @@ Toollib heißt jetzt **Loom** und sieht aus wie der gewählte Entwurf (J5, „Wa
 - **Laut denken:** Alles, was du sagst oder schreibst, kommt in **eine laufende Notiz**, die du mitwachsen siehst. Auf einer Projektseite gehört sie zum Projekt, sonst liegt sie im Eingang. „Loom, …“ ist ein Auftrag, „neue Notiz“ beginnt die nächste, „fertig“ beendet sie. Nach einer Pause hört Loom weiter zu; nach einer Minute ohne Wort geht das Mikrofon aus.
 - An jeder Quelle steht, wenn sie noch ungeprüft ist.
 - Ein Sprachmodell gibt es noch nicht; Loom antwortet aus deinem Wissen.
+
+Seit 0.53.1: Solange „Laut denken“ an ist, trägt der Loom-Knopf einen Punkt, auch bei geschlossenem Gespräch. Nach drei Stunden ohne neue Zeile geht es von selbst aus. Ein Foto bei „Notiz dazu“ hängt an der Karte.

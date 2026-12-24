@@ -824,3 +824,15 @@ Plan (etappen-0712.md, dort „0.49“): neues Gespräch, Knöpfe neben dem Eing
 - CSS: alles zum Gespräch steht jetzt in einem Block („the conversation (0.53.0 …)“), vorher an elf Stellen.
 - „Hier laut denken“ in der Ansicht Fokus öffnet das Gespräch und schaltet Laut denken ein (vorher tat der Knopf bei geschlossenem Gespräch nichts).
 - sw.js 0.53.0 mit loom-roles.js, listen-note.js, loom-place.js. Tests H01 bis H13 in `loom-pruefung/tests/10-helfer.mjs`; A03 ist jetzt grün.
+
+## 0.53.1 Funde der unabhängigen Prüfung (24.12.)
+
+Bericht: `loom-pruefung/pruefer/bericht-0.53.0.md`. Behoben sind alle Punkte außer 8 (Safari überspringt Knöpfe mit Tab ab Werk).
+
+- Filter in der Suchleiste: `.cmd-results .sf-panel` hat eine Höchsthöhe, die Treffer bleiben sichtbar.
+- Foto bei „Notiz dazu“ geht über `noteOnto` und hängt an der Karte; `noteTitle` nennt eine reine Foto-Notiz „Foto“.
+- Heute neben dem offenen Gespräch (`widget-frame.js`, `layout`): Eine gemerkte Spalte, die nicht mehr passt, sucht sich den tiefsten freien Platz. Die gespeicherte Anordnung bleibt.
+- Formeln: `withFormulas` (markdown.js) setzt sie in den Suchtreffern, `inline` kennt `$$…$$` im Satz, `leadOf` schneidet nie durch eine Formel.
+- Laut denken: Punkt am Loom-Knopf, eigener Text im Feld auf Heute, nach drei stillen Stunden aus (`loom.aloud.at`); „- Holzleim“ bekommt keinen zweiten Strich.
+- Klein: Meldungen am iPhone oben, solange das Gespräch offen ist; der runde Knopf verschwindet bei offener Suche; `type.item`; Links in Loom-Farbe; Untertitel ohne 72-Zeichen-Grenze; `.sf .sf-label` nur noch im Filter; „warten“ hell kräftiger.
+- Tests H14 bis H18.

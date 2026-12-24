@@ -49,6 +49,8 @@ import { capture } from '../services/notes.js';
 import { mark } from '../services/trail.js';
 import { benchStrip, loomMark, openTabs } from './loom.js';
 import { toggleTalk } from './loom-talk.js';
+import { withFormulas } from './markdown.js';
+import { listening, onListenChange } from '../services/listen-note.js';
 import { growPill, wireGrow, renderGarden } from './grow-ui.js';
 import { wireTexCopy } from './tex-copy.js';
 import { draggable, dropZone } from './drag.js';
@@ -519,6 +521,9 @@ export function startShell(root) {
   const talkBtn = h('button', { type: 'button', class: 'icon-btn talk-btn', onclick: () => toggleTalk({ go }) });
   const fab = h('button', { type: 'button', class: 'loom-fab', onclick: (e) => { if (fab.dataset.moved) { delete fab.dataset.moved; e.preventDefault(); return; } toggleTalk({ go }); } });
   movableFab(fab);
+  const showAloud = () => { for (const b of [talkBtn, fab]) b.classList.toggle('aloud', listening()); };
+  onListenChange(showAloud);
+  showAloud();
   const pill = h('button', { type: 'button', class: 'focus-pill', hidden: true });
   // 0.32.0: tabs for Heute and the projects you work on, "+" for all projects; 0.33.7: exactly the projects in focus,
   // in the order of their priorities, as many as there are (the row scrolls sideways)
@@ -813,7 +818,7 @@ export function startShell(root) {
       }
       const lead = c.swatch ? h('span', { class: 'swatch small', style: { background: c.swatch } }) : iconEl(c.icon, 'tile small');
       if (c.accent) paintAccent(lead, c.accent);
-      const text = c.detail ? h('span', { class: 'cmd-text' }, h('span', { class: 'cmd-label', text: c.label }), h('span', { class: 'cmd-detail', text: c.detail })) : h('span', { class: 'cmd-label', text: c.label });
+      const text = c.detail ? h('span', { class: 'cmd-text' }, h('span', { class: 'cmd-label', text: c.label }), h('span', { class: 'cmd-detail' }, ...(c.node ? withFormulas(c.detail) : [c.detail]))) : h('span', { class: 'cmd-label', text: c.label });
       const row = h('div', { class: `cmd-row${i === selected ? ' sel' : ''}`, role: 'option', id: `cmd-opt-${i}`, 'aria-selected': String(i === selected) }, lead, text);
       if (c.node?.code) {
         const copy = h('button', { type: 'button', class: 'icon-btn cmd-copy', title: t('node.copyCode'), 'aria-label': `${t('node.copyCode')}: ${c.label}`, html: icon('copy') });

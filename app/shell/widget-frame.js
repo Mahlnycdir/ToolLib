@@ -175,7 +175,9 @@ export function widgetGrid({ scope, list, sizes = null, wide = [], col = {}, ren
     for (const id of order) {
       const w = id === '+add' ? 1 : Math.min(colsOf(size[id]), cols);
       let x = colsAt[id];
-      if (x == null || cols === 1) {
+      // 0.53.1: also one kept for a wider page (the conversation is open beside it): moved in by force, it lay across two
+      // columns and pushed the others down like stairs
+      if (x == null || cols === 1 || Number(x) + w > cols) {
         // no column of its own: the lowest place where it fits (leftmost when two are equal)
         let best = 0; let bestTop = Infinity;
         for (let c = 0; c + w <= cols; c++) { const top = Math.max(...bottoms.slice(c, c + w)); if (top < bestTop) { best = c; bestTop = top; } }

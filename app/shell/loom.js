@@ -23,6 +23,7 @@ import { icon } from '../services/icons.js';
 import { suggestions } from '../services/loom-mind.js';
 import { loomSuggest } from './settings/loom.js';
 import { openTalk, sendToLoom, suggestRow } from './loom-talk.js';
+import { listening, onListenChange } from '../services/listen-note.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -131,6 +132,10 @@ export function loomWidget({ go, skipNext = false }) {
   draw();
   const field = h('input', { class: 'loom-ask', type: 'text', placeholder: t('loom.talk.placeholder'), 'aria-label': t('loom.talk.placeholder'), enterkeyhint: 'send' });
   field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && field.value.trim()) { e.preventDefault(); const v = field.value; field.value = ''; sendToLoom(v, { go }); } });
+  // 0.53.1: while you think aloud the field says so (what you type goes into the running note)
+  const drawField = () => { field.placeholder = t(listening() ? 'loom.talk.aloud' : 'loom.talk.placeholder'); };
+  const offListen = onListenChange(() => { if (field.isConnected) drawField(); else offListen(); });
+  drawField();
   const mic = h('button', { type: 'button', class: 'talk-mic small', 'aria-label': t('loom.mic'), title: t('loom.mic'), html: icon('mic') });
   mic.addEventListener('click', () => { const panel = openTalk({ go, focus: false }); panel.querySelector('.talk-mic')?.click(); });
   card.append(host, h('div', { class: 'loom-ask-row' }, field, mic));

@@ -27,9 +27,11 @@ const tell = () => { for (const f of [...listeners]) { try { f(); } catch (e) { 
 // another window switched it or wrote a line
 if (typeof window !== 'undefined') window.addEventListener('storage', (e) => { if (e.key === `toollib.${KEY}` || e.key === 'toollib.loom.aloud') tell(); });
 
-export const listening = () => loadPref('loom.aloud', false) === true;
+// 0.53.1: after three quiet hours it is off by itself, so a question tomorrow is not written into yesterday's list
+export const listening = () => loadPref('loom.aloud', false) === true && Date.now() - Math.max(Number(loadPref(KEY, null)?.at) || 0, Number(loadPref('loom.aloud.at', 0)) || 0) < QUIET_MS;
 export function setListening(on) {
   savePref('loom.aloud', !!on);
+  savePref('loom.aloud.at', on ? Date.now() : 0);
   if (!on) removePref(KEY);
   tell();
 }
@@ -54,9 +56,11 @@ export async function fileRunning(project = '') {
 }
 
 // The note with one more line: a point like the ones above it (a task under tasks), a longer piece as a paragraph.
-export function withLine(text, line) {
+export function withLine(text, said) {
+  // typed as a point already ("- Holzleim"): the point is added here
+  const line = /\n/.test(said) ? said : said.replace(/^[-*+]\s+(?:\[[ xX]\]\s+)?(?=\S)/, '');
   const before = String(text).replace(/\s+$/, '');
-  if (!before) return line;
+  if (!before) return said;
   if (/\n/.test(line)) return `${before}\n\n${line}`;
   const last = before.slice(before.lastIndexOf('\n') + 1).match(/^(\s*)(?:([-*+])|(\d{1,4})([.)]))\s+(\[[ xX]\]\s+)?/);
   if (!last) return `${before}\n\n- ${line}`;

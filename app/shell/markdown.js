@@ -271,6 +271,7 @@ const INLINE = new RegExp([
   '([\\uE000\\uE002])([^\\uE001]*)\\uE001', // 10, 11 spot of an open convention (0.13.0)
   '!\\[([^\\]]*)\\]\\(([^()\\s]+)(?:\\s+"[^"]*")?\\)', // 12, 13 image (0.17.0) (starts at "!", before any link)
   '\\[@([^\\]\\n]+)\\]', // 14 sources (0.17.0)
+  '\\$\\$([^$\\n]+)\\$\\$', // 15 a display formula inside a sentence (0.53.1)
 ].join('|'), 'g');
 
 const safeUrl = (u) => (/^(https?:|mailto:)/i.test(u) ? u : null);
@@ -306,6 +307,11 @@ function citation(body, options) {
   return out;
 }
 
+// Only the formulas of a short line set, everything else as it stands (the hits of the search, 0.53.1)
+export function withFormulas(text) {
+  return String(text).split(/(\$[^$\n]+?\$)/).map((x, i) => (i % 2 ? typeset(h('span', { class: 'math-inline' }), x.slice(1, -1), false) : x));
+}
+
 export function inline(text, options = {}) {
   const frag = document.createDocumentFragment();
   let last = 0;
@@ -329,6 +335,7 @@ export function inline(text, options = {}) {
     else if (m[10] != null) frag.append(spotEl(m[10] === '\uE002', inline(m[11], options)));
     else if (m[13] != null) frag.append(image(m[12], m[13], options));
     else if (m[14] != null) frag.append(citation(m[14], options));
+    else if (m[15] != null) frag.append(typeset(h('span', { class: 'math-inline', title: unmarkTex(m[15]) }), m[15].trim(), false));
   }
   frag.append(text.slice(last));
   return frag;

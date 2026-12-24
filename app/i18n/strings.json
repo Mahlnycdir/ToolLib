@@ -375,6 +375,8 @@
   "type.calc": { "en": "Calculation", "de": "Rechnung" },
   "type.stuck": { "en": "Stuck point", "de": "Hänger" },
   "type.rule": { "en": "Rule", "de": "Regel" },
+  "note.photo": { "en": "Photo", "de": "Foto" },
+  "type.item": { "en": "Entry", "de": "Eintrag" },
   "type.part": { "en": "Part", "de": "Bauteil" },
   "type.device": { "en": "Device", "de": "Gerät" },
   "type.pin_map": { "en": "Pin map", "de": "Pinbelegung" },

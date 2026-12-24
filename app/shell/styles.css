@@ -3793,7 +3793,7 @@ math[display="block"] { display: block; overflow-x: auto; max-width: 100%; }
 .page-head-text { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; }
 .page-kicker { font-size: var(--fs-small); color: var(--muted); }
 .page-head .view-title { margin: 2px 0 0; font-size: var(--fs-title); font-weight: 600; }
-.page-head .lead { margin: 4px 0 0; font-size: var(--fs-small); color: var(--muted); max-width: 72ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-head .lead { margin: 4px 0 0; font-size: var(--fs-small); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .page-head .tile.big { display: none; }
 .shelf .module-head .lead { display: block; }
@@ -5296,7 +5296,7 @@ textarea.step-sub-input { min-height: 32px; padding: 6px 10px; font-size: var(--
 .sf-reset:hover { color: var(--fg); }
 .sf-panel { display: grid; gap: 8px; margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--fg) 3%, transparent); }
 .sf-group { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; align-items: baseline; }
-.sf-label { font-size: var(--f2); color: var(--muted); }
+.sf .sf-label { font-size: var(--f2); color: var(--muted); }
 .sf-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .sf-none { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .sf-none p { margin: 0; }
@@ -5310,5 +5310,22 @@ textarea.step-sub-input { min-height: 32px; padding: 6px 10px; font-size: var(--
   .sf-chips::-webkit-scrollbar { display: none; }
 }
 /* in a dialog or a side panel the open filter leaves room for the hits */
-.modal .sf-panel, .lb-side .sf-panel, .rd-know .sf-panel { max-height: 232px; overflow-y: auto; overscroll-behavior: contain; }
+.modal .sf-panel, .lb-side .sf-panel, .rd-know .sf-panel, .cmd-results .sf-panel { max-height: 232px; overflow-y: auto; overscroll-behavior: contain; }
 .rd-know .sf { margin-top: 8px; }
+
+/* 0.53.1 (what the independent check found) */
+/* the open filter in the search bar leaves at least half of the list to the hits, also on a low window or a phone */
+.cmd-results .sf-panel { max-height: min(232px, 24vh); }
+.cmd-detail .katex { font-size: 1em; }
+.cmd-detail .math-inline { display: inline-block; vertical-align: bottom; }   /* cut off as a whole, not through a sign */
+.resume-shelf, .snippet-astext a { color: var(--light); text-underline-offset: 3px; }
+/* thinking aloud is on: seen on the Loom button also while the conversation is closed */
+.talk-btn { position: relative; }
+.talk-btn.aloud, .loom-fab.aloud { box-shadow: 0 0 0 2px var(--light); }
+.talk-btn.aloud::after, .loom-fab.aloud::after { content: ''; position: absolute; top: -3px; right: -3px; width: 10px; height: 10px; border-radius: 50%; background: var(--light); border: 2px solid var(--bg); }
+@media (max-width: 759px) {
+  .cmd-open .loom-fab { visibility: hidden; }
+  /* the message stands above, not over the field of the open conversation */
+  body:has(.app.talk-open) .toast { bottom: auto; top: calc(env(safe-area-inset-top) + 12px); }
+}
+:root:not([data-theme="dark"]) .pult-wait-chip { color: color-mix(in srgb, var(--light-wait) 40%, var(--ink-base)); }

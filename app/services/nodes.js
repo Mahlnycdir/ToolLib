@@ -213,9 +213,13 @@ export function leadOf(body, lang, max = 140) {
   for (const para of localize(plainSpots(body), lang).split(/\n\s*\n/)) {
     const p = para.trim();
     if (!p || /^(```|~~~|\$\$|#|\||>|[-*+] |\d+[.)] )/.test(p)) continue;
-    const text = p.replace(/\s+/g, ' ').replace(/[*`]/g, '').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || a)
+    const text = p.replace(/\s+/g, ' ').replace(/[*`]/g, '').replace(/\$\$([^$]+)\$\$/g, (_, x) => `$${x.trim()}$`).replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || a)
       .replace(/\[([^\]]+)\]\((?:[^()\s]|\([^()\s]*\))+(?:\s+"[^"]*")?\)/g, '$1');   // a link shows as its text (0.15.0)
-    return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+    if (text.length <= max) return text;
+    // 0.53.1: never through the middle of a formula: before it, or after it when nothing stands before
+    let end = max - 1;
+    for (const m of text.matchAll(/\$[^$]+\$/g)) if (m.index < end && m.index + m[0].length > end) end = m.index > 20 ? m.index : m.index + m[0].length;
+    return end < text.length ? `${text.slice(0, end).trimEnd()}…` : text;
   }
   return '';
 }

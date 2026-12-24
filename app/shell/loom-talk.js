@@ -25,7 +25,7 @@ import { h, toast, actionSheet, loadPref, savePref, confirmDialog, promptDialog 
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { nodeByPath, nodeBySlug, onIndexChange, searchNodes } from '../services/search.js';
-import { capture, loadNote } from '../services/notes.js';
+import { capture, loadNote, noteTitle } from '../services/notes.js';
 import { connect, neighbourhood, relationsOf } from '../services/relations.js';
 import { addToProject, focusPath, loadProject, nextUp, placeItem, projects, projectsWith, sectionsOf } from '../services/projects.js';
 import { createCard } from '../services/reader-cards.js';
@@ -139,7 +139,7 @@ async function noteHere(text, { project = '' } = {}) {
   const chips = [{ label: t('loom.chip.card'), act: 'card', arg: path }];
   if (into) chips.push({ label: t('loom.chip.attach'), act: 'attach', arg: path });
   if (place.node) chips.push({ label: t('loom.chip.deeper'), act: 'deeper', arg: place.node });
-  return { text: p ? t('loom.noted.in', { title: p.title }) : t('loom.noted.inbox'), made: { label: text.slice(0, 60), href: nodeHref(path) }, chips, project: into };
+  return { text: p ? t('loom.noted.in', { title: p.title }) : t('loom.noted.inbox'), made: { label: noteTitle(text).slice(0, 60), href: nodeHref(path) }, chips, project: into };
 }
 
 // A note on the card, paper or page you look at ("Notiz dazu"): an ordinary note, linked with it
@@ -474,7 +474,9 @@ export function talkPanel({ go, onClose = null } = {}) {
     field.value = '';
     fitField();
     showSend();
-    const r = listening() ? await thought(text) : await noteHere(text);
+    const on = ontoPath;
+    const r = on ? await noteOnto(text, on) : listening() ? await thought(text) : await noteHere(text);
+    if (on) setOnto('');
     if (!r.silent) push({ who: 'loom', ...r }, c);
   } });
   const chatName = h('b', { class: 'talk-chat-name' });
