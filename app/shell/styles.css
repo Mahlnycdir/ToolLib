@@ -5310,3 +5310,6 @@ textarea.step-sub-input { min-height: 32px; padding: 6px 10px; font-size: var(--
   .sf-chips { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; padding: 2px 12px 2px 2px; scrollbar-width: none; overscroll-behavior-x: contain; }
   .sf-chips::-webkit-scrollbar { display: none; }
 }
+/* in a dialog or a side panel the open filter leaves room for the hits */
+.modal .sf-panel, .lb-side .sf-panel, .rd-know .sf-panel { max-height: 232px; overflow-y: auto; overscroll-behavior: contain; }
+.rd-know .sf { margin-top: 8px; }

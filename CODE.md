@@ -802,4 +802,10 @@ ENTE (24.12.): „Suche braucht diese Filterfunktion: Probleme, Titel (und was n
 - **Zahlen:** `refine` in `searchDetailed` nimmt erst nach dem Suchen weg, `pool` ist die Menge davor; `countsOf` zählt, was jede Wahl übrig ließe.
 - **Ohne Wörter** wählen die Facetten allein aus, nach Titel sortiert. Facetten gelten je Stelle, solange die App läuft; in Dialogen und nach dem Öffnen eines Treffers in der Befehlszeile beginnen sie leer.
 - `whyLine` zeigt am Treffer die Zeile, die passt: das Problem oder das KI-Feld, in dem du suchst.
-- sw.js 0.52.0 mit filter-bar.js und search-filter.js, ohne scope-chips.js. Tests Q01 bis Q09 in `loom-pruefung/tests/09-filter.mjs`.
+- sw.js 0.52.0 mit filter-bar.js und search-filter.js, ohne scope-chips.js. Tests Q01 bis Q11 in `loom-pruefung/tests/09-filter.mjs`.
+
+## 0.52.1 Filter in Dialogen und Seitenleisten (24.12.)
+
+- Das offene Filterfeld ist in Dialogen und neben Seite oder Leser höchstens 232 px hoch und scrollt, damit die Treffer sichtbar bleiben.
+- „Wissen“ neben der Seite und im Leser merken sich ihre Filter getrennt (`know.page`, `know.read`).
+- sw.js 0.52.1. Tests Q10 und Q11.

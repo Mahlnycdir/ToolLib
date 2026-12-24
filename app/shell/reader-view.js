@@ -559,7 +559,7 @@ export function mountReader(host, opts) {
   function drawKnow() {
     const input = h('input', { class: 'field', type: 'search', placeholder: t('reader.know.placeholder'), 'aria-label': t('reader.know.placeholder'), value: state.knowQuery });
     input.addEventListener('input', debounce(() => { state.knowQuery = input.value.trim(); drawKnowList(); }, 200));
-    knowBar = filterBar({ place: 'know', onChange: () => drawKnowList() });
+    knowBar = filterBar({ place: 'know.read', onChange: () => drawKnowList() });
     knowHost.replaceChildren(input, knowBar.el, h('div', { class: 'rd-know-results' }));
     drawKnowList();
   }

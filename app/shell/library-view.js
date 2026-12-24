@@ -728,7 +728,7 @@ export function mountLibrary(host, opts) {
   function drawKnow() {
     const input = h('input', { class: 'field', type: 'search', placeholder: t('reader.know.placeholder'), 'aria-label': t('reader.know.placeholder'), value: state.know });
     const list = h('div', { class: 'lb-know' });
-    const bar = filterBar({ place: 'know', onChange: () => fill() });   // 0.52.0
+    const bar = filterBar({ place: 'know.page', onChange: () => fill() });   // 0.52.0
     sideBody.replaceChildren(input, bar.el, list);
     input.addEventListener('input', debounce(() => { state.know = input.value.trim(); fill(); }, 200));
     fill();
