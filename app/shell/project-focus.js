@@ -24,7 +24,8 @@ import { diveInto, diveOf, onDiveChange, setFrom, surfaceWith, upTo } from '../s
 import { nodeHref, nodeLead, nodeTitle, typeLabel } from './node-view.js';
 import { colourVar, typeColour } from './colors.js';
 import { typeset } from './math.js';
-import { setTalkPlace } from './loom-talk.js';
+import { openTalk, setTalkPlace } from './loom-talk.js';
+import { setListening } from '../services/listen-note.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 const sectionName = (s) => s.title || (['collect', 'keep', 'apply'].includes(s.id) ? t(`station.${s.id}`) : s.id);
@@ -135,7 +136,7 @@ export function focusView(p, ctx) {
     const lead = h('p', { class: 'lf-here-lead', text: nodeLead(here, lang) });
     card.append(formula, lead, h('div', { class: 'btn-row lf-here-btns' },
       h('a', { class: 'btn small', href: nodeHref(here.path) }, iconEl('external'), h('span', { text: t('dive.open') })),
-      h('button', { type: 'button', class: 'btn small lf-think', onclick: () => document.querySelector('.lp-side .talk-in, .loom-talk:not([hidden]) .talk-in')?.focus() }, iconEl('mic'), h('span', { text: t('dive.think') }))));
+      h('button', { type: 'button', class: 'btn small lf-think', onclick: () => { setListening(true); openTalk({ go }); } }, iconEl('mic'), h('span', { text: t('dive.think') }))));
     getNode(here.path).then((n) => {
       if (!n || !card.isConnected) return;
       const tex = firstFormula(n.body);

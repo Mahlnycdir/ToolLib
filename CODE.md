@@ -809,3 +809,18 @@ ENTE (24.12.): „Suche braucht diese Filterfunktion: Probleme, Titel (und was n
 - Das offene Filterfeld ist in Dialogen und neben Seite oder Leser höchstens 232 px hoch und scrollt, damit die Treffer sichtbar bleiben.
 - „Wissen“ neben der Seite und im Leser merken sich ihre Filter getrennt (`know.page`, `know.read`).
 - sw.js 0.52.1. Tests Q10 und Q11.
+
+## 0.53.0 Loom-Helfer, Teil 1 (24.12.)
+
+Plan (etappen-0712.md, dort „0.49“): neues Gespräch, Knöpfe neben dem Eingabefeld, folgt in jedes Fenster mit Erweiterungen je Modus, Zuhören schreibt in eine laufende Notiz, eine Schnittstelle für Rollen. Noch ohne Sprachmodell.
+
+- **Rollen** (`services/loom-roles.js`): das Gespräch fragt `ask(rolle, anfrage)`, nie ein Modell. `guide` (was du willst), `search` (Stellen in deinem Wissen), `voice` (ein eigener Satz dazu; spielt noch niemand, dann stehen die Stellen für sich). Ein Anbieter meldet sich mit `registerProvider({ id, model, ready, roles })`; gefragt wird zuerst der gewählte (`loom.model`), dann immer `own` (loom-mind.js). Nicht bereit, Fehler oder `null` heißt: der nächste. Die Antwort trägt `by: { provider, model }`, der Modellname steht im Gespräch darunter. **Für die Claude-Schicht:** Id in `LOOM_MODELS` (settings/loom.js) aufnehmen, Anbieter anmelden. Ein Anbieter schreibt nie selbst; Absichten eines Modells, die etwas anlegen (`note`, `card`, `attach`), müssen in `respond` erst zum Vorschlag werden. Das ist noch nicht gebaut.
+- **Laut denken** (`services/listen-note.js`): alles Gesagte kommt in eine laufende Notiz (`addLine`, Prefs `loom.aloud` und `loom.run`). Erste Zeile = Titel, danach Punkte; `withLine` setzt die Liste darüber fort (auch Aufgaben und Nummern). Eine Schlange hält die Reihenfolge, geschrieben wird mit `saveNote` samt Ausgangstext, also zusammengeführt mit dem, was du gerade im Editor tippst. Ort: gewähltes Projekt oder die Projektseite, sonst Eingang (`listenProject`), nie still das Projekt im Fokus. Nach drei stillen Stunden beginnt eine neue.
+- Währenddessen ist jeder Satz ein Gedanke („finde ich gut“ sucht nicht mehr nach „ich gut“). `heardAs`: „Loom, …“ ist ein Auftrag, „fertig“ und „neue Notiz“ steuern die Notiz. Das Mikrofon hört nach dem Aufschreiben weiter zu und geht nach einer Minute ohne Wort aus (`PAUSE_SECONDS`).
+- Wartet eine Aufnahme auf den Mac, steht ihre Zeile schon in der Notiz; der genaue Text ersetzt sie (`rough`).
+- **Je Ort** (`shell/loom-place.js`, `placeHere`): Heute, Projekt, Notiz, Karte, Leser, Seite, Kladde, Werkzeug, jeweils mit den passenden Knöpfen (`ACTIONS`); getan werden sie in `runPlace` (loom-talk.js). Leser, Kladde und Seiten wechseln ohne neue Adresse, darum schaut das offene Gespräch einmal je Sekunde.
+- **Gespräch** (loom-talk.js): `talkPanel` kennt nur noch das angedockte Gespräch (die eingebettete Spalte war seit 0.48.1.1 weg). Was Loom gerade tut, steht als Text über dem Feld (`.talk-state`; vorher nur ein Punkt, die Sekunden bis zum Senden waren unsichtbar). Quellen zeigen „ungeprüft“. Ein Gespräch aus der Liste bleibt offen, bis du die Seite wechselst (`pick`, `chatHere`). Der Griff am iPhone lässt sich ziehen.
+- **Fenster:** `chats.js` liest neu, wenn ein anderes Fenster schreibt (vorher überschrieben sich zwei Fenster); das eigene Recherche-Fenster (`?solo=1`) hat den Loom-Knopf.
+- CSS: alles zum Gespräch steht jetzt in einem Block („the conversation (0.53.0 …)“), vorher an elf Stellen.
+- „Hier laut denken“ in der Ansicht Fokus öffnet das Gespräch und schaltet Laut denken ein (vorher tat der Knopf bei geschlossenem Gespräch nichts).
+- sw.js 0.53.0 mit loom-roles.js, listen-note.js, loom-place.js. Tests H01 bis H13 in `loom-pruefung/tests/10-helfer.mjs`; A03 ist jetzt grün.

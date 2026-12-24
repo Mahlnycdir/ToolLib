@@ -89,6 +89,8 @@ function save(notify = true) {
 }
 // another window changed the chats: read again
 export function reloadChats() { state = null; load(); tell(); }
+// 0.53.0: by itself; before, two windows wrote over each other's chats
+if (typeof window !== 'undefined') window.addEventListener('storage', (e) => { if (e.key === `toollib.${KEY}`) reloadChats(); });
 
 // ------------------------------------------------------------------ reading
 export const allChats = () => load().list;
