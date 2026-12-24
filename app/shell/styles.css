@@ -4198,21 +4198,83 @@ a.ar-use-tool { color: var(--fg); }
 .ws-sec { margin: 22px 0; }
 .ws-h { font-size: var(--f3); margin: 0 0 6px; }
 .ws-h3 { font-size: var(--f2); margin: 16px 0 6px; font-weight: 600; }
-.ws-builds, .ws-tpls, .ws-tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
-.ws-build, .ws-tpl { display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-decoration: none; color: inherit; text-align: left; }
-.ws-build-text, .ws-tpl > span:last-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.main[data-view="workshop"] > *, .main[data-view="build"] > *, .main[data-view="online"] > * { max-width: 1240px; }
+.ws-builds, .ws-tpls, .ws-tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+.ws-builds > .card, .ws-tpls > .card, .ws-tools > .card { margin: 0; }
+.ws-build, .ws-tpl, .ws-online { display: flex; align-items: center; gap: 14px; padding: 14px; text-decoration: none; color: inherit; text-align: left; }
+.ws-build:hover, .ws-tpl:hover, .ws-online:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.ws-build-text, .ws-tpl-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.ws-build-text b, .ws-tpl-text b { overflow-wrap: anywhere; }
+.ws-sec > p { margin: 0 0 10px; }
+.ws-tpl-label { display: block; margin: 16px 0 6px; }
 .ws-tpl.on { outline: 2px solid var(--accent); }
-.ws-tpl-pick { margin-bottom: 8px; }
-.ws-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 10px; }
-.ws-kinds .chip.on { background: var(--accent); color: var(--accent-ink, var(--on-accent)); }
-.ws-tool { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; }
-.ws-tool-name { display: inline-flex; align-items: center; gap: 6px; color: inherit; }
+.ws-tpl-pick { grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+@media (max-width: 640px) { .ws-tpl-pick { grid-template-columns: 1fr 1fr; } .ws-tpl-pick .ws-tpl { flex-direction: column; align-items: flex-start; gap: 8px; } }
+/* 0.50.0 the picture of a build: front, top and side of every board */
+.ws-pic { flex: none; width: 84px; height: 84px; display: grid; place-items: center; border-radius: 14px; background: color-mix(in srgb, var(--accent) 8%, transparent); padding: 8px; }
+.ws-pic .ws-picture { width: 100%; height: 100%; }
+.ws-tpl-pick .ws-pic { width: 60px; height: 60px; padding: 6px; }
+.ws-picture polygon { stroke: var(--accent); stroke-width: 1; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.ws-picture .pf { fill: color-mix(in srgb, var(--accent) 42%, var(--panel)); }
+.ws-picture .pt { fill: color-mix(in srgb, var(--accent) 62%, var(--panel)); }
+.ws-picture .ps { fill: color-mix(in srgb, var(--accent) 26%, var(--panel)); }
+.ws-picture .glass polygon { fill-opacity: .35; }
+.ws-stage { display: grid; place-items: center; min-width: 0; padding: 12px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.ws-stage[hidden] { display: none; }
+.ws-stage .ws-picture { width: 100%; height: 240px; }
+.ws-build-foot { display: grid; gap: 6px; margin-top: 6px; }
+.ws-build-foot:empty { display: none; }
+.ws-build-sum { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
+.ws-meter { display: block; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--fg) 12%, transparent); overflow: hidden; }
+.ws-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+/* online tools */
+.ws-tool { display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 14px; }
+.ws-tool-name { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; min-height: 44px; }
+.ws-tool-name:hover b { text-decoration: underline; }
+.ws-tool-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.ws-tool-ext { color: var(--muted); }
+.ws-tool .btn-row { margin: 0; align-items: center; }
+.ws-tool a.btn, .main[data-view="workshop"] a.btn, .main[data-view="build"] a.btn { text-decoration: none; }
+.ws-tools > .ws-tool.big { grid-column: 1 / -1; max-width: 620px; padding: 18px; }
+.ws-tool.big b { font-size: var(--f4); }
 .ws-paths { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 6px; }
 .ws-paths a { display: inline-flex; gap: 8px; align-items: center; }
 .ws-form, .ws-sum, .ws-tplbox, .ws-parts, .ws-mats, .ws-cut, .ws-draw, .ws-shop, .ws-toolbox { padding: 16px; margin: 12px 0; }
 .ws-params { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 8px 0; }
+.ws-params { align-items: end; }
+.ws-params .set-field { margin-top: 0; }
+.ws-switch { min-height: 42px; align-items: center; }
+.ws-try { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 340px); gap: 20px; align-items: center; margin-top: 16px; }
+@media (max-width: 760px) { .ws-try { grid-template-columns: minmax(0, 1fr); } .ws-try > .ws-stage { order: -1; } }
 .ws-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 @media (max-width: 560px) { .ws-row2 { grid-template-columns: 1fr; } }
+/* one build: picture and cost, four tabs */
+.ws-sum.with-pic { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 24px; align-items: center; }
+.ws-sum .ws-stage .ws-picture { height: 190px; }
+.ws-sum-bought { display: grid; gap: 6px; max-width: 420px; margin: 12px 0; }
+@media (max-width: 640px) {
+  .ws-sum.with-pic { grid-template-columns: 124px minmax(0, 1fr); gap: 14px; }
+  .ws-sum .ws-stage { padding: 6px; }
+  .ws-sum .ws-stage .ws-picture { height: 150px; }
+  .main[data-view="build"] .page-actions { gap: 6px; }
+  .main[data-view="build"] .page-actions .btn { font-size: var(--f2); padding: 0 10px; min-height: 40px; }
+}
+.ws-tabs { max-width: 100%; margin: 4px 0 2px; }
+.ws-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; color: inherit; }
+.ws-tab-n { font-size: var(--f1); font-variant-numeric: tabular-nums; }
+.ws-tab-n:empty { display: none; }
+.ws-panel[hidden] { display: none; }
+@media (max-width: 640px) { .ws-tabs { display: flex; } .ws-tabs button { flex: 1 1 auto; padding: 7px 4px; font-size: var(--f2); min-height: 44px; gap: 4px; } }
+@media (min-width: 1240px) {
+  .ws-panel.two { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 0 14px; align-items: start; }
+  .ws-panel.two[hidden] { display: none; }
+  .ws-panel.two .ws-params { grid-template-columns: minmax(0, 1fr); }
+  .ws-panel-buy:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 0 14px; align-items: start; }
+}
+.ws-values-note { margin: 10px 0; }
+.ws-headrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.ws-headrow .ws-h { margin: 0; }
+.ws-bad { border-color: var(--danger) !important; }
 .ws-sum-row { display: flex; flex-wrap: wrap; gap: 22px; }
 .ws-big { display: flex; flex-direction: column; }
 .ws-big b { font-size: var(--f4); }
@@ -4221,14 +4283,42 @@ a.ar-use-tool { color: var(--fg); }
 .ws-table { border-collapse: collapse; min-width: 640px; width: 100%; }
 .ws-table th { text-align: left; font-size: var(--f1); font-weight: 600; color: var(--muted); padding: 4px 4px; }
 .ws-table td { padding: 2px 3px; }
+.ws-need { white-space: nowrap; }
+.ws-table:not(:has(tbody tr)) { display: none; }
 .ws-cell { width: 100%; min-width: 52px; height: 34px; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: var(--f2); }
 .ws-c-part .ws-cell, .ws-c-material .ws-cell { min-width: 120px; }
 .ws-c-qty .ws-cell { min-width: 48px; }
 .ws-c-source { display: flex; gap: 4px; align-items: center; min-width: 180px; }
+.ws-table tr[data-form="piece"] :is(.ws-c-length, .ws-c-width, .ws-c-thickness) .ws-cell { opacity: .3; }
+.ws-table tr[data-form="piece"] :is(.ws-c-length, .ws-c-width, .ws-c-thickness) .ws-cell:focus { opacity: 1; }
+/* on the phone every part and material is a small card instead of a table you push sideways */
+@media (max-width: 760px) {
+  .ws-table-wrap { overflow: visible; }
+  .ws-table { min-width: 0; display: block; }
+  .ws-table thead { display: none; }
+  .ws-table tbody { display: grid; gap: 10px; }
+  .ws-table tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--fg) 3%, transparent); }
+  .ws-table td { padding: 0; min-width: 0; }
+  .ws-table td[data-label]::before { content: attr(data-label); display: block; font-size: var(--f1); line-height: 16px; color: var(--muted); margin-bottom: 2px; }
+  .ws-table .ws-cell { min-width: 0; height: 44px; font-size: var(--f3); }
+  .ws-table .ws-c-part, .ws-table .ws-m-material { grid-column: 1 / 4; order: -2; }
+  .ws-table .ws-c-rm { grid-column: 4; order: -1; justify-self: end; align-self: end; }
+  .ws-table .ws-c-rm .icon-btn { width: 44px; height: 44px; }
+  .ws-table .ws-c-material, .ws-table .ws-c-note, .ws-table .ws-m-form, .ws-table .ws-m-stock, .ws-table .ws-m-price, .ws-table .ws-need { grid-column: span 2; }
+  .ws-table tr[data-form="piece"] :is(.ws-c-length, .ws-c-width, .ws-c-thickness) { display: none; }
+  .ws-table tr[data-form="piece"] .ws-c-material { grid-column: span 3; }
+  .ws-table tr[data-form="piece"] .ws-c-note { grid-column: 1 / -1; }
+  .ws-table .ws-c-source { order: 1; grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 0 4px; min-width: 0; }
+  .ws-table .ws-c-source::before { grid-column: 1 / -1; }
+  .ws-table .ws-c-source .icon-btn { width: 44px; height: 44px; }
+  .ws-shoplist li { min-height: 48px; }
+}
 .ws-opts { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin: 6px 0; }
 .ws-opt { display: inline-flex; gap: 8px; align-items: center; font-size: var(--f2); }
 .ws-small { width: 90px; }
-.ws-sheets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 14px; }
+.ws-cuts, .ws-sheets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 6px 20px; align-items: start; }
+.ws-cutgroup { min-width: 0; }
+.ws-cutgroup.wide { grid-column: 1 / -1; }
 .ws-sheets .ws-fig { max-width: 720px; }
 .ws-fig { margin: 0; }
 .ws-sheet, .ws-bars, .ws-part { width: 100%; height: auto; display: block; }
@@ -4241,7 +4331,7 @@ a.ar-use-tool { color: var(--fg); }
 .ws-fig-part figcaption { margin-top: 4px; }
 .ws-shoplist { list-style: none; padding: 0; margin: 8px 0; }
 .ws-shoplist li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
-.ws-shoplist li .set-check { flex: 1; min-width: 0; }
+.ws-shoplist li .set-check { flex: 1; min-width: 0; margin: 0; padding: 4px 0; align-items: center; }
 .ws-shoplist li.done .ws-shop-text { text-decoration: line-through; opacity: .6; }
 .ws-shop-cost { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ws-total { display: flex; justify-content: space-between; font-size: var(--f3); margin: 10px 0; }
@@ -5165,3 +5255,17 @@ textarea.step-sub-input { min-height: 32px; padding: 6px 10px; font-size: var(--
 /* 0.48.1.3: in one column the focus card is as tall as its content (no empty field under "Kein Projekt im Fokus") */
 .widgets.stacked > .widget.widget-start-focus { min-height: 0; }
 .widgets.stacked > .widget.bare.widget-start-focus > * { min-height: 0 !important; }   /* beats the 2×2 rule with its :not()s */
+
+/* 0.50.0: with one more tool in the bar, Settings must still be on the screen of a small Mac window: the bar moves closer */
+@media (min-width: 760px) and (max-height: 980px) {
+  .rail-modules, .rail { gap: 0; }
+  .rail-btn { padding: 2px; gap: 0; }
+  .rail-btn .tile { width: 28px; height: 28px; }
+  .rail-group { margin-top: 4px; }
+  .rail-sep { margin-top: 4px; }
+}
+@media (min-width: 760px) and (max-height: 820px) {
+  .rail-group { display: none; }
+  .rail-btn .tile { width: 26px; height: 26px; }
+  .rail-short { line-height: 14px; }
+}

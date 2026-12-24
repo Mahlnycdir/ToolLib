@@ -13,7 +13,7 @@
 //   params: {"H": 1800, "B": 800}
 //   kerf: 3                         the saw cut in mm, between parts on a board or batten
 //   rotate: true                    parts may turn on a board (false: keep the grain)
-//   tools: ["opticutter"]           online tools for it (WORKSHOP_TOOLS)
+//   tools: ["tinkercad"]            online tools for it (WORKSHOP_TOOLS)
 //   bought: ["Plywood 18 mm"]       what is ticked off the shopping list
 //   ---
 //   ## Parts
@@ -42,14 +42,18 @@ export const FORMS = ['sheet', 'bar', 'piece', 'print'];
 const PLA_DENSITY = 1.24;   // g/cm³
 
 // ------------------------------------------------------------------ numbers and tables
-// "1.800" stays 1.8 only with a dot as decimal; "1,5" → 1.5; "2 500" → 2500; '' → null
+// 0.50.0: numbers as they are written in German: "1.800" → 1800, "1.299,00 €" → 1299, "1,5" → 1.5, "2 500" → 2500;
+// a dot before anything but three digits is a decimal point ("89.9", "0.125"); '' → null. fileNum() writes a number so
+// that num() reads the same one back ("12.125" would be twelve thousand, so it is written "12.1250").
 export function num(v) {
   if (typeof v === 'number') return Number.isFinite(v) ? v : null;
   const s = String(v ?? '').replace(/\s+/g, '').replace(/€|mm|g$/gi, '');
   if (!s) return null;
-  const n = Number(s.replace(/,(?=\d+$)/, '.').replace(/,/g, ''));
+  const german = /^-?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/.test(s) || /\.\d+,\d+$/.test(s);
+  const n = Number(german ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,(?=\d+$)/, '.').replace(/,/g, ''));
   return Number.isFinite(n) ? n : null;
 }
+export const fileNum = (n) => (n == null || n === '' ? '' : /^-?\d+\.\d{3}$/.test(String(n)) ? `${n}0` : String(n));
 const round = (n, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
 const cell = (v) => String(v ?? '').replace(/\|/g, '/').replace(/[\r\n]+/g, ' ').trim();
 const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
@@ -76,7 +80,7 @@ export function readTable(md, heads) {
 export function writeTable(rows, cols) {
   const head = `| ${cols.map((c) => COL_EN[c]).join(' | ')} |`;
   const sep = `| ${cols.map(() => '---').join(' | ')} |`;
-  return [head, sep, ...rows.map((r) => `| ${cols.map((c) => cell(r[c])).join(' | ')} |`)].join('\n');
+  return [head, sep, ...rows.map((r) => `| ${cols.map((c) => cell(typeof r[c] === 'number' ? fileNum(r[c]) : r[c])).join(' | ')} |`)].join('\n');
 }
 
 // "2500x1250", "2500 × 1250" → [2500, 1250]
@@ -92,7 +96,7 @@ export function parseShopping(md) {
     return { done: m[1] !== ' ', text: text.trim(), qty: num(qty) ?? 1, price: num(price), url: /^https:\/\//.test(url.trim()) ? url.trim() : '' };
   }).filter((x) => x.text);
 }
-export const shoppingText = (items) => items.map((x) => `- [${x.done ? 'x' : ' '}] ${[cell(x.text).replace(/·/g, '-'), x.qty ?? 1, x.price ?? '', x.url || ''].join(' · ').replace(/(\s·\s)+$/, '')}`).join('\n');
+export const shoppingText = (items) => items.map((x) => `- [${x.done ? 'x' : ' '}] ${[cell(x.text).replace(/·/g, '-'), fileNum(x.qty ?? 1), fileNum(x.price), x.url || ''].join(' · ').replace(/(\s·\s)+$/, '')}`).join('\n');
 export function parseLinks(md) {
   return String(md || '').split('\n').map((l) => l.match(/^\s*[-*]\s+\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/)).filter(Boolean).map((m) => ({ title: m[1], url: m[2] }));
 }
@@ -176,7 +180,15 @@ export const withLinks = (text, links) => setPart(text, 'Links', links.map((l) =
 // ------------------------------------------------------------------ planning
 // A sheet: pieces packed in shelves (rows), largest height first; each new piece goes into the first shelf it fits,
 // else a new shelf, else a new sheet. Every cut is a straight line through the board (a guillotine plan you can saw).
+// 0.50.0: with turning allowed both ways are laid out (turned and as given) and the one with fewer sheets is taken;
+// turning alone sometimes needed one sheet more.
 export function packSheets(pieces, W, H, kerf = 3, rotate = true) {
+  const a = layOut(pieces, W, H, kerf, rotate);
+  if (!rotate || a.sheets.length < 2) return a;
+  const b = layOut(pieces, W, H, kerf, false);
+  return b.tooBig.length <= a.tooBig.length && b.sheets.length < a.sheets.length ? b : a;
+}
+function layOut(pieces, W, H, kerf, rotate) {
   const sheets = [];
   const tooBig = [];
   const fits = (w, h) => w <= W && h <= H;
@@ -254,6 +266,8 @@ export function planBuild(b) {
       const [L] = stockSize(mat.stock);
       if (!L) { g.problems.push({ code: 'stock' }); g.buy = 0; } else {
         const pieces = expand((p, i) => ({ name: p.part, len: p.length || 0, n: i + 1 })).filter((x) => x.len > 0);
+        const missing = parts.filter((p) => !(p.length > 0) && p.qty > 0);
+        if (missing.length) g.problems.push({ code: 'length', parts: missing.map((p) => p.part || '?') });
         const r = packBars(pieces, L, b.kerf);
         Object.assign(g, { L, bars: r.bars, buy: r.bars.length, length: pieces.reduce((a, x) => a + x.len, 0) });
         if (r.tooLong.length) g.problems.push({ code: 'tooLong', parts: [...new Set(r.tooLong.map((x) => x.name))] });
@@ -301,10 +315,10 @@ export function evalExpr(src, vars = {}) {
     const c = peek();
     if (c === '-') { i++; return -factor(); }
     if (c === '(') { i++; const v = expr(); if (peek() !== ')') throw new Error('bracket'); i++; return v; }
-    const m = s.slice(i).match(/^(\d+(?:\.\d+)?|[A-Za-z_][A-Za-z0-9_]*)/);
+    const m = s.slice(i).match(/^(\d+(?:[.,]\d+)?|[A-Za-z_][A-Za-z0-9_]*)/);
     if (!m) throw new Error('syntax');
     i += m[0].length;
-    if (/^\d/.test(m[0])) return Number(m[0]);
+    if (/^\d/.test(m[0])) return Number(m[0].replace(',', '.'));
     if (!(m[0] in vars)) throw new Error(`unknown ${m[0]}`);
     return Number(vars[m[0]]) || 0;
   };
@@ -314,7 +328,7 @@ export function evalExpr(src, vars = {}) {
 }
 const fill = (s, vars) => String(s).replace(/\{(\w+)\}/g, (_, k) => (k in vars ? String(vars[k]) : _));
 
-// name/name_de, params: [{ key, label, label_de, value, unit, choices? }], parts: [{ part, part_de, qty, length, width,
+// name/name_de, params: [{ key, label, label_de, value, unit, yes? (a switch, 1 or 0) }], parts: [{ part, part_de, qty, length, width,
 // thickness, material }], materials: [{ material, form, stock, price, when? }]. A material's "when" (a formula) leaves
 // it out at 0; so do parts with qty 0. Material names may use {key}.
 export const TEMPLATES = [
@@ -323,7 +337,7 @@ export const TEMPLATES = [
     params: [
       { key: 'H', label: 'Height', label_de: 'Höhe', value: 1800, unit: 'mm' }, { key: 'B', label: 'Width', label_de: 'Breite', value: 800, unit: 'mm' },
       { key: 'T', label: 'Depth', label_de: 'Tiefe', value: 300, unit: 'mm' }, { key: 't', label: 'Board thickness', label_de: 'Plattenstärke', value: 18, unit: 'mm' },
-      { key: 'n', label: 'Shelves inside', label_de: 'Fachböden', value: 3, unit: '' }, { key: 'back', label: 'Back panel (1 yes, 0 no)', label_de: 'Rückwand (1 ja, 0 nein)', value: 1, unit: '' },
+      { key: 'n', label: 'Shelves inside', label_de: 'Fachböden', value: 3, unit: '' }, { key: 'back', label: 'Back panel', label_de: 'Rückwand', value: 1, unit: '', yes: true },
     ],
     parts: [
       { part: 'Side', part_de: 'Seite', qty: '2', length: 'H', width: 'T', thickness: 't', material: 'Board {t} mm' },
@@ -359,7 +373,7 @@ export const TEMPLATES = [
       { key: 'L', label: 'Inside length (board + room)', label_de: 'Innen Länge (Platine + Luft)', value: 100, unit: 'mm' },
       { key: 'W', label: 'Inside width', label_de: 'Innen Breite', value: 60, unit: 'mm' }, { key: 'H', label: 'Inside height', label_de: 'Innen Höhe', value: 40, unit: 'mm' },
       { key: 't', label: 'Wall', label_de: 'Wandstärke', value: 3, unit: 'mm' },
-      { key: 'printed', label: '3D printed (1) or from a sheet (0)', label_de: '3D-gedruckt (1) oder aus Platte (0)', value: 1, unit: '' },
+      { key: 'printed', label: '3D printed (else from a sheet)', label_de: '3D-gedruckt (sonst aus Platte)', value: 1, unit: '', yes: true },
     ],
     parts: [
       { part: 'Bottom', part_de: 'Boden', qty: '1', length: 'L + 2*t', width: 'W + 2*t', thickness: 't', material: 'MAT' },
@@ -411,6 +425,63 @@ export function fromTemplate(tpl, values = {}, lang = 'en') {
     .map((m) => ({ material: T(fill(m.material, vars)), form: m.form, stock: fill(m.stock || '', vars), price: m.price ?? null, source: '' }));
   return { parts, materials, params: vars };
 }
+// ------------------------------------------------------------------ values and parts together (0.50.0)
+// Changed values give new parts; what you added yourself stays. asMade: the parts of the template are still as the
+// template made them, so a new value may be worked in at once; else the page asks first.
+const low = (x) => String(x || '').trim().toLowerCase();
+const madeFrom = (b, tpl) => {
+  const both = ['de', 'en'].map((lang) => fromTemplate(tpl, b.params, lang));
+  const hits = (m) => m.parts.filter((p) => b.parts.some((x) => low(x.part) === low(p.part))).length;
+  return hits(both[1]) > hits(both[0]) ? both[1] : both[0];
+};
+const SAME = ['part', 'material', 'qty', 'length', 'width', 'thickness'];
+export function asMade(b, tpl) {
+  const made = madeFrom(b, tpl).parts;
+  return made.every((p) => { const x = b.parts.filter((y) => low(y.part) === low(p.part)); return x.length === 1 && SAME.every((k) => (x[0][k] ?? '') === (p[k] ?? '')); });
+}
+export function withValues(b, tpl, values, lang = 'en') {
+  const old = madeFrom(b, tpl);
+  const now = fromTemplate(tpl, values, lang);
+  const names = new Set(old.parts.concat(now.parts).map((p) => low(p.part)));
+  const own = b.parts.filter((p) => !names.has(low(p.part)));
+  // prices, sources and sizes stay with a material of the same name; one you added or still use stays altogether
+  const mats = now.materials.map((m) => { const o = b.materials.find((x) => same(x.material, m.material)); return o ? { ...m, form: o.form, price: o.price, source: o.source, stock: o.stock || m.stock } : m; });
+  const rest = b.materials.filter((m) => !mats.some((x) => same(x.material, m.material)) && (!old.materials.some((x) => same(x.material, m.material)) || own.some((p) => same(p.material, m.material))));
+  return { params: now.params, parts: [...now.parts, ...own], materials: [...mats, ...rest] };
+}
+
+// The build as a picture: boxes in mm, x to the right, y to the back, z up, in the order they are drawn (what is in
+// front comes last). null for a template without a picture. For Python readers: a list of dicts, no drawing here.
+export function pictureOf(tpl, values = {}) {
+  if (!tpl?.params.length) return null;
+  const v = Object.fromEntries(tpl.params.map((p) => { const n = num(values[p.key]) ?? p.value; return [p.key, Math.min(1e5, Math.max(p.unit ? 0.1 : 0, n))]; }));
+  const box = (x, y, z, w, d, h, glass = false) => ({ x, y, z, w: Math.max(0.1, w), d: Math.max(0.1, d), h: Math.max(0.1, h), glass });
+  const many = (n) => Math.min(40, Math.max(0, Math.round(n)));
+  if (tpl.id === 'shelf') {
+    const { H, B, T, t } = v; const n = many(v.n); const back = v.back > 0; const inner = B - 2 * t; const gap = (H - 2 * t - n * t) / (n + 1);
+    return { w: B, d: T, h: H, boxes: [...(back ? [box(2, T - 3, 2, B - 4, 3, H - 4)] : []), box(0, 0, 0, t, T, H), box(t, 0, 0, inner, T, t),
+      ...Array.from({ length: n }, (_, i) => box(t, 0, t + gap + i * (gap + t), inner, T - (back ? 3 : 0), t)), box(t, 0, H - t, inner, T, t), box(B - t, 0, 0, t, T, H)] };
+  }
+  if (tpl.id === 'frame') {
+    const { B, H, s, d } = v; const m = many(v.m); const gap = (B - 2 * s - m * s) / (m + 1); const up = H - 2 * s;
+    return { w: B, d, h: H, boxes: [box(0, 0, 0, B, d, s), box(0, 0, s, s, d, up), ...Array.from({ length: m }, (_, i) => box(s + gap + i * (gap + s), 0, s, s, d, up)), box(B - s, 0, s, s, d, up), box(0, 0, H - s, B, d, s)] };
+  }
+  if (tpl.id === 'enclosure') {
+    const { L, W, H, t } = v; const w = L + 2 * t; const d = W + 2 * t;
+    return { w, d, h: H + 2 * t, boxes: [box(0, 0, 0, w, d, t), box(0, d - t, t, w, t, H), box(0, t, t, t, W, H), box(w - t, t, t, t, W, H), box(0, 0, t, w, t, H, true), box(0, 0, H + t + H * 0.45, w, d, t)] };
+  }
+  if (tpl.id === 'bracket') {
+    const { A, C, w, t } = v;
+    return { w: A, d: w, h: C, boxes: [box(0, 0, 0, A, w, t), box(0, 0, t, t, w, C - t)] };
+  }
+  return null;
+}
+// The cutting list as text, for the shop that cuts it: one line per part, by material.
+export function cutLines(plan) {
+  return plan.groups.filter((g) => g.form === 'sheet' || g.form === 'bar').map((g) => ({ material: g.material, stock: g.mat.stock,
+    parts: g.parts.filter((p) => p.qty > 0 && p.length > 0).map((p) => ({ qty: p.qty, length: p.length, width: g.form === 'sheet' ? p.width : null, part: p.part })) })).filter((g) => g.parts.length);
+}
+
 // German names of the template materials (the English ones are the keys)
 const TR_DE_RAW = { Board: 'Platte', Screws: 'Schrauben', Nails: 'Nägel', Batten: 'Latte', 'Circuit board': 'Platine', Standoffs: 'Abstandshalter', 'Cable gland': 'Kabeldurchführung', Acrylic: 'Acryl', 'Aluminium flat bar': 'Alu-Flachstab' };
 const TR_DE = new Proxy({}, { get: (_, s) => { const k = Object.keys(TR_DE_RAW).sort((a, b) => b.length - a.length).find((x) => String(s).startsWith(x)); return k ? TR_DE_RAW[k] + String(s).slice(k.length) : undefined; } });
@@ -429,13 +500,14 @@ export function buildText({ title, kind = 'other', project = '', template = '', 
 }
 
 // ------------------------------------------------------------------ online tools
-// Online tools per kind of build; they open in a new tab (your logins stay in the browser's keychain).
+// 0.50.0 (ENTE 06.12.: "online Tool Tinkercad hinzufügen, benutze es mittlerweile … einen neuen Abschnitt Online Tools
+// in der Bar … lösche die weiteren Programme zum Woodwork und verbessere lieber den Workshop"): the tools have their own
+// place in the bar (shell/online-view.js, #/m/online). use: true = the ones you work with, shown first; the others are
+// open until you decide. They open in a new tab (your logins stay in the browser's keychain). None for wood: that is
+// the workshop's own work.
 export const WORKSHOP_TOOLS = [
-  { id: 'cutlistoptimizer', name: 'CutList Optimizer', url: 'https://www.cutlistoptimizer.com/', kinds: ['wood', 'metal'], what: 'cutting plans for boards and bars', what_de: 'Zuschnittpläne für Platten und Stäbe' },
-  { id: 'opticutter', name: 'OptiCutter', url: 'https://www.opticutter.com/', kinds: ['wood', 'metal'], what: 'cutting plans, also linear', what_de: 'Zuschnittpläne, auch für Stäbe' },
-  { id: 'sketchup', name: 'SketchUp Free', url: 'https://app.sketchup.com/', kinds: ['wood', 'repair', 'other'], what: '3D drawing of furniture and rooms', what_de: '3D-Zeichnung von Möbeln und Räumen' },
-  { id: 'onshape', name: 'Onshape', url: 'https://cad.onshape.com/', kinds: ['wood', 'metal', 'print', 'electronics'], what: 'parametric CAD in the browser', what_de: 'parametrisches CAD im Browser' },
-  { id: 'tinkercad', name: 'Tinkercad', url: 'https://www.tinkercad.com/', kinds: ['print', 'electronics'], what: 'simple 3D shapes and circuits', what_de: 'einfache 3D-Formen und Schaltungen' },
+  { id: 'tinkercad', name: 'Tinkercad', url: 'https://www.tinkercad.com/', use: true, kinds: ['print', 'electronics'], what: 'draw 3D shapes for the printer, try out circuits', what_de: '3D-Formen für den Drucker zeichnen, Schaltungen ausprobieren' },
+  { id: 'onshape', name: 'Onshape', url: 'https://cad.onshape.com/', kinds: ['print', 'metal', 'electronics'], what: 'parametric CAD in the browser', what_de: 'parametrisches CAD im Browser' },
   { id: 'printables', name: 'Printables', url: 'https://www.printables.com/', kinds: ['print', 'repair'], what: 'models to print, spare parts', what_de: 'Modelle zum Drucken, Ersatzteile' },
   { id: 'thingiverse', name: 'Thingiverse', url: 'https://www.thingiverse.com/', kinds: ['print', 'repair'], what: 'models to print', what_de: 'Modelle zum Drucken' },
   { id: 'kiri', name: 'Kiri:Moto', url: 'https://grid.space/kiri/', kinds: ['print'], what: 'slicer in the browser', what_de: 'Slicer im Browser' },
@@ -445,7 +517,6 @@ export const WORKSHOP_TOOLS = [
   { id: 'kicad', name: 'KiCad', url: 'https://www.kicad.org/', kinds: ['electronics'], what: 'schematic and board (on the Mac)', what_de: 'Schaltplan und Platine (auf dem Mac)' },
   { id: 'lcsc', name: 'LCSC', url: 'https://www.lcsc.com/', kinds: ['electronics'], what: 'parts and datasheets', what_de: 'Bauteile und Datenblätter' },
   { id: 'reichelt', name: 'reichelt', url: 'https://www.reichelt.de/', kinds: ['electronics', 'repair'], what: 'parts in Germany', what_de: 'Bauteile aus Deutschland' },
-  { id: 'threads', name: 'Metric threads (table)', url: 'https://www.engineeringtoolbox.com/metric-threads-d_777.html', kinds: ['metal', 'repair'], what: 'core drill sizes for taps', what_de: 'Kernlochbohrer fürs Gewindeschneiden' },
+  { id: 'threads', name: 'Metric threads (table)', name_de: 'Metrische Gewinde (Tabelle)', url: 'https://www.engineeringtoolbox.com/metric-threads-d_777.html', kinds: ['metal', 'repair'], what: 'core drill sizes for taps', what_de: 'Kernlochbohrer fürs Gewindeschneiden' },
   { id: 'ifixit', name: 'iFixit', url: 'https://www.ifixit.com/', kinds: ['repair', 'electronics'], what: 'repair guides', what_de: 'Reparaturanleitungen' },
 ];
-export const toolsFor = (kind) => WORKSHOP_TOOLS.filter((x) => x.kinds.includes(kind));

@@ -563,3 +563,10 @@ Toollib heißt jetzt **Loom** und sieht aus wie der gewählte Entwurf (J5, „Wa
 - **Board und Leinwand als eins:** die Abschnitte sind die Gruppen der Leinwand; Untergruppen in beiden (Menü eines Abschnitts: Untergruppe anlegen, in eine Gruppe, heraus); eine Gruppe nimmt beim Verschieben ihre Karten und Untergruppen mit; eine Karte in einen anderen Rahmen gezogen wechselt den Abschnitt. Gruppen einer älteren Leinwand werden beim ersten Öffnen zu Abschnitten.
 - **Nebeneinander (Mac):** einen Tab an den rechten Rand ziehen oder im Projekt „Daneben öffnen“; die zweite Seite ist dieselbe App auf demselben Wissen, nur das Hauptfenster synct.
 - **Notiz → Karte:** Text in einer Notiz markieren → „Auswahl als Karte“; die Notiz bleibt und zeigt auf die Karte. **Fotos** gibt es im Kartenfenster, bei einer neuen Notiz, in der Schnellnotiz eines Projekts und im Gespräch.
+
+## Werkstatt und Online-Tools (0.50.0)
+
+- **Werkstatt** (`#/m/workshop`): Vorlage wählen (Möbel aus Platten, Rahmen aus Latten, Gehäuse, Halterung oder frei), Maße eintragen, und das Bild daneben zeigt den Bau. Ein Bau hat vier Reiter: **Planen** (Werte, Teile, Material), **Zuschnitt** (Plan je Platte und Latte, Liste zum Kopieren), **Skizze** (mit Lineal), **Einkauf** (Zettel zum Abhaken, Links).
+- Solange du die Teile der Vorlage nicht von Hand geändert hast, ändert ein neuer Wert sie sofort. Selbst ergänzte Teile, Preise und Quellen bleiben immer.
+- Zahlen schreibst du, wie du willst: `1.800`, `1800`, `89,90`, `1.299,00`.
+- **Online-Tools** (`#/m/online`, in der Leiste „Online“): Tinkercad oben, darunter Kandidaten für Elektronik, 3D-Druck, Metall und Reparatur. Jedes öffnet in einem neuen Tab und lässt sich an ein Projekt hängen. Für Holz gibt es keine fremden Programme mehr, das macht die Werkstatt.
