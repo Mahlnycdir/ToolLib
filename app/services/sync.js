@@ -1,9 +1,10 @@
 // Sync service: brings the private knowledge repository onto this device and back.
 // Built from Kobra's GitService (git.js). One button does everything: save the changes made on this device,
 // fetch from GitHub, combine both sides and upload. When the same file changed here and on GitHub and the
-// changes cannot be combined line by line, both versions stay: GitHub's at the original path, this device's
+// changes cannot be combined (merge.js), both versions stay: GitHub's at the original path, this device's
 // next to it as "<name>.conflict-<device>-<date>.md". You decide which one stays.
-import { git, http, diff3Merge } from '../../vendor/git.js';
+import { git, http } from '../../vendor/git.js';
+import { mergeFile } from './merge.js';
 import { fs, KNOWLEDGE, exists, flush, listTree, removeFile, requestPersist, rmrf, writeFile } from './storage.js';
 import { loadPref, savePref } from './prefs.js';
 import { t } from '../i18n/i18n.js';
@@ -325,7 +326,7 @@ async function update(s, url, cache) {
       const res = await git.push({ fs, dir, remote: 'origin', ref: branch, cache, ...remoteOpts(s) });
       if (res && res.ok === false) throw new Error(res.error || 'PushRejected');
     } catch (e) {
-      if (/PushRejected|fast-forward/i.test(`${e?.code} ${e?.message}`) && attempt < 2) continue;
+      if (/PushRejected|fast-forward|GitPushError/i.test(`${e?.code} ${e?.message}`) && attempt < 2) continue;
       throw e;
     }
     if (kind === 'upToDate') kind = 'pushed';
@@ -358,53 +359,61 @@ async function commitChanges(s, message, cache) {
   return paths.length;
 }
 
-// Points the branch at another commit and brings the files in line with it.
+// Brings the files in line with another commit and then points the branch at it. In this order an interrupted sync
+// (the app closed, a write that fails) loses nothing: the branch still stands at this device's commit, and what had
+// already arrived from GitHub counts as a change that both sides made alike.
 async function moveTo(branch, oid, cache) {
+  await git.checkout({ fs, dir, ref: oid, noUpdateHead: true, force: true, cache, onProgress: (p) => setPhase(p.phase, p.loaded, p.total) });
+  await flush();
   await git.writeRef({ fs, dir, ref: `refs/heads/${branch}`, value: oid, force: true });
-  await git.checkout({ fs, dir, ref: branch, force: true, cache, onProgress: (p) => setPhase(p.phase, p.loaded, p.total) });
   await flush();
 }
 
-// Both sides changed since the common base. GitHub's state becomes the starting point and this device's
-// changes are applied on top, file by file.
+// Both sides changed since the common base. The files here already hold this device's changes; GitHub's are put in
+// file by file, combined where both changed the same one. Only when all of them are written does the branch move on to
+// GitHub's commit, and what differs from it becomes one new commit (0.49.0: before, the branch moved first, and a sync
+// interrupted there lost this device's changes).
 async function combine(s, branch, base, local, remote, cache) {
   setPhase('combine');
   const mine = await changedFiles(base, local, cache);
   const theirs = await changedFiles(base, remote, cache);
-  await moveTo(branch, remote, cache);
   const conflicts = [];
   const kept = [];
   const stamp = timestamp();
-  for (const [path, oid] of mine) {
+  for (const [path, other] of theirs) {
     const target = `${dir}/${path}`;
-    if (!theirs.has(path)) { // untouched on GitHub: take this device's version
-      if (oid) await writeFile(target, await blob(oid, cache), { noFlush: true });
+    const oid = mine.get(path);
+    if (mine.has(path) && oid === other) continue;
+    if (!mine.has(path) || !oid) { // untouched here, or deleted here but changed on GitHub: GitHub's version
+      if (other) await writeFile(target, await blob(other, cache), { noFlush: true });
       else await removeFile(target, { noFlush: true });
       continue;
     }
-    const other = theirs.get(path);
-    if (oid === other || !oid) continue; // same result, or deleted here but changed on GitHub: GitHub's version stays
+    if (!other) { kept.push(path); continue; } // deleted on GitHub but changed here: this device's version stays
     const ours = await blob(oid, cache);
-    if (!other) { // deleted on GitHub but changed here: keep this device's version
-      await writeFile(target, ours, { noFlush: true });
-      kept.push(path);
-      continue;
-    }
-    const merged = mergeText(await blobAt(base, path, cache), ours, await blob(other, cache), path);
+    const github = await blob(other, cache);
+    const merged = mergeText(await blobAt(base, path, cache), ours, github, path);
     if (merged != null) {
       await writeFile(target, merged, { noFlush: true });
       continue;
     }
     const copy = conflictName(path, s.device, stamp);
-    await writeFile(`${dir}/${copy}`, ours, { noFlush: true });
+    await writeFile(`${dir}/${copy}`, ours, { noFlush: true });   // the copy first, then GitHub's in its place
+    await writeFile(target, github, { noFlush: true });
     conflicts.push({ path, copy });
   }
   await flush();
+  await git.writeRef({ fs, dir, ref: `refs/heads/${branch}`, value: remote, force: true });
+  // what came from GitHub is staged as it is, so the commit below holds only this device's changes
+  for (const path of theirs.keys()) {
+    if (await exists(`${dir}/${path}`)) await git.add({ fs, dir, filepath: path, cache });
+    else await git.remove({ fs, dir, filepath: path, cache });
+  }
   const message = conflicts.length
     ? `Sync from ${s.device}: kept both versions of ${conflicts.length} file(s)`
     : `Sync from ${s.device}`;
-  const uploaded = await commitChanges(s, message, cache);
-  return { conflicts, kept, uploaded, theirs: [...theirs.keys(), ...conflicts.map((c) => c.copy)] };
+  await commitChanges(s, message, cache);
+  return { conflicts, kept, uploaded: mine.size, theirs: [...theirs.keys(), ...conflicts.map((c) => c.copy)] };
 }
 
 // Files that differ between two commits: path -> blob id in the second commit, or null if deleted there.
@@ -439,57 +448,16 @@ async function blobAt(commit, filepath, cache) {
   try { return (await git.readBlob({ fs, dir, oid: commit, filepath, cache })).blob; } catch { return null; }
 }
 
-// Line-by-line three-way merge like git's. Returns the merged text, or null if the same lines
-// changed on both sides or a file is not text. Folders and kept works (research/, clips/) do not stop
-// at a clash (0.14.1.1): lists such as "clips" are joined, a changed value of this device wins, and
-// two different notes are both kept.
-const LINES = /^.*(\r?\n|$)/gm;
-const JOINABLE = /^(research|clips|projects|notes)\/.*\.md$/;   // projects and notes since 0.15.0
-function mergeText(base, ours, theirs, path = '') {
+// Combines both sides of one file (merge.js knows what is in it: steps, lists, rows, strokes). Returns the merged
+// text, or null if there is no safe way or a file is not text; then both versions are kept.
+function mergeText(base, ours, theirs, path) {
   const dec = new TextDecoder('utf-8', { fatal: true });
-  let o, a, b;
   try {
-    o = base ? dec.decode(base) : '';
-    a = dec.decode(ours);
-    b = dec.decode(theirs);
-  } catch {
+    return mergeFile(path, base ? dec.decode(base) : '', dec.decode(ours), dec.decode(theirs));
+  } catch (e) {
+    console.warn('merge', path, e);
     return null;
   }
-  const join = JOINABLE.test(path);
-  let text = '';
-  for (const part of diff3Merge(a.match(LINES), o.match(LINES), b.match(LINES))) {
-    if (part.conflict) {
-      const fixed = join ? joinHunk(part.conflict, text) : null;
-      if (fixed == null) return null;
-      text += fixed;
-    } else {
-      text += part.ok.join('');
-    }
-  }
-  return text;
-}
-
-const eol = (l) => (l.endsWith('\n') ? l : `${l}\n`);
-const flowList = (v) => {
-  if (v === '[]') return [];
-  try { const x = JSON.parse(v); return Array.isArray(x) && x.every((e) => typeof e === 'string') ? x : null; } catch { return null; }
-};
-
-// One clash between this device (a) and GitHub (b). Returns the lines to keep, or null if there is no safe way.
-export function joinHunk({ a, b }, before) {
-  const inFront = (before.match(/^---\r?$/gm) || []).length < 2;   // the front matter has not been closed yet
-  if (!inFront) { // notes below the front matter: both stay, GitHub's first
-    const seen = new Set(b.map((l) => l.trim()).filter(Boolean));
-    return [...b, ...a.filter((l) => !l.trim() || !seen.has(l.trim()))].map(eol).join('');
-  }
-  if (a.length !== 1 || b.length !== 1) return null;
-  const ka = /^([A-Za-z_][\w-]*):\s*(.*?)\s*$/.exec(a[0]);
-  const kb = /^([A-Za-z_][\w-]*):\s*(.*?)\s*$/.exec(b[0]);
-  if (!ka || !kb || ka[1] !== kb[1]) return null;
-  const la = flowList(ka[2]);
-  const lb = flowList(kb[2]);
-  if (la && lb) return `${ka[1]}: [${[...new Set([...lb, ...la])].map((x) => JSON.stringify(x)).join(', ')}]\n`;
-  return eol(a[0]);
 }
 
 export function conflictName(path, device, stamp) {

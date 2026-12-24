@@ -26,7 +26,7 @@ Toollib ist eine Webseite, die im Browser läuft (Mac, iPhone, Linux). Dein Wiss
 3. `app/services/nodes.js`: liest einen Knoten (YAML-Kopf + Markdown) und macht daraus ein Wörterbuch (`summary`). Ändert einzelne Kopfzeilen (`setField`), damit Git nur eine Zeile Unterschied zeigt.
 4. `app/services/search.js`: der Suchindex über alle Knoten; meldet jede Änderung (`onNodesChange`).
 5. `app/services/relations.js`: das Netz der Verknüpfungen (seit 0.25.0). Hier steht, wie Knoten zusammenhängen.
-6. `app/services/sync.js`: Abgleich mit GitHub (isomorphic-git im Browser).
+6. `app/services/sync.js`: Abgleich mit GitHub (isomorphic-git im Browser). Was beim Zusammenführen einer Datei gilt, steht in `app/services/merge.js` (0.49.0).
 7. Das Netz (0.26.0): `app/services/graph-layout.js` rechnet, wo die Punkte stehen (Kräfte wie bei networkx.spring_layout, in 3D, mit Ebenen); `app/shell/net-canvas.js` zeichnet und dreht; `app/shell/net-view.js` baut die Ansicht und rechnet die Spannung einer Linie aus (`tension`).
 8. Die Leinwand eines Projekts (0.27.0): `app/services/canvas-store.js` liest und schreibt die Plätze als JSON (wie `json.load`/`json.dump`); `app/shell/project-canvas.js` zeichnet Karten, Gruppen und Fäden (ein SVG darüber) und rechnet zwischen Bildschirm und Fläche um (`toWorld`); `setThread` in `projects.js` speichert den roten Faden.
 9. Start und Widgets (0.28.0): `app/services/start-store.js` liest und schreibt `start.md`; `widget-store.js` prüft die Bausteine (wie ein pydantic-Modell) und schreibt sie; `md-parts.js` die Abschnitte `## …`. In `app/shell/`: `widget-frame.js` ist der Rahmen aller Widgets (Menü, Breite, Ziehen), `widget-blocks.js` die Bausteine (eine Funktion pro Art, über ein dict gewählt), `steps-ui.js` die Schritte mit Ampel, `pult.js` das Kontrollpult, `start.js` der Start.
@@ -697,3 +697,14 @@ ENTEs sechs Steps im Loom-Projekt „ToolLib“: Bauten löschen und bearbeiten,
 - **thread-sheet.js**: die Übersicht arbeitet am gewählten Faden, Chips oben. **project-board.js**: Knopf nennt den Faden, Chips bei mehreren Fäden, je Faden eine Nummer in seiner Farbe, Linien beim Zeigen je Faden. **project-canvas.js**: im Modus „Roter Faden“ Chips; andere sichtbare Fäden gestrichelt in ihrer Farbe; Nummern und Linie im Farbton des bearbeiteten Fadens. **context.js**: eine Faden-Zeile je Faden, in dem die Karte steht.
 - `threadsOfMeta` liegt jetzt in nodes.js; die Index-Zusammenfassung eines Projekts trägt `threads`.
 - Icons `eye`, `eyeOff`. sw.js 0.48.1. Test test-0481f.cjs.
+
+## 0.49.0 Zusammenführen, das den Inhalt versteht (24.12.)
+
+- **merge.js** (neu, reine Funktionen, läuft auch in Node): `mergeFile(pfad, vorfassung, hier, github)` gibt den gemeinsamen Text oder `null` (dann behält Sync beide Fassungen). Für Python-Leser: jede Datei wird zu einem dict (Schritt, Karte, Zeile → Inhalt), `pick()` entscheidet je Eintrag dreiseitig: Was nur eine Seite geändert hat, gilt.
+  - **Schritte** (jeder Abschnitt mit `- [ ]`-Zeilen in Projekten, Notizen, `start.md`, auch Checklisten): `trace()` erkennt einen Schritt über seinen Text in der Vorfassung wieder, umbenannte über die Ähnlichkeit der Buchstabenpaare (`RENAMED`, verschiedene Zahlen sind verschiedene Schritte). Haken, Text, Frist und Platz einzeln. Haben beide dasselbe geändert: erledigt vor wartet vor als Nächstes vor offen, die frühere Frist, der längere Text. Gelöscht und nur abgehakt: weg. Gelöscht und umbenannt, neue Frist oder wieder geöffnet: bleibt.
+  - **Kopf**: Eintrag für Eintrag; Listen als Menge (Entferntes kommt nicht wieder), `id|name|…` je Kennung, `{…}` je Schlüssel; ein einzelner Wert, den beide geändert haben: der dieses Geräts.
+  - **data/*.json**: Zeilen nach Seite, Nummer und Zeit, Bestätigungen bleiben; bei einer Abfrage ohne Verlauf gilt der spätere Abruf. Definition vom neueren Stand.
+  - **focus/garden.md, *.ink**: Zeilen als Menge, Ausradiertes bleibt weg. Derselbe Strich auf beiden Geräten verschoben ergibt zwei Striche. ***.canvas**: Karten über ihre Kennung, Fäden über ihre Enden.
+  - Alles andere wie bisher zeilenweise. Passt eine `.json` danach nicht mehr zusammen, gibt es eine Konfliktdatei statt einer kaputten.
+- **Abbruch mitten im Abgleich** (sync.js `combine`, `moveTo`): Der Zweig rückt erst auf GitHubs Stand, wenn alle Dateien geschrieben sind. Vorher rückte er zuerst; wurde Loom dazwischen geschlossen, fehlten die Änderungen dieses Geräts. Laden zwei Geräte im selben Augenblick hoch, holt das zweite noch einmal und versucht es erneut (`GitPushError`), statt einen Fehler zu zeigen.
+- `mergeText`, `joinHunk` und `JOINABLE` sind aus sync.js nach merge.js gewandert. sw.js 0.49.0. Tests F16 bis F20 in `loom-pruefung/tests` (`zufall.mjs`, `faelle.mjs`).

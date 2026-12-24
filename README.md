@@ -24,6 +24,7 @@ toollib/                 dieses Repository, öffentlich
     i18n/                strings.json (jeder Satz auf Englisch und Deutsch), i18n.js mit t()
     services/            ui.js und icons.js aus Kobra, prefs.js, pwa.js,
                          storage.js (Dateien auf dem Gerät), sync.js (Abgleich mit GitHub),
+                         merge.js (zwei Fassungen einer Datei zusammenführen, 0.49.0),
                          nodes.js (Knoten lesen: Kopfdaten, Sprachblöcke, Quellen; ein Feld ändern),
                          search.js (Suchindex), python.js und python-host.js (Python ausführen, ein Worker mit Kobra),
                          toollib_snippets.py (baut aus Snippet, benötigten Snippets und Check ein Programm),
@@ -362,7 +363,14 @@ Das Wissen liegt auf jedem Gerät im Browser-Speicher (IndexedDB, Dateisystem `t
 3. führt beide Seiten zusammen und
 4. lädt das Ergebnis hoch.
 
-Wurde dieselbe Datei hier und auf GitHub geändert, verbindet Sync die Änderungen Zeile für Zeile wie Git. Betreffen beide dieselben Zeilen, bleiben beide Fassungen erhalten: die von GitHub unter dem alten Namen, die des Geräts daneben als `<name>.conflict-<gerät>-<datum>.md`. Die Übersicht listet solche Kopien; jede lässt sich antippen und mit zwei Knöpfen lösen: „Diese Fassung behalten“ ersetzt das Original, „Kopie löschen“ lässt es, wie es ist. Bei Mappen (`research/`) und gemerkten Funden (`clips/`) entsteht seit 0.14.1.1 keine Kopie: Listen wie `clips` werden vereinigt, bei einem geänderten Wert gilt der des Geräts, und zwei verschiedene Notizen bleiben beide stehen (erst die von GitHub, dann die des Geräts).
+Wurde dieselbe Datei hier und auf GitHub geändert, führt Sync beide Seiten nach ihrem Inhalt zusammen (seit 0.49.0, `app/services/merge.js`):
+
+- **Schritte:** Haken, Text und Frist einzeln. Ein Schritt bleibt ein Schritt, auch wenn ein Gerät ihn umbenennt und das andere ihn abhakt. Neue Schritte beider Geräte bleiben.
+- **Kopfdaten, Startseite:** Eintrag für Eintrag. Listen werden vereinigt, Entferntes kommt nicht wieder. Haben beide denselben Wert geändert, gilt der des Geräts, das zuletzt abgleicht.
+- **Notizen und anderer Text** in Projekten, Notizen, Mappen und Funden: Zeile für Zeile; zwei verschiedene Änderungen an derselben Stelle bleiben beide stehen, erst die von GitHub.
+- **Messreihen, Fokus-Garten, Kladde, Leinwand:** alle Messpunkte, Runden, Striche und Karten beider Geräte; was du gelöscht hast, bleibt weg.
+
+Bei allem anderen (zum Beispiel Karten unter `nodes/`) verbindet Sync Zeile für Zeile wie Git. Betreffen beide dieselben Zeilen, oder ist eine Datei kaputt, bleiben beide Fassungen erhalten: die von GitHub unter dem alten Namen, die des Geräts daneben als `<name>.conflict-<gerät>-<datum>.md`. Die Übersicht listet solche Kopien; jede lässt sich antippen und mit zwei Knöpfen lösen: „Diese Fassung behalten“ ersetzt das Original, „Kopie löschen“ lässt es, wie es ist.
 
 Sync läuft seit 0.14.1.1 auch von selbst (Einstellungen › Sync › „Von selbst synchronisieren“, standardmäßig an): rund 12 Sekunden nach einer Änderung, wenn du zur App zurückkehrst, wenn das Netz wieder da ist und alle drei Minuten, solange sie offen ist. Nie, bevor du einmal selbst synchronisiert hast, nie in den ersten 6 Sekunden nach einer Eingabe und nach einem Fehler erst nach fünf Minuten wieder. Zwei Fenster teilen sich eine Sperre (Web Locks), damit nicht beide zugleich abgleichen. Vor dem Ersetzen von Dateien sichert Sync noch einmal, was während des Abrufs geschrieben wurde. Eine Datei, die auf einer Seite gelöscht und auf der anderen geändert wurde, bleibt in der geänderten Fassung erhalten.
 
