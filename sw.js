@@ -1,7 +1,7 @@
 // Service worker: keeps the whole app in a cache so Toollib starts without a network, keeps Python in a cache of
 // its own and carries input() from the Python worker to the page (the synchronous channel, from Kobra's sw.js).
 // Raise VERSION with every release; the shell then offers "Reload" for the update.
-const VERSION = '0.48.1';
+const VERSION = '0.48.1.4';
 const CACHE = `toollib-${VERSION}`;
 // Python (vendor/pyodide) is big and changes only with a new Pyodide version, so its cache survives app updates.
 // Keep PYODIDE equal to "pyodide" in vendor/pyodide/toollib-bundle.json.
@@ -108,6 +108,8 @@ const FILES = [
   './app/services/assets.js',
   './app/services/remove.js',
   './app/shell/start.js',
+  './app/shell/deadlines.js',
+  './app/shell/forest-scene.js',
   './app/shell/loom.js',
   './app/shell/loom-talk.js',
   './app/shell/project-focus.js',
@@ -215,6 +217,7 @@ const FILES = [
   './app/services/net-views.js',
   './app/services/ink-read.js',
   './app/services/pdf-lite.js',
+  './app/services/page-raster.js',
   './app/shell/kladde-view.js',
   './app/shell/kladde-share.js',
   './app/shell/archive-view.js',

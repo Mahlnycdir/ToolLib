@@ -697,3 +697,37 @@ ENTEs sechs Steps im Loom-Projekt „ToolLib“: Bauten löschen und bearbeiten,
 - **thread-sheet.js**: die Übersicht arbeitet am gewählten Faden, Chips oben. **project-board.js**: Knopf nennt den Faden, Chips bei mehreren Fäden, je Faden eine Nummer in seiner Farbe, Linien beim Zeigen je Faden. **project-canvas.js**: im Modus „Roter Faden“ Chips; andere sichtbare Fäden gestrichelt in ihrer Farbe; Nummern und Linie im Farbton des bearbeiteten Fadens. **context.js**: eine Faden-Zeile je Faden, in dem die Karte steht.
 - `threadsOfMeta` liegt jetzt in nodes.js; die Index-Zusammenfassung eines Projekts trägt `threads`.
 - Icons `eye`, `eyeOff`. sw.js 0.48.1. Test test-0481f.cjs.
+
+## 0.48.1.1 Bugfixes aus der Loom-Liste und Feinschliff (15.12.)
+
+- **Farben und Kontrast** (styles.css `:root`): Werte aus dem Design-Kit (tokens.css), kräftigere Flächen, Ränder und gedämpfter Text.
+- **Schrift**: sechs Größen `--f1` … `--f6` (12/14/16/20/28/44) oben in styles.css, jede Schriftgröße nutzt eine davon; keine Großbuchstaben-Beschriftungen mehr. Mac-Leiste enger (Kacheln 32 px), damit Einstellungen auch bei 900 px Höhe passt.
+- **Projektseite**: die Leinwand-Ansicht ist weg (project-canvas.js bleibt für `repairCanvasSections`); Menü Fokus | Board | Liste | Schritte, dahinter die Widget-Seiten und „+“ (project-board.js; Mausrad scrollt die Zeile, eine Drehung bleibt bei ihrem Scroller, Ränder blenden aus). Schritte sortieren nach Frist, A–Z, Nummer (steps-ui.js). Board kompakter. Löschen einer Notiz führt zur vorigen Seite zurück (delete-node.js).
+- **Ein Loom**: der runde Knopf bzw. das angedockte Gespräch ist auf einer Projektseite das Projektgespräch; die eingebettete Spalte ist weg (loom-talk.js). Am Handy lässt sich der Knopf verschieben und rastet am Rand ein (Pref `loom.fab`).
+- **Wald** (forest-scene.js, neu): Szene hinter dem Projektkopf und auf Heute (`forestStage`), Bäume aus den Fokus-Runden der Woche, Sonne hell / Mond dunkel in eigener Ebene `.fs-orb`. Am Mac reicht der Wald bis hinter die Befehlszeile (`--cmd-h` per ResizeObserver, Leiste fest ab dem Scrollen: `.cmd-solid`).
+- **Befehlszeile** (shell.js): Glasfeld; „?“-Knopf, Taste „?“ oder „?“ tippen zeigt die echten Befehle mit Beispielen (`lineHelp`, Strings `cmdhelp.*`), Tippen auf ein Beispiel füllt die Zeile, „Alle Tastenkürzel“ öffnet die alte Liste.
+- **Kladde mit Lupe am Mac**: Geradeziehen durch Halten nur noch bei Finger und Stift; mit der Maus/dem Trackpad zieht Shift eine Gerade, und das Weiterrücken wartet 1400 ms (kladde-view.js).
+- **Roter Faden als PDF am iPhone**: `printPages` ruft `window.print` sofort auf; auf iOS entsteht ein echtes PDF über page-raster.js (neu: SVG foreignObject → Canvas → `jpegPdf`, KaTeX-Schriften eingebettet) und wird geteilt (pdf-pages.js).
+- **Fristen** (deadlines.js, neu): Widget „Fristen“ auf Heute (einmal von selbst nach Loom/Fokus, Pref `dl.added`): Leiste über 2/5/9 Wochen mit einer Spur je Projekt, darunter alle Fristen gruppiert (überfällig, heute, diese Woche, nächste Woche, später) mit erledigt, +1 Tag, +1 Woche und Rückgängig. Auf jeder Projektseite eine Fristenleiste mit der eigenen Projektfrist, der Leiste und den nächsten drei Schritten. Der Index trägt `dueWhat`.
+- sw.js 0.48.1.1.
+
+## 0.48.1.2 Erste Bugs aus dem iPhone-Test (16.12.)
+
+- **Wald auf dem Handy**: die Zeile „Bäume · Minuten · Runde starten“ liegt nicht mehr auf den Bäumen. Der Wald bekommt eigenen Platz, die Zeile steht darunter auf dem Boden (styles.css, nur unter 900 px).
+- **Fristen auf Heute als Kalender** (deadlines.js `deadlinesWidget`): zugeklappt eine Woche mit Punkten in den Projektfarben und Zähler (überfällig, heute, diese Woche); aufgeklappt Heute | Woche | Monat | Alle (Pref `dl.span`, offen/zu `dl.open`), der Kalender dazu (Monat als Raster) und die Fristen Tag für Tag, Überfälliges immer oben, höchstens 8 auf einmal, „Alle n zeigen“. Ein Tag antippen zeigt nur ihn. Die Fristenleiste im Projekt bleibt und zeigt nur das Projekt.
+- Datum in den Fristenzeilen am Handy in einer Zeile. sw.js 0.48.1.2. Test t6 (Testumgebung).
+
+## 0.48.1.4 Bis zum Rand (22.12.)
+
+- **Heute bis zum rechten Rand**: `.main[data-view="start"]` war auf 1360/1440 px begrenzt; auf breiten Bildschirmen endete die Fläche samt Scrollleiste mitten im Bild. Jetzt ohne Grenze (≥ 760 px), Widgets füllen die Breite; die Projektseite (`.project` 1480 px) ebenso.
+- **Leiste wieder durchsichtig** (nimmt den 0.48.1.3-Grund zurück): auf Seiten mit Wald reicht `.main` hinter die Leiste (`grid-row: 1 / 3`, Abstand `--cmd-h`), die Leiste wird erst beim Scrollen milchig (`.cmd-solid`); die echte Ursache der Scrollleiste mitten im Bild war die Breitenbegrenzung.
+- **Projektseite 900–1279 px**: die Arbeit bekommt die volle Breite (lief in die 220-px-Strukturspalte, „Gedanken festhalten“ war ein Stummel); „Nächster Schritt“ in eigener Zeile unter dem Kopf.
+- **Reiterzeile**: rückt nur seitwärts zum gewählten Reiter (`scrollIntoView` zog die ganze Seite nach unten, der Projektkopf lag beim Öffnen unter der Leiste, auch am iPhone).
+- sw.js 0.48.1.4.
+
+## 0.48.1.3 Mac sauber (16.12.)
+
+- **Fristen am Mac**: das Widget ist so hoch wie sein Inhalt (auch als 2×2; neu 2×1), zugeklappt also klein; „Aufklappen“/„Zuklappen“ steht als Text neben dem Pfeil. Die Fokus-Karte in einer Spalte ebenso (keine Leere darunter).
+- **Leiste am Mac**: die Seite läuft nicht mehr unter die Suchzeile; die Leiste hat ihren eigenen Grund, Seite und Scrollleiste beginnen darunter (mit Maus zeigt der Mac eine echte Scrollleiste, die lief mitten durch die Leiste). Suchzeile bis 720 px breit. Der Wald beginnt unter der Leiste.
+- **Kladde mit Maus**: verliert der Browser beim Loslassen den Zeiger vor `pointerup` (`lostpointercapture`/`pointercancel`), endet der Strich jetzt normal statt verworfen zu werden.
+- sw.js 0.48.1.3; deadlines.js, forest-scene.js, page-raster.js stehen jetzt in der Offline-Liste.

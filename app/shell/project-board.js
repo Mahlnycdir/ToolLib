@@ -26,7 +26,6 @@ import { openThread } from './thread-sheet.js';
 import { activeThread, shownThreads, threadBar, threadCss, threadDocument, threadName } from './thread-pick.js';
 import { threadsOf } from '../services/projects.js';
 import { newBlockId } from '../services/widget-store.js';
-import { widgetGrid } from './widget-frame.js';
 import { BLOCK_ICON, blockBody, blockChoices, blockHasContent, blockTitle, editBlock } from './widget-blocks.js';
 import { stepsEditor, editProjectDue } from './steps-ui.js';
 import { capture } from '../services/notes.js';
@@ -42,7 +41,6 @@ import { compile } from './plot.js';
 import { keyTitle } from '../services/keys.js';
 import { PALETTE, colourVar, typeColour } from './colors.js';
 import { graph, onRelationsChange } from '../services/relations.js';
-import { projectCanvas } from './project-canvas.js';
 import { aheadBody } from './problem-ui.js';
 import { focusView } from './project-focus.js';
 import { photoButton, imageLine } from './photo.js';
@@ -101,54 +99,184 @@ export function projectBody(p, ctx) {
   return [actions, cardsArea(p, members, ctx)];
 }
 
-// ------------------------------------------------------------------ the views of a project (0.27.0, four since 0.33.0)
-// Fokus (the rabbit hole, project-focus.js), Board, Leinwand (canvas) and Widgets, switched above and kept per project
-// (pref project.view: { slug: 'board' | 'canvas' | 'widgets' }, Fokus when nothing is kept); switching does not
-// draw the page again.
-export const PROJECT_VIEWS = ['focus', 'board', 'canvas', 'widgets'];
-const VIEW_ICON = { focus: 'target', board: 'board', canvas: 'canvas', widgets: 'blocks' };
-export const viewOf = (slug) => { const v = loadPref('project.view', {})[slug]; return PROJECT_VIEWS.includes(v) ? v : 'focus'; };
+// ------------------------------------------------------------------ the views of a project (0.27.0; menu since 0.48.1.1)
+// 0.48.1.1 (ENTE, Bugfixes 15.12.): no canvas any more; Fokus, Board, Liste and Schritte, then one page for each widget of
+// the project (its widgets list, as before), and "+" to add one. Right-click or a long press on a page: edit or take it
+// away (with undo). The focus time sits in the head of the project now, not as a page. Kept per project (pref project.view).
+export const PROJECT_VIEWS = ['focus', 'board', 'list', 'steps'];
+const VIEW_ICON = { focus: 'target', board: 'board', list: 'list', steps: 'check' };
+const NOT_PAGES = ['steps', 'timer'];
+export const pagesOf = (p) => widgetsOf(p).filter((w) => !NOT_PAGES.includes(w));
+export const viewOf = (slug) => loadPref('project.view', {})[slug] || 'focus';
 export function keepView(slug, v) {
   const all = loadPref('project.view', {});
-  if (v !== 'focus' && PROJECT_VIEWS.includes(v)) all[slug] = v; else delete all[slug];
+  if (v && v !== 'focus') all[slug] = v; else delete all[slug];
   savePref('project.view', Object.fromEntries(Object.entries(all).slice(-100)));
 }
+// a press of half a second (phone) or a right-click (desktop) on el runs fn
+function onHold(el, fn) {
+  let timer = 0;
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); fn(); });
+  el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') return; timer = setTimeout(() => { timer = 0; el.dataset.held = '1'; fn(); }, 500); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, () => { clearTimeout(timer); timer = 0; });
+}
+// 0.48.1.1 (ENTE: "mit dem Mausrad da durchgehen, ohne dass es sich mit dem Seiten-Scrollen überlagert"): a row that is
+// wider than its place scrolls sideways with the wheel while the pointer is on it. One turn of the wheel belongs to
+// one scroller: a turn that started on the row stays on the row (also at its end), one that started on the page stays
+// on the page. Faded edges show that there is more.
+function sideScroller(row) {
+  let mine = 0;
+  let page = 0;
+  row.addEventListener('wheel', (e) => {
+    if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;   // pinch, or already sideways (trackpad)
+    const now = performance.now();
+    if (now - page < 250) { page = now; return; }
+    const room = row.scrollWidth - row.clientWidth;
+    const can = room > 1 && (e.deltaY > 0 ? row.scrollLeft < room - 1 : row.scrollLeft > 0);
+    if (now - mine < 250 || can) { e.preventDefault(); mine = now; row.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 32 : 1); return; }
+    page = now;
+  }, { passive: false });
+  // a wheel turn on the page that runs over the row stays the page's
+  window.addEventListener('wheel', (e) => { if (!row.contains(e.target) && row.isConnected) page = performance.now(); }, { passive: true });
+  const edges = () => { const room = row.scrollWidth - row.clientWidth; row.classList.toggle('more-left', row.scrollLeft > 2); row.classList.toggle('more-right', room > 2 && row.scrollLeft < room - 2); };
+  row.addEventListener('scroll', edges, { passive: true });
+  new ResizeObserver(edges).observe(row);
+}
 function cardsArea(p, members, ctx) {
+  const { path, redraw } = ctx;
   const holder = h('div', { class: 'project-cards' });
-  // 0.33.6: each view is drawn from the project as it stands now (board and canvas change it; before, a switch drew the
-  // other view from the state the page was opened with, and the canvas lost groups made on it in between)
+  // 0.33.6: each view is drawn from the project as it stands now
   const fresh = async () => {
     try { const now = await loadProject(ctx.path || p.path); if (now) { p = now; members = projectNodes(p.links); } } catch { /* keeps what it has */ }
   };
+  const pageInfo = (id) => (PROJECT_VIEWS.includes(id) ? { title: t(`project.view.${id}`), icon: VIEW_ICON[id] } : projectWidgetView(id, p, ctx, members));
+  const pageMenu = async (id) => {
+    const info = pageInfo(id);
+    const block = p.blocks?.get(id);
+    const pick = await actionSheet(info?.title || id, [
+      ...(block ? [{ label: t('project.page.edit'), value: 'edit', icon: 'edit' }] : []),
+      { label: t('project.page.remove'), value: 'remove', icon: 'trash', danger: true },
+    ]);
+    if (pick === 'edit') { const cfg = await editBlock(block); if (cfg && await saveProjectBlock(path, id, cfg)) redraw(); return; }
+    if (pick !== 'remove') return;
+    const snap = projectSnapshot(p, id);
+    if (viewOf(p.slug) === id) keepView(p.slug, 'focus');
+    if (!(await removeProjectWidget(path, id))) return;
+    redraw();
+    toast(t('widget.removed', { name: info?.title || id }), 'ok', 8000, { label: t('delete.undo'), run: async () => { if (await restoreProjectWidget(path, snap)) { keepView(p.slug, id); redraw(); } } });
+  };
+  const addPage = async () => {
+    const list = widgetsOf(p);
+    const own = WIDGETS.filter((w) => !list.includes(w) && !NOT_PAGES.includes(w)).map((w) => ({ label: t(`widget.${w}`), value: w, icon: WIDGET_ICON[w], detail: t(`widget.${w}.hint`) }));
+    const value = await actionSheet(t('project.page.add'), [...own, ...(own.length ? ['-'] : []), ...blockChoices()]);
+    if (!value) return;
+    if (!value.startsWith('block:')) { if (await setWidgets(path, [...list, value])) { keepView(p.slug, value); redraw(); } return; }
+    const cfg = await editBlock({ kind: value.slice(6), title: '' });
+    const id = newBlockId();
+    if (cfg && await addProjectBlock(path, id, cfg)) { keepView(p.slug, id); redraw(); }
+  };
   const show = (v) => {
-    holder.querySelector('.pc')?.cleanup?.();
     holder.querySelector('.lf')?.cleanup?.();
-    document.body.classList.remove('pc-full-open');
+    const pages = pagesOf(p);
+    if (!PROJECT_VIEWS.includes(v) && !pages.includes(v)) v = 'focus';
     holder.dataset.view = v;
-    // 0.33.7: board and canvas get the whole width beside the structure; the project card moves below them
-    const wide = () => holder.closest('.lp')?.classList.toggle('lp-wide', v === 'board' || v === 'canvas');
+    // 0.33.7: the board and the list get the whole width beside the structure
+    const wide = () => holder.closest('.lp')?.classList.toggle('lp-wide', v === 'board' || v === 'list');
     wide(); requestAnimationFrame(wide);
-    const sw = h('div', { class: 'segmented small view-switch', role: 'group', 'aria-label': t('project.view') },
-      ...PROJECT_VIEWS.map((id) => {
-        const b = h('button', { type: 'button', class: v === id ? 'on' : '', 'aria-pressed': String(v === id), dataset: { view: id } }, iconEl(VIEW_ICON[id]), h('span', { text: t(`project.view.${id}`) }));
-        b.addEventListener('click', async () => { if (id === v) return; keepView(p.slug, id); await fresh(); show(id); holder.querySelector(id === 'canvas' ? '.pc' : '.board')?.focus?.({ preventScroll: true }); });
-        return b;
-      }));
+    const tab = (id) => {
+      const info = pageInfo(id);
+      if (!info) return null;
+      const b = h('button', { type: 'button', class: v === id ? 'on' : '', 'aria-pressed': String(v === id), dataset: { view: id } }, iconEl(info.icon || 'blocks'), h('span', { text: info.title }));
+      b.addEventListener('click', async () => { if (b.dataset.held) { delete b.dataset.held; return; } if (id === v) return; keepView(p.slug, id); await fresh(); show(id); });
+      if (!PROJECT_VIEWS.includes(id)) { onHold(b, () => pageMenu(id)); b.title = t('project.page.hold'); }
+      return b;
+    };
+    const plus = h('button', { type: 'button', class: 'view-add', title: t('project.page.add'), 'aria-label': t('project.page.add'), html: icon('plus') });
+    plus.addEventListener('click', addPage);
+    const sw = h('div', { class: 'segmented small view-switch', role: 'group', 'aria-label': t('project.view') }, ...[...PROJECT_VIEWS, ...pages].map(tab), plus);
+    sideScroller(sw);
+    // 0.48.1.4: only the tab row moves sideways to the chosen tab; scrollIntoView also pulled the whole page down when
+    // the row sat below the fold (the head slid under the bar on a mid-wide Mac window)
+    requestAnimationFrame(() => {
+      const on = sw.querySelector('.on');
+      if (on) { const a = on.getBoundingClientRect(); const r = sw.getBoundingClientRect(); if (a.left < r.left) sw.scrollLeft -= r.left - a.left + 12; else if (a.right > r.right) sw.scrollLeft += a.right - r.right + 12; }
+      sw.dispatchEvent(new Event('scroll'));
+    });
     // 0.36.1: the views are tabs; the title of a view is there for screen readers only
-    const top = (title) => h('div', { class: 'board-top' }, h('h2', { class: 'board-h sr-only' }, h('span', { text: title })), sw);
-    if (v === 'canvas') holder.replaceChildren(canvasArea(p, ctx, sw));
-    else if (v === 'board') holder.replaceChildren(board(p, members, ctx, sw));
-    else if (v === 'widgets') holder.replaceChildren(h('section', { class: 'board-wrap widgets-wrap' }, top(t('project.view.widgets')), widgetsArea(p, members, ctx)));
-    else holder.replaceChildren(focusView(p, { ...ctx, members, sw, show: switchTo }));
+    const top = (title, ...more) => h('div', { class: 'board-top' }, h('h2', { class: 'board-h sr-only' }, h('span', { text: title })), sw, ...more);
+    if (v === 'board') holder.replaceChildren(board(p, members, ctx, sw));
+    else if (v === 'list') holder.replaceChildren(h('section', { class: 'board-wrap' }, top(t('project.view.list')), cardList(p, members, ctx)));
+    else if (v === 'steps') holder.replaceChildren(stepsPage(p, ctx, top));
+    else if (v !== 'focus') {
+      const info = pageInfo(v);
+      holder.replaceChildren(h('section', { class: `board-wrap project-page page-${info?.kind || v}` }, top(info?.title || v), h('div', { class: 'project-page-body' }, info?.body || h('p', { class: 'muted', text: t('widget.empty') }))));
+    } else holder.replaceChildren(focusView(p, { ...ctx, members, sw, show: switchTo }));
   };
   const switchTo = async (v) => { await fresh(); show(v); };
   ctx.showView = switchTo;
   show(viewOf(p.slug));
   return holder;
 }
-function canvasArea(p, ctx, sw) {
-  const top = h('div', { class: 'board-top' }, h('h2', { class: 'board-h' }, h('span', { text: t('canvas.title') }), h('span', { class: 'muted small board-hint', text: t(narrow() ? 'canvas.hint.touch' : 'canvas.hint') })), sw);
-  return h('section', { class: 'board-wrap canvas-wrap' }, top, projectCanvas(p, ctx));
+
+// 0.48.1.1: the steps as a page of their own, sortable for reading (your own order stays the order in the file)
+const STEP_SORTS = ['own', 'due', 'az', 'status'];
+function stepsPage(p, ctx, top) {
+  let how = loadPref('steps.sort', {})[p.slug] || 'own';
+  const all = (p.steps || []).length;
+  const done = (p.steps || []).filter((x) => x.status === 'done').length;
+  const body = h('div', { class: 'project-page-body' });
+  const seg = h('div', { class: 'segmented small steps-sort', role: 'group', 'aria-label': t('steps.sort') });
+  const draw = () => {
+    seg.replaceChildren(...STEP_SORTS.map((id) => {
+      const b = h('button', { type: 'button', class: how === id ? 'on' : '', 'aria-pressed': String(how === id), text: t(`steps.sort.${id}`) });
+      b.addEventListener('click', () => { how = id; const k = loadPref('steps.sort', {}); if (id === 'own') delete k[p.slug]; else k[p.slug] = id; savePref('steps.sort', k); draw(); });
+      return b;
+    }));
+    body.replaceChildren(stepsEditor(p, { ...ctx, sort: how }));
+  };
+  draw();
+  const head = h('div', { class: 'steps-page-head' }, h('span', { class: 'steps-page-count', text: all ? t('lp.steps.h', { done, all }) : t('lp.steps.none') }), seg);
+  return h('section', { class: 'board-wrap project-page page-steps' }, top(t('project.view.steps')), head, body);
+}
+
+// 0.48.1.1 (instead of the canvas): every card of the project in one list: search, filter by kind, sort by a column.
+// Stays quick with hundreds of cards (one row each, drawn as text).
+function cardList(p, members, ctx) {
+  const lang = getLang();
+  const secs = boardOf(p, members);
+  const secOf = new Map();
+  for (const s of secs) for (const n of s.items) secOf.set(n.slug, sectionTitle(s));
+  const kinds = [...new Set(members.map((n) => n.type))].sort();
+  let q = '';
+  let kind = '';
+  let by = loadPref('cardlist.sort', 'title');
+  let dir = 1;
+  const field = h('input', { class: 'field cl-search', type: 'search', placeholder: t('cardlist.search', { n: members.length }), 'aria-label': t('cardlist.search', { n: members.length }) });
+  const kindSel = h('select', { class: 'field cl-kind', 'aria-label': t('cardlist.kind') }, h('option', { value: '', text: t('cardlist.allKinds') }), ...kinds.map((k) => h('option', { value: k, text: typeLabel(k) })));
+  const table = h('table', { class: 'cl-table' });
+  const date = (n) => n.at || n.updated || n.created || '';
+  const cols = [['title', t('cardlist.col.title')], ['type', t('cardlist.col.kind')], ['sec', t('cardlist.col.section')], ['date', t('cardlist.col.date')]];
+  const val = { title: (n) => nodeTitle(n, lang).toLowerCase(), type: (n) => typeLabel(n.type), sec: (n) => secOf.get(n.slug) || '', date };
+  const draw = () => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const rows = members.filter((n) => (!kind || n.type === kind) && words.every((w) => `${nodeTitle(n, lang)} ${nodeLead(n, lang) || ''} ${secOf.get(n.slug) || ''}`.toLowerCase().includes(w)))
+      .sort((a, b) => dir * String(val[by](a)).localeCompare(String(val[by](b)), lang, { numeric: true }));
+    const head = h('tr', {}, ...cols.map(([id, label]) => {
+      const b = h('button', { type: 'button', class: `cl-sort${by === id ? ' on' : ''}`, text: label + (by === id ? (dir > 0 ? ' ↑' : ' ↓') : '') });
+      b.addEventListener('click', () => { if (by === id) dir = -dir; else { by = id; dir = 1; savePref('cardlist.sort', id); } draw(); });
+      return h('th', { scope: 'col', 'aria-sort': by === id ? (dir > 0 ? 'ascending' : 'descending') : 'none' }, b);
+    }));
+    const body = rows.map((n) => h('tr', {},
+      h('td', { class: 'cl-title' }, h('a', { href: nodeHref(n.path) }, typeTile(n.type, 'small'), h('span', { text: nodeTitle(n, lang) }))),
+      h('td', { class: 'cl-muted', text: typeLabel(n.type) }), h('td', { class: 'cl-muted', text: secOf.get(n.slug) || '' }),
+      h('td', { class: 'cl-muted cl-date', text: date(n) ? new Date(date(n)).toLocaleDateString(lang === 'de' ? 'de-DE' : 'en-GB') : '' })));
+    table.replaceChildren(h('thead', {}, head), h('tbody', {}, ...body));
+    if (!rows.length) table.append(h('caption', { class: 'muted small', text: t(members.length ? 'cardlist.none' : 'board.empty') }));
+  };
+  field.addEventListener('input', debounce(() => { q = field.value; draw(); }, 120));
+  kindSel.addEventListener('change', () => { kind = kindSel.value; draw(); });
+  draw();
+  return h('div', { class: 'cardlist' }, h('div', { class: 'cl-tools' }, field, kindSel), h('div', { class: 'cl-scroll' }, table));
 }
 
 // ------------------------------------------------------------------ the board
@@ -234,7 +362,14 @@ function board(p, members, ctx, sw = null) {
   const chips = threadsOf(p).length > 1 ? threadBar(p, { onChange: () => redraw(), go: ctx.go }) : null;
   const alignBtn = h('button', { type: 'button', class: 'btn small board-align', title: t('board.align.hint') }, iconEl('format'), h('span', { text: t('board.align') }));
   alignBtn.addEventListener('click', () => alignBoard(p, ctx));
-  const section = h('section', { class: 'board-wrap' }, h('div', { class: 'board-top' }, h('h2', { class: 'board-h' }, h('span', { text: t('board.title') }), h('span', { class: 'muted small board-hint', text: t(narrow() ? 'board.hint.touch' : 'board.hint') })), h('div', { class: 'board-top-end' }, sw, threadBtn, docBtn, alignBtn, newSec)), chips || '', topScroller(wrap), wrap);
+  // 0.48.1.1: the menu stands alone on top (it grew with the project's pages); the board's own tools in a row below.
+  // "Kompakt" shows one line per card, for projects with many cards (kept for all projects).
+  const compactOn = () => loadPref('board.compact', false);
+  const compactBtn = h('button', { type: 'button', class: `btn small board-compact-btn${compactOn() ? ' on' : ''}`, 'aria-pressed': String(compactOn()), title: t('board.compact.hint') }, iconEl('list'), h('span', { text: t('board.compact') }));
+  compactBtn.addEventListener('click', () => { const on = !compactOn(); savePref('board.compact', on); wrap.classList.toggle('compact', on); compactBtn.classList.toggle('on', on); compactBtn.setAttribute('aria-pressed', String(on)); });
+  wrap.classList.toggle('compact', compactOn());
+  const section = h('section', { class: 'board-wrap' }, sw ? h('div', { class: 'board-top' }, h('h2', { class: 'board-h sr-only' }, h('span', { text: t('board.title') })), sw) : '',
+    h('div', { class: 'board-tools' }, h('span', { class: 'muted small board-hint', text: t(narrow() ? 'board.hint.touch' : 'board.hint') }), h('div', { class: 'board-top-end' }, compactBtn, threadBtn, docBtn, alignBtn, newSec)), chips || '', topScroller(wrap), wrap);
   boardThreads(section, wrap, p);
   return section;
 }
@@ -571,43 +706,6 @@ function knowledgePicker(p, ctx, section = null) {
 // building blocks you put together (widget-blocks.js), kept in the project file.
 // 0.33.0: arranged like Heute (×, corner, tray, long press); whether a project is being arranged stays while it redraws
 const arrangingIn = new Set();
-function widgetsArea(p, members, ctx) {
-  const { path, redraw } = ctx;
-  const list = widgetsOf(p);
-  const after = (ok) => { if (ok) redraw(); };
-  const host = h('div', { class: 'project-widgets' });
-  const draw = () => host.replaceChildren(widgetGrid({
-    scope: path,
-    list,
-    sizes: p.size || {},
-    col: p.col || {},
-    arranging: arrangingIn.has(path),
-    onArrange: (on) => { if (on) arrangingIn.add(path); else arrangingIn.delete(path); draw(); },
-    tray: t('tray.project'),
-    render: (id) => projectWidgetView(id, p, ctx, members),
-    save: async ({ list: next, sizes, col }) => {
-      const same = next.join() === list.join() && JSON.stringify(sizes) === JSON.stringify(p.size || {}) && JSON.stringify(col || {}) === JSON.stringify(p.col || {});
-      if (!same) after(await setProjectLayout(path, { list: next, sizes, col: col || {} }));
-    },
-    remove: async (id) => {
-      const snap = projectSnapshot(p, id);
-      after(await removeProjectWidget(path, id));
-      return async () => after(await restoreProjectWidget(path, snap));
-    },
-    edit: async (id) => { const cfg = await editBlock(p.blocks.get(id)); if (cfg) after(await saveProjectBlock(path, id, cfg)); },
-    choices: () => {
-      const own = WIDGETS.filter((w) => !list.includes(w)).map((w) => ({ label: t(`widget.${w}`), value: w, icon: WIDGET_ICON[w], detail: t(`widget.${w}.hint`) }));
-      return [...own, ...(own.length ? ['-'] : []), ...blockChoices()];
-    },
-    add: async (value) => {
-      if (!value.startsWith('block:')) { after(await setWidgets(path, [...list, value])); return; }
-      const cfg = await editBlock({ kind: value.slice(6), title: '' });
-      if (cfg) after(await addProjectBlock(path, newBlockId(), cfg));
-    },
-  }));
-  draw();
-  return host;
-}
 
 // The body of one of the project's own widgets, for the control panel on Start (timer, date).
 export const projectWidgetBody = (id, p, ctx) => WIDGET_BODY[id]?.(p, projectNodes(p.links), ctx) || null;

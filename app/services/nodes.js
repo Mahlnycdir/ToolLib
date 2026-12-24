@@ -328,6 +328,7 @@ export function summary(node) {
     goal: m.type === 'project' && m.goal ? String(m.goal) : '',
     // 0.37.3: the deadline, so the project tiles and Heute can show it without loading the project
     due: m.type === 'project' && /^\d{4}-\d\d-\d\d$/.test(String(m.due || '')) ? String(m.due) : '',
+    dueWhat: m.type === 'project' && m.due_what ? String(m.due_what) : '',   // 0.48.1.1: for the deadline widget
     state: m.type === 'project' ? String(m.state || 'active') : '',
     steps: m.type === 'project' ? projectSteps(node.body) : null,
     // the board of a project (0.18.0): its sections and the cards placed in them, so the list of projects shows them

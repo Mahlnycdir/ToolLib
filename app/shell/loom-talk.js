@@ -410,7 +410,10 @@ export function talkPanel({ go, project = '', embedded = false, onClose = null }
   const state = h('span', { class: 'talk-state', text: t('loom.ready'), title: t('loom.ready') });
   const close = onClose ? h('button', { type: 'button', class: 'icon-btn small talk-close', 'aria-label': t('action.close'), title: t('action.close'), html: icon('close'), onclick: onClose }) : null;
   // the chat shown here (0.37.0): on a project page that project's current chat, docked the current one overall
-  const chat = () => (embedded ? currentChat(project) : currentChat());
+  // 0.48.1.1 (ENTE 15.12.: one Loom, the button; "im Projekt direkt das Projekt, auf Heute allgemein"): docked, it takes the
+  // chat of the project whose page you are on, anywhere else the general one
+  const pageProject = () => { const m = location.hash.match(/^#\/n\/(projects\/[^/]+\.md)/); try { return m ? decodeURIComponent(m[1]) : ''; } catch { return ''; } };
+  const chat = () => (embedded ? currentChat(project) : currentChat(pageProject()));
   const photo = photoButton({ cls: 'small', onPath: async (path) => { const c = chat().id; push({ who: 'me', text: t('loom.photo.me'), project: placeNow().project }, c); const r = await noteHere(`${imageLine(path)}\n\n${field.value.trim()}`.trim(), { go }); field.value = ''; push({ who: 'loom', ...r }, c); } });
   const chatName = h('b', { class: 'talk-chat-name' });
   const chatScope = h('small', { class: 'talk-chat-scope' });
@@ -811,6 +814,8 @@ export function openTalk({ go, text = '', focus = true } = {}) {
   else if (focus && window.matchMedia('(hover: hover) and (pointer: fine)').matches) setTimeout(() => shared.el?.querySelector('.talk-in')?.focus({ preventScroll: true }), 60);
   return shared.el;
 }
+// the docked conversation follows the page: another project, or out of one, shows that chat
+window.addEventListener('hashchange', () => { if (shared.open && shared.el?.isConnected) shared.el.redraw?.(); });
 export function closeTalk() {
   shared.el?.stopListening?.();
   shared.open = false;

@@ -299,14 +299,26 @@ function subList(p, i, { path, redraw }) {
   return { ul, input };
 }
 
-export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {} }, compact = false, skip = -1, after = hintNext }) {
+// 0.48.1.1 (ENTE: sort steps by what they have: deadline, letters, numbers): the order steps are shown in. 'own' is the
+// order in the file (your priority); the others only change what you see, and dragging is off while they are on.
+const STATUS_RANK = { next: 0, open: 1, wait: 2, done: 3 };
+export function stepOrder(steps, how = 'own') {
+  const idx = steps.map((_, i) => i);
+  const lang = getLang();
+  if (how === 'due') return idx.sort((a, b) => (steps[a].due || '9999').localeCompare(steps[b].due || '9999') || a - b);
+  if (how === 'az') return idx.sort((a, b) => steps[a].text.localeCompare(steps[b].text, lang, { numeric: true, sensitivity: 'base' }) || a - b);
+  if (how === 'status') return idx.sort((a, b) => (STATUS_RANK[steps[a].status] ?? 1) - (STATUS_RANK[steps[b].status] ?? 1) || a - b);
+  return idx;
+}
+export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {} }, compact = false, skip = -1, after = hintNext, sort = 'own' }) {
   const list = h('ul', { class: 'steps-list' });
   const done = p.steps.filter((s) => s.status === 'done').length;
   let showDone = !compact;
   const changed = async (status) => { if (status === 'done' || status === 'wait') await after(p, status); };
   const draw = () => {
     list.replaceChildren();
-    p.steps.forEach((s, i) => {
+    stepOrder(p.steps, sort).forEach((i) => {
+      const s = p.steps[i];
       if ((s.status === 'done' && !showDone) || i === skip) return;
       const dot = lightButton(p, i, { path, redraw, after });
       const box = h('input', { type: 'checkbox', checked: s.status === 'done' ? true : null, 'aria-label': s.text });
@@ -366,10 +378,11 @@ export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {}
       const row = h('li', { class: `step-main s-${s.status}${s.status === 'done' ? ' done' : ''}${subs.length ? ' has-subs' : ''}${aiBusy ? ' ai-busy' : ''}`, dataset: { step: String(i) } }, grip, dot, h('label', { class: 'step-check' }, box),
         s.due ? dueChip(s.due, () => editStepDue(path, i, undefined, s, redraw)) : null, text, count, tools, more);
       // drag a step onto another: it goes in front of or behind it (the upper or lower half)
-      draggable(row, { data: { kind: 'step', path, i }, label: s.text });
+      if (sort !== 'own') grip.hidden = true;
+      else draggable(row, { data: { kind: 'step', path, i }, label: s.text });
       // 0.47.2: onto the middle of a step: it becomes its sub-step (a sub-step dragged here, or a whole step); upper or
       // lower part: a step of its own in front of or behind it
-      dropZone(row, {
+      if (sort === 'own') dropZone(row, {
         accept: (x) => (x.kind === 'step' || x.kind === 'sub') && x.path === path && !(x.kind === 'step' && x.i === i),
         place: (x, e, el) => { const r = el.getBoundingClientRect(); const y = (e.clientY - r.top) / r.height; return y < 0.3 ? 'before' : y > 0.7 ? 'after' : 'into'; },
         drop: async (x, place) => {

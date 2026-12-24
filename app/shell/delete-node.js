@@ -11,6 +11,10 @@ const names = (list) => { const [a, b] = getLang() === 'de' ? ['„', '“'] : [
 
 // Asks, deletes and leads to the tool the node belonged to. Returns true when it was deleted.
 // stay (0.36): delete from a list (the shelf) and stay there; Undo then also stays.
+// 0.48.1.1 (ENTE: deleting a note in a project threw him back to the project overview): the page you came from, so a
+// delete goes back there (the project, its view and section stay as they were) instead of to the tool's start
+let cameFrom = '';
+window.addEventListener('hashchange', (e) => { try { cameFrom = new URL(e.oldURL).hash; } catch { cameFrom = ''; } });
 export async function askDelete(path, { go, title = '', stay = false } = {}) {
   const d = nodeByPath(path);
   const name = title || (d ? titleOf(d, getLang(), d.slug) : path.split('/').pop());
@@ -46,6 +50,10 @@ export async function askDelete(path, { go, title = '', stay = false } = {}) {
       catch (err) { toast(t('delete.failed', { error: err.message || String(err) }), 'error', 5000); }
     },
   });
-  if (!stay) location.replace(back);   // Back should not lead to what is gone
+  const here = `#/n/${path.split('/').map(encodeURIComponent).join('/')}`;
+  if (!stay) {
+    if (cameFrom && !cameFrom.includes(here.slice(4)) && history.length > 1) history.back();   // where you were
+    else location.replace(back);   // Back should not lead to what is gone
+  }
   return true;
 }
