@@ -514,7 +514,6 @@ dl.keys dd { margin: 0; }
 .code-block pre { margin: 0; padding: 12px 14px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .code-block pre code { background: none; padding: 0; font-size: var(--f2); line-height: 1.5; white-space: pre; }
 .code-block .ph { background: color-mix(in srgb, var(--accent) 16%, var(--mix)); color: color-mix(in srgb, var(--accent) 70%, var(--ink-base)); border-radius: 4px; padding: 0 3px; }
-.code-block.math pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .table-wrap { overflow-x: auto; margin: 0 0 14px; }
 .md table { border-collapse: collapse; font-size: var(--f3); }
 .md th, .md td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
@@ -669,11 +668,20 @@ dl.keys dd { margin: 0; }
 
 /* Formulas set with KaTeX (0.12.0) */
 .md .math-inline.typeset { font: inherit; background: none; padding: 0; border-radius: 0; }
-.math-display { padding: 10px 14px; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; background: var(--panel); }
-.math-display .katex-display { margin: 0; }
-.math-display .katex { font-size: 1.12em; }
+/* 0.51.2: no frame around a display formula. It is as wide as itself, so a tap beside it still means the text around
+   it; with a number (\tag) it takes the whole line, the number stands at the right edge. */
+.math-display { width: fit-content; max-width: 100%; margin: 0 auto 14px; padding: 4px 2px; box-sizing: border-box; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.math-display::-webkit-scrollbar { display: none; }
+.math-display:has(.katex-tag) { width: auto; }
+.math-display .katex-display { margin: 0; padding: 2px 6px; }
+/* a formula wider than the line fades out at the right until you have scrolled to its end (no scroll: no fade) */
+@supports (animation-timeline: scroll(self inline)) {
+  .math-display .katex-display { animation: tex-more linear both; animation-timeline: scroll(self inline); }
+  :is(.ds-page, .ds-print-root, .concept-doc) .katex-display { animation: none; }
+}
+@keyframes tex-more { 0%, 97% { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); } 100% { -webkit-mask-image: none; mask-image: none; } }
+.math-display .katex { font-size: 1.12em; padding-right: 2px; }   /* letters may stand out by up to 2px: that is no scrolling */
 .tex-error { white-space: pre-wrap; font: var(--f2)/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); font-size: var(--f2); overflow-x: auto; }
-.code-block.math { background: var(--panel); }
 
 /* Formulary (0.12.0) */
 .chip-topic { text-decoration: none; color: color-mix(in srgb, var(--accent) 80%, var(--ink-base)) !important; border-color: color-mix(in srgb, var(--accent) 30%, var(--mix)); }
@@ -884,7 +892,6 @@ mark.rd-hl-atom, .katex-display > mark.rd-hl { display: block; }
   .rd-bar { flex-wrap: wrap; row-gap: 6px; }
   .rd-title { flex: 1 1 100%; order: -1; }
   .rd-bar > .btn:not(.primary):not(.rd-size) > span:not(.icon), .rd-saved > span:not(.icon) { display: none; }
-  .rd-inner .math-display { padding: 8px 8px; }
   .rd-inner .math-display .katex { font-size: 0.9em; }
   .rd-bar > .rs-tag { margin-right: auto; }
   .rd-tabs button { padding: 7px 6px; white-space: nowrap; }
@@ -4477,10 +4484,10 @@ a.ar-use-tool { color: var(--fg); }
   html.ds-printing .ds-print-root .ds-page:last-child { break-after: auto; page-break-after: auto; }
 }
 .ds-print-root { display: none; }
-.ds-block .code-block.math, .ds-block .math-display { background: transparent !important; border: 0 !important; box-shadow: none !important; color: #111 !important; }
+.ds-block .math-display { background: transparent !important; border: 0 !important; box-shadow: none !important; color: #111 !important; }
 /* 0.45.1: only the frame goes; KaTeX draws fraction bars (and \overline, \underline) as borders inside */
-.ds-block .code-block.math * { background: transparent !important; box-shadow: none !important; color: #111 !important; }
-.ds-block .code-block.math { padding: 0; margin: .3em 0; }
+.ds-block .math-display * { background: transparent !important; box-shadow: none !important; color: #111 !important; }
+.ds-block .math-display { padding: 0; margin: .3em auto; }
 
 /* 0.40.4 Unterschritte, Ziel beim Anlegen, Daten sammeln mit Namen */
 .steps-list > li.step-main { align-items: center; }

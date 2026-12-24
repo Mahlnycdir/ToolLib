@@ -784,3 +784,10 @@ Im Etappenplan war das 0.48.3.
 - Er hört in der Fangphase (capture), damit in einer Notiz nicht zugleich der Editor aufgeht. Ausgenommen (`TAKEN`): Links, Knöpfe, Markierungen im Leser, der Editor und die Karten der Leinwand (dort wählt der Tipp die Karte). Ziehen und markierter Text kopieren nichts.
 - **iPhone:** `[data-tex]` braucht `cursor: pointer`, sonst schickt iOS keinen Klick bis zum Dokument.
 - sw.js 0.51.1 mit tex-copy.js. Tests M01 bis M05 in `loom-pruefung/tests/08-formeln.mjs`.
+
+## 0.51.2 Abgesetzte Formeln ohne Kasten (24.12.)
+
+- `mathBlock` (markdown.js) gibt nur noch `.math-display` zurück, ohne `.code-block`, Kopfzeile und Knopf. Codeblöcke behalten beides, auch solche in LaTeX.
+- `.math-display` ist nur so breit wie die Formel: Ein Tipp daneben meint in einer Notiz weiter den Text. Mit Nummer (`\tag`) nimmt sie die ganze Zeile, damit die Nummer rechts steht.
+- Zu breite Formeln blenden rechts aus, bis man am Ende ist (`tex-more`, reines CSS mit `animation-timeline`; ältere Browser zeigen nur die Kante).
+- sw.js 0.51.2. Test M06.

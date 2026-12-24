@@ -262,7 +262,7 @@ export function mountReader(host, opts) {
       id = decodeURIComponent(id.replace(/:~:.*$/, ''));
     } catch { /* as written */ }
     const no = id.startsWith('eq:') && label.replace(/[()\s]/g, '');
-    if (no) { scrollToEl([...inner.querySelectorAll('.math-display[data-tex]')].find((x) => x.dataset.tex.endsWith(`\\tag{${no}}`))?.closest('.code-block')); return; }
+    if (no) { scrollToEl([...inner.querySelectorAll('.math-display[data-tex]')].find((x) => x.dataset.tex.endsWith(`\\tag{${no}}`))); return; }
     const flat = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
     const boxes = [...inner.querySelectorAll('blockquote')].filter(boxName);
     const el = (find && boxes.find((x) => boxName(x) === find))

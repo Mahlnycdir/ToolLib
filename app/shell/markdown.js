@@ -97,7 +97,7 @@ export function renderMarkdown(md, options = {}) {
         tex = body.join('\n');
       }
       i++;
-      root.append(mathBlock(tex.trim(), options));
+      root.append(mathBlock(tex.trim()));
       continue;
     }
 
@@ -246,12 +246,8 @@ function codeBlock(code, lang, options) {
     pre);
 }
 
-// A display formula: set with KaTeX; the button copies the LaTeX as written in the node.
-function mathBlock(tex, options) {
-  return h('div', { class: 'code-block math' },
-    h('div', { class: 'code-head' }, h('span', { class: 'code-lang', text: 'LaTeX' }), copyButton(() => unmarkTex(tex), 'LaTeX', options)),
-    typeset(h('div', { class: 'math-display', dataset: { display: '1' } }), tex, true));
-}
+// A display formula: set with KaTeX, without a frame (0.51.2). A tap copies its LaTeX (tex-copy.js).
+const mathBlock = (tex) => typeset(h('div', { class: 'math-display', dataset: { display: '1' } }), tex, true);
 
 function table(rows, options) {
   const cells = (r) => r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
