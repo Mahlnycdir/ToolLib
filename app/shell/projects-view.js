@@ -1,6 +1,7 @@
 // Projects (0.15.0): the list of your projects, the view of one project and the view of a note.
 // Since 0.18.0 a project is a board with your own sections and widgets (project-board.js); the card of a project (list,
 // Start) still shows the way its knowledge takes: collect, keep, apply.
+import { projectDeadlines } from './deadlines.js';
 import { pageHead } from './views.js';
 import { loadInkNote } from '../services/kladde-store.js';
 import { thumbnail } from '../services/ink.js';
@@ -14,8 +15,7 @@ import {
   boardOf, parseSections, repoLabel, repoUrl,
 } from '../services/projects.js';
 import { projectBody, sectionTitle, keepView } from './project-board.js';
-import { stepsEditor, editProjectDue, dueLabel, daysTo } from './steps-ui.js';
-import { talkPanel } from './loom-talk.js';
+import { editProjectDue, dueLabel, daysTo } from './steps-ui.js';
 import { diveOf, onDiveChange } from '../services/dive.js';
 import { colourVar } from './colors.js';
 import { nextUp } from '../services/projects.js';
@@ -37,6 +37,7 @@ import { createCard } from '../services/reader-cards.js';
 import { connect } from '../services/relations.js';
 import { openFocusSheet } from './focus-ui.js';
 import { repairCanvasSections } from './project-canvas.js';
+import { forestStage } from './forest-scene.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 
@@ -329,21 +330,28 @@ export async function renderProject(main, path, ctx) {
     nextBox = h('div', { class: 'lp-next' }, h('span', { class: 'lp-next-text' }, h('span', { class: 'lp-next-k', text: t('lp.next') }), h('span', { class: 'lp-next-t', text: next.text })), goOn);
   }
   const back = h('button', { type: 'button', class: 'icon-btn back-btn project-back', 'aria-label': t('module.projects.name'), title: t('module.projects.name'), html: icon('chevronLeft'), onclick: () => go('#/m/projects') });
-  box.append(h('header', { class: 'project-top' },
+  const head = h('header', { class: 'project-top' },
     back,
     ringSvg(partOf(p), 56),
     h('div', { class: 'project-names' }, h('span', { class: 'page-kicker project-kicker', text: kicker }), title, goal),
     nextBox,
-    h('div', { class: 'project-actions' }, dueBtn, focus, beside, more)));
+    h('div', { class: 'project-actions' }, dueBtn, focus, beside, more));
+  // 0.48.1.1 (ENTE 15.12.): the forest behind the head instead of a focus widget: the trees this project's focus rounds
+  // grew this week stand in front, a sapling grows while a round of it runs; the line below the forest starts a round
+  box.append(forestStage(head, { path, go, seed: [...path].reduce((a, c) => a + c.charCodeAt(0), 0), cls: 'project-stage' }));
   if (p.merge) box.append(h('p', { class: 'card warn project-merge', role: 'alert', text: t('project.merge') }));
   if (p.repo) box.append(repoRow(p.repo, go));
+  // 0.48.1.1 (ENTE 15.12.: "für jedes Projekt selber nochmal so eine Fristenleiste"): its deadlines on a strip
+  box.append(projectDeadlines(p, { path, redraw, go }));
 
   // 0.33.0 (Loom, entwurf J5): the structure on the left, the views in the middle (Fokus, Board, Leinwand, Widgets),
   // the project, its steps and the conversation with Loom on the right
   const fields = {};
   const ctx2 = { path, go, redraw, fields, refocus: { set: (v) => { refocus = v; } } };
   const center = h('section', { class: 'lp-center' }, ...projectBody(p, ctx2));
-  box.append(h('div', { class: 'lp' }, projectStructure(p, ctx2), center, projectSide(p, ctx2)));
+  // 0.48.1.1 (ENTE 15.12.: one Loom, the button that is everywhere): no conversation column any more; the button opens
+  // the chat of this project
+  box.append(h('div', { class: 'lp lp-two' }, projectStructure(p, ctx2), center));
 
   // a station tapped on a card elsewhere: go to its section; after adding a step or a note the field keeps the focus
   const want = loadPref('project.station', null);
@@ -603,20 +611,6 @@ function projectStructure(p, ctx) {
   return aside;
 }
 
-// Right: the project with its ring and next step ("Weiter" starts a quarter of an hour on its clock), the steps with
-// their lights, the conversation with Loom for this project ("Laut gedacht"), and the other projects.
-function projectSide(p, ctx) {
-  const { path, go } = ctx;
-  // 0.36.1: Loom for this project first, then the steps (the project itself stands once, in the head)
-  const all = (p.steps || []).length;
-  const done = (p.steps || []).filter((x) => x.done).length;
-  const steps = h('section', { class: 'lp-steps' }, h('h2', { class: 'lp-h', text: all ? t('lp.steps.h', { done, all }) : t('lp.steps.none') }), stepsEditor(p, ctx));
-  const side = h('aside', { class: 'lp-side' }, h('section', { class: 'lp-loom' }, talkPanel({ go, project: path, embedded: true })), steps);
-  fitBeside(side);
-  keepSideScroll(side, `${path}#side`);
-  return side;
-}
-
 // 0.48.0.3 (ENTE 11.12.: "Im Projekt springe ich immer wieder nach oben, also in der Spalte der Steps"): the side columns
 // scroll on their own, and the project draws itself anew after every tick; each column comes back where it was
 // (for a moment, while its content still grows, until you scroll it yourself)
@@ -635,20 +629,4 @@ function keepSideScroll(el, key) {
     requestAnimationFrame(put);
   };
   requestAnimationFrame(put);
-}
-
-// 0.47.2 (ENTE 10.12.: the sides could not be scrolled on their own beside the cards): a side column is never taller
-// than what is visible of the page below its top, so it scrolls by itself and its end (e.g. "Add a step") is in reach.
-function fitBeside(el) {
-  const fit = () => {
-    if (!el.isConnected) { off(); return; }
-    const main = el.closest('.main') || document.scrollingElement;
-    const box = main.getBoundingClientRect();
-    const top = Math.max(el.getBoundingClientRect().top, box.top);
-    el.style.setProperty('--side-max', `${Math.max(240, Math.floor(box.bottom - top - 12))}px`);
-  };
-  const off = () => { window.removeEventListener('resize', fit); document.removeEventListener('scroll', fit, true); };
-  window.addEventListener('resize', fit);
-  document.addEventListener('scroll', fit, { capture: true, passive: true });
-  requestAnimationFrame(fit);
 }

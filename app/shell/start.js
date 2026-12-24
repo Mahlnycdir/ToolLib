@@ -17,6 +17,7 @@
 // For Python readers: renderStart draws the fixed parts at once and the board from the last start it read (cache),
 // then reads start.md again and draws the board anew if something changed; every change to the board writes the file
 // and draws again (start-store.js onStartChange).
+import { forestStage } from './forest-scene.js';
 import { h, toast, savePref, loadPref, redrawInPlace } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
@@ -44,10 +45,11 @@ import { BLOCK_ICON, blockBody, blockChoices, blockHasContent, blockTitle, editB
 import { pultProjects, pultWidget } from './pult.js';
 import { benchStrip, loomWidget } from './loom.js';
 import { growStartWidget, forestStartWidget } from './grow-ui.js';
+import { deadlinesWidget } from './deadlines.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 const originalOf = (copy) => copy.replace(/\.conflict-[a-z0-9-]+(\.[^./]+)?$/, '$1');
-const ICON = { pult: 'target', resume: 'history', inbox: 'inbox', projects: 'folder', tools: 'blocks', focus: 'target', loom: 'sparkle', problem: 'route', step: 'play', themes: 'sparkle', bench: 'edit', grow: 'leaf', forest: 'leaf' };
+const ICON = { due: 'calendar', pult: 'target', resume: 'history', inbox: 'inbox', projects: 'folder', tools: 'blocks', focus: 'target', loom: 'sparkle', problem: 'route', step: 'play', themes: 'sparkle', bench: 'edit', grow: 'leaf', forest: 'leaf' };
 // widgets that bring their own surface (no frame; the head shows only while you arrange)
 const BARE = new Set(['focus', 'loom', 'problem', 'step', 'themes', 'bench']);
 
@@ -86,8 +88,9 @@ export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
     draw(cachedStart() || { ...DEFAULT_START, pult: null, themes: DEFAULT_THEMES, blocks: new Map(), size: DEFAULT_START.size }, true);
   };
   arrange.addEventListener('click', () => setArranging(!arranging));
-  main.append(h('header', { class: 'start-head' },
-    h('div', {}, h('p', { class: 'start-hello muted', text: today }), h('h1', { class: 'start-ask', text: greeting() })), arrange));
+  // 0.48.1.1 (ENTE 15.12.): Heute stands on the forest: your focus rounds of the week grow in front, a sapling while one runs
+  main.append(forestStage(h('header', { class: 'start-head' },
+    h('div', {}, h('p', { class: 'start-hello muted', text: today }), h('h1', { class: 'start-ask', text: greeting() })), arrange), { go, cls: 'start-stage' }));
 
   if (!isConfigured() || indexState().hasKnowledge === false) {
     main.append(h('section', { class: 'card start-setup' }, h('h2', { text: t('home.knowledge.title') }),
@@ -106,7 +109,7 @@ export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
     redrawInPlace(board, () => board.replaceChildren(startGrid(s, { go, ready, arranging, onArrange: setArranging })));
   }
   if (cachedStart()) draw(cachedStart());
-  loadStart().then((s) => { if (board.isConnected) { draw(s); tellNewOrder(s); } });
+  loadStart().then((s) => { if (board.isConnected) { draw(s); tellNewOrder(s); addDeadlinesOnce(s); } });
   const stop = onStartChange(() => {
     if (!board.isConnected) { stop(); return; }
     // while you type in a widget the board waits, so the field keeps its text and its focus
@@ -261,7 +264,20 @@ function startGrid(s, { go, ready, arranging, onArrange }) {
 }
 
 // ------------------------------------------------------------------ the widgets Start brings
+// 0.48.1.1: the deadlines come onto Heute once by themselves (after Loom and the focus); taken away, they stay away
+function addDeadlinesOnce(s) {
+  if (loadPref('dl.added', false)) return;
+  savePref('dl.added', true);
+  if (s.widgets.includes('due')) return;
+  const list = [...s.widgets];
+  const at = Math.max(list.indexOf('loom'), list.indexOf('focus')) + 1;
+  list.splice(at, 0, 'due');
+  setStartLayout({ list, sizes: { ...(s.size || {}), due: '2x1' }, col: s.col || {} }).catch(() => {});
+}
+
 const OWN = {
+  // 0.48.1.1 (ENTE 15.12.): every deadline, a strip of the coming weeks and the list in order
+  due: ({ go }) => deadlinesWidget({ go }),
   // 0.33.0: the pieces that stood fixed on Heute until 0.32
   focus: ({ go, ready }) => (ready ? focusWidget({ go }) : null),
   loom: ({ go, s }) => loomWidget({ go, skipNext: s.widgets.includes('focus') }),   // 0.37.3: the light already shows the next step

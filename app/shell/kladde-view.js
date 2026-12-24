@@ -169,8 +169,11 @@ export function renderKladde(main, mod, { go }) {
       o.addEventListener('pointerdown', (e) => this.down(e));
       o.addEventListener('pointermove', (e) => this.move(e));
       o.addEventListener('pointerup', (e) => this.up(e, false));
-      o.addEventListener('pointercancel', (e) => this.up(e, true));
-      o.addEventListener('lostpointercapture', (e) => { if (this.ptrs.has(e.pointerId)) this.up(e, true); });
+      // 0.48.1.3 (ENTE 16.12., Mac, mouse: "Strich ziehen, nach dem Loslassen sofort wieder weg"): some browsers end
+      // the capture (or cancel) before or instead of pointerup when the mouse is let go. With a mouse that is the end
+      // of the stroke, so the stroke is kept; only a finger or pen that is taken over by the page throws it away.
+      o.addEventListener('pointercancel', (e) => this.up(e, e.pointerType !== 'mouse'));
+      o.addEventListener('lostpointercapture', (e) => { if (this.ptrs.has(e.pointerId)) this.up(e, e.pointerType !== 'mouse'); });
       // 0.33.7: on the Mac the trackpad (two fingers) or the wheel moves the page, pinching or Ctrl + wheel zooms
       if (role === 'page') o.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
       this.ro = new ResizeObserver(() => this.resize());
@@ -330,6 +333,7 @@ export function renderKladde(main, mod, { go }) {
       }
       if (this.mode !== 'idle') return;
       this.start = { x, y }; this.last = { x, y };
+      this.ptype = e.pointerType;
       // 0.38.0: the snip tool draws a frame around a part of the page (also through the magnifier's field)
       if (tool === 'snip') { const [px, py] = this.toPage(x, y); this.mode = 'snip'; snipSel = { a: [px, py], b: [px, py] }; invalidateOverlays(); return; }
       if (this.role === 'page' && lupeOn) {
@@ -355,7 +359,7 @@ export function renderKladde(main, mod, { go }) {
       switch (this.mode) {
         case 'pinch': this.updatePinch(); break;
         case 'snip': if (snipSel) { snipSel.b = this.toPage(x, y); invalidateOverlays(); } break;
-        case 'draw': for (const ev of coalesced(e)) { const [cx, cy] = this.local(ev); this.addSample(cx, cy); } break;
+        case 'draw': this.shift = e.shiftKey; for (const ev of coalesced(e)) { const [cx, cy] = this.local(ev); this.addSample(cx, cy); } break;
         case 'erase': for (const ev of coalesced(e)) { const [cx, cy] = this.local(ev); this.eraseAt(cx, cy); } break;
         case 'lupe':
           moveLupe((x - this.last.x) / this.s, (y - this.last.y) / this.s);
@@ -441,6 +445,8 @@ export function renderKladde(main, mod, { go }) {
       this.last = { x, y };
       if (Math.hypot(x - this.anchor.x, y - this.anchor.y) > 5) { this.anchor = { x, y }; this.scheduleHold(); }
       const [rx, ry] = this.toPage(x, y);
+      // with a mouse or trackpad a straight line comes with Shift held (resting straightens only for finger and pen)
+      if (this.shift && !this.straight && this.ptype === 'mouse') this.straight = true;
       if (this.straight) {
         // eingerastet: nur noch der Endpunkt folgt dem Finger
         const sx = live.pts[0], sy = live.pts[1];
@@ -458,6 +464,9 @@ export function renderKladde(main, mod, { go }) {
 
     scheduleHold() {
       clearTimeout(this.holdT);
+      // 0.48.1.1 (ENTE 15.12., Mac): with a trackpad you rest while the finger is put down again, and the letter you
+      // were writing turned into a straight line, as if it had been erased. Resting straightens only for finger and pen.
+      if (this.ptype === 'mouse') return;
       if (this.mode === 'draw' && !this.straight) this.holdT = setTimeout(() => this.holdFired(), HOLD_MS);
     }
 
@@ -609,7 +618,8 @@ export function renderKladde(main, mod, { go }) {
     const L = note.lupe;
     if (st.b.x1 - st.w <= L.x + L.w * ZONE) return;
     cancelAdvance();
-    advanceT = setTimeout(advance, 650);
+    // 0.48.1.1: with a mouse or trackpad you write more slowly; the magnifier waits longer before it moves on
+    advanceT = setTimeout(advance, pad.ptype === 'mouse' ? 1400 : 650);
   }
   function updateReadout() { const L = note.lupe; readout.textContent = `${Math.round(L.w * MM)} × ${Math.round(L.h * MM)} mm`; }
   function setLupeOn(v) {
