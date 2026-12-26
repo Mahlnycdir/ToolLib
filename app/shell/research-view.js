@@ -13,6 +13,7 @@
 //   Daten sammeln  values from several pages as a table (collect-view.js)
 // Left beside the search: Mappen (the projects things go into) and Unterwegs (runs, queries); right: Loom reads
 // along (what your knowledge already has, what you read last).
+import { follow } from '../services/follow.js';
 import { matches, keyTitle } from '../services/keys.js';
 import { h, toast, copyText, loadPref, savePref, promptDialog, confirmDialog, modal, actionSheet, keepScroll } from '../services/ui.js';
 import { icon } from '../services/icons.js';
@@ -1084,7 +1085,7 @@ export function renderResearch(main) {
 
     if (w.abstract) {
       box.append(h('h3', { text: t('research.abstract') }));
-      box.append(h('div', { class: 'rs-abstract' }, renderMarkdown(w.abstract.replace(/^(:::|#)/gm, '\\$1'), {})));
+      box.append(h('div', { class: 'rs-abstract' }, renderMarkdown(w.abstract.replace(/^(:::|#)/gm, '\\$1'), { refs: null })));
     }
     // versions folded: most of the time the first free one is all you need
     const vl = h('ul', { class: 'rs-versions' });
@@ -1200,8 +1201,8 @@ export function renderResearch(main) {
   }
 
   // the project in focus changes here or elsewhere: what "Keep in" and "Kept" show follows
-  const stopQ = onQueries(() => { if (!root.isConnected) { stopQ(); return; } drawSide(); });
-  const stopFocus = onFocusChange(() => { if (!root.isConnected) { stopFocus(); return; } view.drawAll(); });
+  follow(onQueries, root, () => drawSide());
+  follow(onFocusChange, root, () => { view.drawAll(); });
 
   // a run made elsewhere ("+", a project) comes to the front
   const show = loadPref('research.showFolder', '');

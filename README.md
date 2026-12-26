@@ -464,7 +464,7 @@ Die Formelsammlung (Modulleiste oder Befehlszeile) zeigt die Karten des Wissens:
 
 ## Recherche
 
-Das Fenster Recherche (Modulleiste, Befehlszeile oder „Paper suchen“ in der Befehlszeile) sucht Paper, Bücher und Seiten des nLab in acht offenen Quellen zugleich: OpenAlex, Crossref, arXiv, Semantic Scholar, Europe PMC (Medizin und Pflege), DOAJ (Open-Access-Zeitschriften) und DOAB (Open-Access-Bücher), nLab (Definitionen und Sätze der Mathematik). Alle sind kostenlos und legal; Schattenbibliotheken fragt Toollib nicht.
+Das Fenster Recherche (Modulleiste, Befehlszeile oder „Paper suchen“ in der Befehlszeile) sucht Paper, Bücher und Seiten des nLab in neun offenen Quellen zugleich: OpenAlex, Crossref, arXiv, INSPIRE (Teilchen- und Hochenergiephysik), Semantic Scholar, Europe PMC (Medizin und Pflege), DOAJ (Open-Access-Zeitschriften) und DOAB (Open-Access-Bücher), nLab (Definitionen und Sätze der Mathematik). Alle sind kostenlos und legal; Schattenbibliotheken fragt Toollib nicht.
 
 - Eingabe: Wörter, ein Titel, eine DOI, eine arXiv-ID, eine PMID oder PMC-Nummer, eine ISBN. Eine DOI oder arXiv-ID in der Befehlszeile führt direkt hierher.
 - Toollib führt die Treffer derselben Arbeit zusammen (gleiche DOI, arXiv-ID oder PMID, sonst gleicher Titel mit gemeinsamem Autor) und ordnet ihre Fassungen: frei veröffentlicht, dann angenommene Fassung, dann Preprint, dann andere freie Kopien, zuletzt die nicht freien. Die Reihenfolge der Treffer kommt aus allen Quellen zusammen (Reciprocal Rank Fusion); freie Volltexte und die Wörter der Suche im Titel rücken nach oben.
@@ -597,6 +597,28 @@ Toollib heißt jetzt **Loom** und sieht aus wie der gewählte Entwurf (J5, „Wa
 - Loom antwortet immer zuerst aus deinem Wissen. Claude fragst du dazu, siehe „Claude im Gespräch (0.54.0)“.
 
 Seit 0.53.1: Solange „Laut denken“ an ist, trägt der Loom-Knopf einen Punkt, auch bei geschlossenem Gespräch. Nach drei Stunden ohne neue Zeile geht es von selbst aus. Ein Foto bei „Notiz dazu“ hängt an der Karte.
+
+## Quellen und Verweise (0.56.0)
+
+**Verweise.** Gib einer Formel, einer Überschrift, einer Tabelle oder einem Bild einen Namen mit `\label{…}` und nenne ihn irgendwo im Buch:
+
+| Du schreibst | Es erscheint |
+| --- | --- |
+| `$$ m^2 = \frac{e^2}{\pi} \label{eq:masse} $$` | die Formel mit ihrer Nummer, zum Beispiel (2.3) |
+| `## Das Modell \label{sec:modell}` | die Überschrift, der Name bleibt unsichtbar |
+| `\ref{eq:masse}`, `\eqref{eq:masse}` | 2.3, (2.3) |
+| `\cref{eq:masse}`, `\cref{sec:modell}` | Gl. (2.3), Abschnitt 2.1 (in englischen Büchern Eq., Section) |
+
+- Beim Schreiben schlägt Loom nach `\ref{` die Namen des ganzen Buchs vor; `/` bietet „Formel mit Nummer“ und „Verweis“ an.
+- Vorschau, Leseansicht und PDF zeigen dieselben Nummern. In der Leseansicht springt ein Verweis zum Ziel. Ein Name, den es nicht gibt, steht als **??** da.
+
+**Zitierstil.** Zu Physik und APA kommen „Autor, Jahr“ und Kürzel wie [Gie12]. Du wählst ihn im Buch unter Quellen oder beim PDF; ein Buch merkt sich seinen Stil.
+
+**Quellen einlesen.** Im Buch › Quellen › „Quellen einlesen“: eine `.bib`-Datei, ein Literaturverzeichnis oder je Zeile eine DOI, arXiv-Nummer oder „Autor, Titel“. Loom schlägt jede Quelle bei Crossref, INSPIRE, arXiv und OpenAlex nach. Sicheres ist angekreuzt, bei Unsicherem wählst du. Angelegt wird erst auf den Knopf, danach zitierst du mit `[@…]`. Ohne Netz gilt, was in deiner Liste steht. Der Schlüssel aus deiner `.bib` bleibt erhalten.
+
+**Quellen von Claude.** Claude kann Quellen vorschlagen („Quellen vorschlagen“ im Gespräch, oder `loom.py sources` aus einem Claude-Chat). Loom schlägt auch diese nach, und du kreuzt an, was stimmt. Für das Gespräch einmal den Mac-Helfer neu installieren (`cd ~/ToolLib/mac-helper && bash install.sh`).
+
+Außerdem: Legst du auf Mac und iPhone Buchseiten an, bevor abgeglichen ist, stehen danach beide im Buch, ohne Konfliktdatei.
 
 ## Loom-Helfer, Teil 2 (0.55.1)
 

@@ -9,6 +9,7 @@
 // you put together yourself (widget-blocks.js); the next steps have lights (steps-ui.js).
 // 0.33.0: four views (Fokus, Board, Leinwand, Widgets; Fokus is project-focus.js), sections with subgroups shared
 // by board and canvas, widgets arranged like on Heute.
+import { follow, onPointerDown, onWheel } from '../services/follow.js';
 import { h, toast, promptDialog, confirmDialog, actionSheet, debounce, loadPref, savePref, modal, copyText, openSheet } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
@@ -141,7 +142,7 @@ function sideScroller(row) {
     page = now;
   }, { passive: false });
   // a wheel turn on the page that runs over the row stays the page's
-  window.addEventListener('wheel', (e) => { if (!row.contains(e.target) && row.isConnected) page = performance.now(); }, { passive: true });
+  follow(onWheel, row, (e) => { if (!row.contains(e.target)) page = performance.now(); });
   const edges = () => { const room = row.scrollWidth - row.clientWidth; row.classList.toggle('more-left', row.scrollLeft > 2); row.classList.toggle('more-right', room > 2 && row.scrollLeft < room - 2); };
   row.addEventListener('scroll', edges, { passive: true });
   new ResizeObserver(edges).observe(row);
@@ -539,13 +540,10 @@ function boardThreads(section, boardEl, p) {
     e.preventDefault();
     light(slug);
   }, true);
-  document.addEventListener('pointerdown', function off(e) {
-    if (!section.isConnected) { document.removeEventListener('pointerdown', off, true); return; }
-    if (lit && !e.target.closest?.('.board-card')) light(null);
-  }, true);
+  follow(onPointerDown, section, (e) => { if (lit && !e.target.closest?.('.board-card')) light(null); });
   boardEl.addEventListener('scroll', () => { if (lit) draw(); }, { passive: true });
   // a link drawn elsewhere: the lines follow
-  const stop = onRelationsChange(() => { if (!section.isConnected) { stop(); return; } if (lit) draw(); });
+  follow(onRelationsChange, section, () => { if (lit) draw(); });
 }
 
 function cardRow(n, index, s, p, ctx, lang) {

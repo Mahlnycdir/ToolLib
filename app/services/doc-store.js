@@ -18,13 +18,14 @@
 //
 // For Python readers: parse/serialize of a small line format, and buildDoc() turns it into Markdown blocks the way a
 // template engine would, with numbered headings and sources.
-import { STYLE, cleanStyle, styleDiff } from './pdf-style.js';
+import { STYLE, cleanStyle, styleDiff, citeOf } from './pdf-style.js';
 import { t } from '../i18n/i18n.js';
 import { getNode, localize, titleOf, sourcesOf, setField, slugify, createNode } from './nodes.js';
 import { nodeBySlug, refreshNode } from './search.js';
 import { partText, setPart, keepInPart } from './md-parts.js';
 import { firstFormula } from './library-store.js';
 import { workOf, formatRef } from './cite.js';
+import { citeBook } from './cite-text.js';
 import { KNOWLEDGE, exists } from './storage.js';
 import { noteChange } from './sync.js';
 import { announce } from './channel.js';
@@ -94,12 +95,13 @@ function bodyOf(node, lang, { images = true } = {}) {
 }
 
 // → { blocks: [{ kind: 'h1'|'h2'|'card'|'text', md, num?, text?, slug? }], refs: [{ n, text }], missing: [slug] }
-export async function buildDoc(doc, { lang = 'en', style = 'physics' } = {}) {
+export async function buildDoc(doc, { lang = 'en', style = citeOf(doc.layout) } = {}) {
   const blocks = [];
   const refs = [];
   const refKey = new Map();
   const missing = [];
-  const cite = (key, text) => { if (!refKey.has(key)) { refKey.set(key, refs.length + 1); refs.push({ n: refs.length + 1, text }); } return refKey.get(key); };
+  const book = citeBook(style, lang);
+  const cite = (key, text, work) => { if (!refKey.has(key)) { refKey.set(key, refs.length + 1); refs.push({ key, n: refs.length + 1, text }); } return book.cite(key, work, refKey.get(key)); };
   let h1 = 0; let h2 = 0;
   for (const it of doc.items) {
     if (it.kind === 'h1') { h1 += 1; h2 = 0; blocks.push({ kind: 'h1', num: `${h1}`, text: it.text, md: `## ${h1} ${it.text}` }); continue; }
@@ -113,12 +115,12 @@ export async function buildDoc(doc, { lang = 'en', style = 'physics' } = {}) {
     const lines = [];
     if (d.type === 'clip' || d.type === 'research') {
       const w = workOf(n?.meta || d, d.slug);
-      const k = cite(`w:${d.slug}`, formatRef(w, style));
-      lines.push(`**${show.has('title') ? title : t('doc.source')}** [${k}]`);
+      const k = cite(`w:${d.slug}`, book.named ? '' : formatRef(w, style, { lang }), w);
+      lines.push(`**${show.has('title') ? title : t('doc.source')}** ${book.group([k])}`);
     } else {
       const marks = [];
-      if (show.has('source') && n) for (const sname of sourcesOf(n.meta)) marks.push(cite(`s:${sname.url || sname.title}`, [sname.title, sname.url].filter(Boolean).join(', ')));
-      if (show.has('title')) lines.push(`**${title}**${marks.length ? ` [${marks.join(', ')}]` : ''}`);
+      if (show.has('source') && n) for (const sname of sourcesOf(n.meta)) marks.push(cite(`s:${sname.url || sname.title}`, [sname.title, sname.url].filter(Boolean).join(', '), workOf({ title: sname.title || sname.url, url: sname.url })));
+      if (show.has('title')) lines.push(`**${title}**${marks.length ? ` ${book.group(marks, ', ')}` : ''}`);
       if (show.has('text') && n) {
         let text = CARD.has(d.type) ? (d.lead?.[lang] || d.lead?.en || '') : bodyOf(n, lang, { images: show.has('image') });
         if (!CARD.has(d.type) && d.type !== 'snippet') {
@@ -134,13 +136,14 @@ export async function buildDoc(doc, { lang = 'en', style = 'physics' } = {}) {
     }
     blocks.push({ kind: 'card', slug: d.slug, type: d.type, md: lines.join('\n') });
   }
-  return { blocks, refs, missing };
+  for (const b of blocks) if (b.md) b.md = book.finish(b.md);
+  return { blocks, refs: book.sort(refs.map((r) => ({ ...book.ref(r.key, r.n, r.text), slug: r.key }))), missing };
 }
 
 // The whole document as one Markdown text (to copy, or for a page of the library).
 export function docMarkdown(doc, built) {
   const parts = [`# ${doc.title}`, ...built.blocks.map((b) => b.md)];
-  if (doc.layout.sources && built.refs.length) parts.push(`## ${t('doc.references')}`, built.refs.map((r) => `${r.n}. ${r.text}`).join('\n'));
+  if (doc.layout.sources && built.refs.length) parts.push(`## ${t('doc.references')}`, built.refs.map((r) => (/^\[\d+\]$/.test(r.mark) ? `${r.n}. ${r.text}` : `- ${[r.mark, r.text].filter(Boolean).join(' ')}`)).join('\n'));
   return `${parts.join('\n\n')}\n`;
 }
 

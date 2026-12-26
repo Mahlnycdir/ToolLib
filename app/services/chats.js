@@ -12,6 +12,8 @@
 // For Python readers: a small in-memory list of dicts, saved as JSON after every change (like json.dump to a file).
 import { loadPref } from './prefs.js';
 import { nodeByPath } from './search.js';
+import { toast } from './ui.js';
+import { t } from '../i18n/i18n.js';
 
 const KEY = 'loom.chats';
 const MAX_OPEN = 40;
@@ -22,6 +24,7 @@ const clean = (s, n = 80) => String(s || '').replace(/\s+/g, ' ').trim().slice(0
 const isTopic = (x) => x === '' || /^projects\/[\w.-]+\.md$/.test(String(x));
 
 let state = null;
+let full = false;   // said once that nothing can be stored
 const listeners = new Set();
 export function onChatsChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 function tell() { for (const f of [...listeners]) { try { f(); } catch (e) { console.warn('chats', e); } } }
@@ -73,16 +76,20 @@ function save(notify = true) {
   const arch = s.list.filter((c) => c.archived).sort((a, b) => b.at - a.at).slice(0, MAX_ARCHIVED);
   s.list = [...kept, ...arch];
   // the device's storage is small (about 5 MB for everything): when it is full, the archive is shortened, oldest first
-  // and if that is not enough, the oldest open chats keep only their last lines, then go (never the current one)
+  // and if that is not enough, the oldest open chats keep only their last lines, then go (never the current one nor the
+  // one you used last). 0.56.0: only what is stored gets shorter; until you close Loom every chat is still here.
+  const last = [...s.list].sort((a, b) => b.at - a.at)[0]?.id;
+  let list = s.list;
   for (let tries = 0; tries < 24; tries++) {
-    try { localStorage.setItem(`toollib.${KEY}`, JSON.stringify({ v: 1, current: s.current, list: s.list })); break; } catch (e) {
-      const old = s.list.filter((c) => c.archived);
-      const others = s.list.filter((c) => !c.archived && c.id !== s.current).sort((a, b) => a.at - b.at);
+    try { localStorage.setItem(`toollib.${KEY}`, JSON.stringify({ v: 1, current: s.current, list })); full = false; break; } catch (e) {
+      const old = list.filter((c) => c.archived);
+      const others = list.filter((c) => !c.archived && c.id !== s.current && c.id !== last).sort((a, b) => a.at - b.at);
       const long = others.find((c) => c.msgs.length > 10);
-      if (old.length) { const drop = new Set(old.slice(-Math.max(1, Math.ceil(old.length / 3))).map((c) => c.id)); s.list = s.list.filter((c) => !drop.has(c.id)); }
-      else if (long) long.msgs = long.msgs.slice(-10);
-      else if (others.length) { const drop = new Set(others.slice(0, Math.max(1, Math.ceil(others.length / 3))).map((c) => c.id)); s.list = s.list.filter((c) => !drop.has(c.id)); }
-      else { console.warn('chats: storage full', e); break; }
+      const less = (from, x) => { const drop = new Set(x.map((c) => c.id)); return from.filter((c) => !drop.has(c.id)); };
+      if (old.length) list = less(list, old.slice(-Math.max(1, Math.ceil(old.length / 3))));
+      else if (long) list = list.map((c) => (c === long ? { ...c, msgs: c.msgs.slice(-10) } : c));
+      else if (others.length) list = less(list, others.slice(0, Math.max(1, Math.ceil(others.length / 3))));
+      else { console.warn('chats: storage full', e); if (!full) toast(t('loom.chats.full'), 'error', 8000); full = true; break; }
     }
   }
   if (notify) tell();

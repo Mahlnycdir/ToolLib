@@ -584,6 +584,7 @@ export async function testResearch(onLine, { only = '' } = {}) {
   probe('arxiv', { url: 'https://export.arxiv.org/api/query?id_list=1810.04414&max_results=1', as: 'text' }, 'research.test.ok');
   probe('s2', { url: 'https://api.semanticscholar.org/graph/v1/paper/search?query=bosonization&limit=1&fields=title', as: 'json', headers: s.s2Key ? { 'x-api-key': s.s2Key } : {} }, s.s2Key ? 'research.test.keyOk' : 'research.test.ok');
   probe('europepmc', { url: 'https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=nursing&format=json&pageSize=1', as: 'json' }, 'research.test.ok');
+  probe('inspire', { url: 'https://inspirehep.net/api/literature?q=a%20coleman&size=1&fields=titles', as: 'json' }, 'research.test.ok');
   probe('doaj', { url: 'https://doaj.org/api/search/articles/physics?pageSize=1', as: 'json' }, 'research.test.ok');
   probe('doab', { url: 'https://directory.doabooks.org/rest/search?query=physics&expand=metadata&limit=1', as: 'json' }, 'research.test.ok');
   probe('nlab', { url: 'https://ncatlab.org/nlab/show/category', as: 'text' }, 'research.test.ok');

@@ -14,6 +14,7 @@
 // For Python readers: think of a small matplotlib 3D figure that redraws itself. The camera looks at a target point
 // T from distance D, turned by yaw (around the vertical axis) and pitch (up and down); project() turns world
 // coordinates into pixels: rotate, then divide by depth (far things look smaller), then scale by the zoom k.
+import { follow } from '../services/follow.js';
 import { colourValue } from './colors.js';
 import { createLayout } from '../services/graph-layout.js';
 import { onThemeChange } from '../services/theme.js';
@@ -65,7 +66,7 @@ export function createNetCanvas({ interactive = true, flat = false, onSelect, on
   const rgb = (hex) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
   const withAlpha = (hex, a) => { const [r, gg, b] = rgb(hex); return `rgba(${r}, ${gg}, ${b}, ${a})`; };
   const mix = (hex, other, t) => { const p = rgb(hex); const q = rgb(other); return `rgb(${p.map((c, i) => Math.round(c + (q[i] - c) * t)).join(', ')})`; };
-  const stopTheme = onThemeChange(() => { colours = readColours(); sprites.clear(); wake(); });
+  const stopTheme = follow(onThemeChange, canvas, () => { colours = readColours(); sprites.clear(); wake(); });
 
   // ------------------------------------------------------------------ data
   // nodes: [{ id, title, colour, r, layer, important }], edges: [{ a, b, kind, strength, hidden }],

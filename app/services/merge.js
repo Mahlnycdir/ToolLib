@@ -28,6 +28,7 @@
 import { diff3Merge } from '../../vendor/git.js';
 
 const NODE = /^(research|clips|projects|notes)\/.*\.md$|^start\.md$/;
+const BOOK = /^libraries\/([^/]+)\/\1\.md$/;   // the file of a book: its chapters (0.56.0); its pages are merged line by line
 const CONFLICT = Symbol('conflict');
 const LINES = /^.*(\r?\n|$)/gm;
 const same = (x, y) => x === y || JSON.stringify(x) === JSON.stringify(y);
@@ -52,6 +53,7 @@ function mergeKind(path, o, a, b) {
   if (/\.canvas$/.test(path)) return mergeCanvas(o, a, b);
   if (/^data\/[^/]+\.json$/.test(path)) return mergeQuery(o, a, b);
   if (NODE.test(path)) return mergeNode(o, a, b);
+  if (BOOK.test(path)) return mergeBook(o, a, b);
   const text = mergeLines(o, a, b);
   // two changes that fit line by line can still leave a comma missing
   return text != null && /\.json$/.test(path) && parseJson(text) === undefined ? null : text;
@@ -183,8 +185,49 @@ function fieldsOf(head) {
 const valueOf = (raw) => raw.slice(raw.indexOf(':') + 1).trim();
 const blockItems = (raw) => { const ls = raw.split('\n').slice(1, -1); return ls.length && /:\s*$/.test(raw.split('\n')[0]) && ls.every((l) => /^\s*- [^:{[]+$/.test(l)) ? ls : null; };
 
+// The chapters of a book (0.56.0), one JSON line each: { title, pages }. Two devices may each add a page, also in
+// neighbouring chapters, move one or rename a chapter. A chapter is known by its title, a renamed one by its pages; a page
+// stands in one chapter only: where the device that moved it put it.
+const chapterList = (raw) => {
+  if (!raw || /^chapters:\s*(\[\])?\s*$/.test(raw)) return [];
+  const ls = raw.split('\n');
+  if (ls.shift().trim() !== 'chapters:') return null;
+  const out = ls.filter((l) => l.trim()).map((l) => parseJson(l.replace(/^\s*- /, '')));
+  return out.every((c) => isObject(c) && typeof c.title === 'string' && Array.isArray(c.pages) && c.pages.every((p) => typeof p === 'string')) ? out : null;
+};
+function mergeChapters(o, a, b) {
+  const base = counted(o.map((c) => c.title)).map((key, i) => ({ key, c: o[i] }));
+  const named = (side) => {
+    const out = counted(side.map((c) => c.title)).map((key, i) => ({ key, c: side[i] }));
+    const free = base.filter((x) => !out.some((y) => y.key === x.key));
+    for (const x of out) {
+      if (base.some((y) => y.key === x.key) || !x.c.pages.length) continue;
+      const i = free.findIndex((y) => y.c.pages.filter((p) => x.c.pages.includes(p)).length * 2 > y.c.pages.length);
+      if (i >= 0) x.key = free.splice(i, 1)[0].key;   // renamed
+    }
+    return new Map(out.map((x) => [x.key, x.c]));
+  };
+  const [mo, ma, mb] = [new Map(base.map((x) => [x.key, x.c])), named(a), named(b)];
+  const homes = [mo, ma, mb].map((m) => { const h = new Map(); for (const [k, c] of m) for (const p of c.pages) if (!h.has(p)) h.set(p, k); return h; });
+  const [ho, ha, hb] = homes;
+  const stay = mergeKeys(...homes.map((h) => [...h.keys()]));
+  const home = new Map([...stay].map((p) => [p, !ha.has(p) ? hb.get(p) : !hb.has(p) ? ha.get(p) : pick(ho.get(p), ha.get(p), hb.get(p), (x, y) => y)]));
+  const used = new Set(home.values());
+  const keep = mergeKeys([...mo.keys()], [...ma.keys()], [...mb.keys()], (k) => used.has(k));
+  return mergeOrder([...mo.keys()], [...ma.keys()], [...mb.keys()], keep).map((k) => {
+    const [co, ca, cb] = [mo.get(k), ma.get(k), mb.get(k)];
+    const rest = ca && cb ? mergeObject(co, ca, cb) : { ...(ca || cb) };
+    const lists = [co, ca, cb].map((c) => [...new Set(c?.pages || [])]);
+    return { ...rest, pages: mergeOrder(...lists, new Set([...home].filter(([, at]) => at === k).map(([p]) => p))) };
+  });
+}
+
 // One field both sides changed.
 function mergeField(key, o, a, b) {
+  if (key === 'chapters') {
+    const [lo, la, lb] = [o, a, b].map(chapterList);
+    if (lo && la && lb) { const l = mergeChapters(lo, la, lb); return l.length ? `chapters:\n${l.map((c) => `  - ${JSON.stringify(c)}`).join('\n')}\n` : 'chapters: []\n'; }
+  }
   const multi = [a, b].some((x) => x.indexOf('\n') < x.length - 1);
   if (multi) { // a value over several lines: a plain list as a set, anything else line by line
     const [lo, la, lb] = [o, a, b].map((x) => (x ? blockItems(x) : []));
@@ -219,6 +262,15 @@ function mergeNode(o, a, b) {
   if (head == null) return null;
   const [bo, ba, bb] = [[o, mo], [a, ma], [b, mb]].map(([t, m]) => t.slice(m ? m[0].length : 0));
   return `${mb[1]}${head}${eol(mb[3])}${mergeBody(bo, ba, bb)}`;
+}
+
+// A book: the head field by field, its description line by line as before (a clash there stays a conflict).
+function mergeBook(o, a, b) {
+  const [mo, ma, mb] = [o, a, b].map((t) => FRONT.exec(t));
+  const head = ma && mb ? mergeHead(mo?.[2] || '', ma[2] || '', mb[2] || '') : null;
+  if (head == null) return mergeLines(o, a, b);
+  const body = mergeLines(...[[o, mo], [a, ma], [b, mb]].map(([t, m]) => t.slice(m ? m[0].length : 0)));
+  return body == null ? null : `${mb[1]}${head}${eol(mb[3])}${body}`;
 }
 
 const STEP = /^- \[([ xX!>])\] (.*)$/;

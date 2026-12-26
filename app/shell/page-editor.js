@@ -8,7 +8,8 @@ import { h, debounce, loadPref, savePref, copyText, toast, pickFiles, keepScroll
 import { clamp, grip } from './grips.js';
 import { icon } from '../services/icons.js';
 import { getLang, t } from '../i18n/i18n.js';
-import { renderMarkdown, exportMarkdown } from './markdown.js';
+import { renderMarkdown, exportMarkdown, showAnchor } from './markdown.js';
+import { localRefs, refText, titleOf, withoutLabels } from '../services/refs.js';
 import { searchNodes, nodeBySlug, allNodes } from '../services/search.js';
 import { nodeHref } from './node-view.js';
 import { createEditor } from './md-editor.js';
@@ -113,6 +114,8 @@ export const SLASH = [
   { id: 'link', keys: 'link verweis karte card node knoten', text: '[[‸]]' },
   { id: 'rule', keys: 'line linie trenner divider', text: '---\n‸' },
   { id: 'cite', keys: 'cite quelle source zitieren literatur', text: '[@‸]' },
+  { id: 'eq', keys: 'eq gleichung equation nummer number label formel', text: '$$\n‸\n\\label{eq:}\n$$' },
+  { id: 'ref', keys: 'ref cref verweis reference gleichung abschnitt tabelle abbildung', text: '\\cref{‸}' },
   { id: 'image', keys: 'image bild foto picture', text: '![‸](assets/)' },
   { id: 'plot', keys: 'plot graph funktion function kurve curve', text: '```plot\ny = ‸sin(x)\nx: -2pi .. 2pi\n```' },
   { id: 'pyplot', keys: 'pyplot matplotlib python plot figure abbildung', text: '```python plot\nx = np.linspace(0, 10, 400)\nplt.plot(x, np.sin(x)‸)\nplt.show()\n```' },
@@ -142,7 +145,7 @@ export function headingsOf(text) {
     if (s === '$$') { math = !math; return; }
     if (math) return;
     const m = line.match(/^(#{2,3})\s+(.+?)\s*#*\s*$/);
-    if (m) out.push({ level: m[1].length - 1, title: m[2], line: i });
+    if (m) out.push({ level: m[1].length - 1, title: withoutLabels(m[2]).trim() || m[2], line: i });
   });
   return out;
 }
@@ -195,6 +198,7 @@ export function moveSection(text, from, before) {
 
 // ------------------------------------------------------------------ the editor
 // opts: { page: { path, title, body, problems, lang, library }, onInput(fields), onCursor(at), onLeave, onSaveNow,
+//   context({ body, title }) → what renderMarkdown needs of the whole book (0.56.0: refs, names of sources, onRef),
 //   onHeadings(list), works() → kept works of the project (for [@ sources) }
 // Returns { el, get(), insert(md, {inline}), jumpTo(line, heading), headings(), setStatus(kind), focus(), refresh(body),
 //   editor, destroy() }.
@@ -244,6 +248,16 @@ export function mountEditor(opts) {
     return [...mine.slice(0, 12), ...more].map(workInfo);
   };
 
+  // the names you can refer to: those of the whole book, those of this page first
+  const context = () => opts.context?.({ body: editor.value(), title: title.value }) || {};
+  const labelHits = (q) => {
+    const refs = context().refs || localRefs(editor.value(), { lang });
+    const w = q.trim().toLowerCase();
+    const own = (e) => (e.slug === refs.slug ? 0 : 1);
+    return [...new Map(refs.list.map((e) => [e.label, e])).values()].filter((e) => !w || e.label.toLowerCase().includes(w) || titleOf(e, refs).toLowerCase().includes(w))
+      .sort((a, b) => own(a) - own(b)).slice(0, 30).map((e) => ({ label: e.label, detail: `${refText('cref', e.label, refs).map((p) => p.text).join('')}${e.kind === 'eq' || !e.num ? '' : ` ${titleOf(e, refs)}`}`.slice(0, 40) }));
+  };
+
   // ---------------------------------------------------------------- the editor
   const fields = () => ({ title: title.value, problems: helps.value.split(/[;\n]/).map((x) => x.trim()).filter(Boolean), body: editor.value() });
   const changed = () => opts.onInput?.(fields());
@@ -257,6 +271,7 @@ export function mountEditor(opts) {
     slash: slashHits,
     links: linkHits,
     cites: citeHits,
+    labels: labelHits,
     onImage: addImage,
     onChange: (v, { external }) => { headsSoon(); previewSoon(); if (!external) changed(); },
     onSelection: (at) => cursorSoon(at),
@@ -341,12 +356,12 @@ export function mountEditor(opts) {
     if (mode === 'write') return;
     const top = preview.scrollTop;
     const v = editor.value();
-    preview.replaceChildren(v.trim() ? renderMarkdown(v, { onNodeLink, onCopy, onCite, onAsset: assetUrl, onPlot }) : h('p', { class: 'muted', text: t('editor.empty') }));
+    preview.replaceChildren(v.trim() ? renderMarkdown(v, { onNodeLink, onCopy, onCite, onAsset: assetUrl, onPlot, ...context() }) : h('p', { class: 'muted', text: t('editor.empty') }));
     preview.scrollTop = top;
   }
 
   // the page as Markdown for outside: sources as numbered links with a list at the end
-  const exportText = () => exportMarkdown(`# ${title.value}\n\n${editor.value()}`, onCite, t('md.sources'));
+  const exportText = () => exportMarkdown(`# ${title.value}\n\n${editor.value()}`, onCite, t('md.sources'), context().refs || localRefs(editor.value(), { lang }));
 
   title.addEventListener('input', changed);
   title.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); editor.focus(); } });
@@ -375,6 +390,14 @@ export function mountEditor(opts) {
         const hit = [...preview.querySelectorAll('h2, h3, h4')].find((x) => x.textContent.trim() === heading.replace(/[*`$]/g, '').trim());
         if (hit) preview.scrollTop = hit.offsetTop - preview.offsetTop - 12;
       }
+    },
+    // the preview once more: the rest of the book is known now, or the citation style changed
+    redraw() { drawPreview(); },
+    // goes to what a \\ref in another page pointed at
+    showLabel(entry) {
+      if (narrow()) { mode = 'preview'; drawModes(); drawPreview(); } else editor.scrollToLine(entry.line);
+      const hit = [...preview.querySelectorAll('.md-anchor')].find((x) => x.dataset.label === entry.label);
+      if (hit) showAnchor(hit);
     },
     // Moves a section (heading line `from`) in front of the heading at line `before` (-1: to the end).
     moveSection(from, before) {

@@ -52,7 +52,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
-VERSION = '0.54.0'
+VERSION = '0.56.0'
 HOME = Path(os.environ.get('TOOLLIB_HELPER_HOME') or '~/.toollib-helper').expanduser()
 CONFIG = HOME / 'config.json'
 STATE = HOME / 'files.json'
@@ -919,7 +919,7 @@ Write all text in {lang}. Answer with the JSON object only (it is checked agains
 # 0.54 "Claude im Gespräch": one question or task from the conversation. Loom sends the question, what was said before
 # and the cards you saw listed before sending; Claude answers in words and may add proposals. It gets no file of
 # yours beyond those and writes nothing: a proposal becomes a card, a step, a thread … only when you accept it in Loom.
-TALK_KINDS = ('card', 'calc', 'note', 'append', 'step', 'attach', 'thread', 'merge', 'section', 'link', 'query')
+TALK_KINDS = ('card', 'calc', 'note', 'append', 'step', 'attach', 'thread', 'merge', 'section', 'link', 'query', 'works')
 _strs = {'type': 'array', 'maxItems': 40, 'items': {'type': 'string'}}
 TALK_SCHEMA = {
     'type': 'object', 'required': ['text'],
@@ -938,6 +938,8 @@ TALK_SCHEMA = {
             'project': {'type': 'string'}, 'section': {'type': 'string'}, 'thread': {'type': 'string'}, 'parent': {'type': 'string'}, 'target': {'type': 'string'},
             'sources': {'type': 'array', 'maxItems': 6, 'items': {'type': 'object', 'required': ['title'], 'properties': {
                 'title': {'type': 'string'}, 'url': {'type': 'string'}, 'at': {'type': 'string'}, 'seen': {'type': 'boolean'}}}},
+            'works': {'type': 'array', 'maxItems': 40, 'items': {'type': 'object', 'required': ['title'], 'properties': {
+                'title': {'type': 'string'}, 'authors': _strs, 'year': {'type': 'string'}, 'doi': {'type': 'string'}, 'arxiv': {'type': 'string'}, 'url': {'type': 'string'}, 'venue': {'type': 'string'}}}},
             'query': {'type': 'object', 'properties': {
                 'search': {'type': 'string'}, 'pages': _strs, 'name': {'type': 'string'}, 'rows': {'type': 'string'},
                 'vars': {'type': 'array', 'maxItems': 12, 'items': {'type': 'object', 'required': ['name', 'kind'], 'properties': {
@@ -984,6 +986,8 @@ Use only slugs and ids that stand in context.json or are file names in ./input/c
 - thread: title, cards in reading order; text = a document for the thread (Markdown) only when he wants one; thread = id
   of an existing thread to order it anew, else empty. merge: threads (ids), title.
 - link: target (slug), links (slugs) that belong to it.
+- works: papers and books he can cite: works, each with title, authors ("First Last"), year, venue, doi, arxiv. Leave a
+  number out when you are not sure of it. Loom looks each one up itself and he ticks what is right.
 - query: for "Daten sammeln" (Loom fetches pages itself and reads values): title and query: search (web search words) and/or
   pages (real addresses), name (what a page must name), vars (name, kind, expr = a JavaScript regular expression (upper
   and lower case are the same already, no flags like (?i)) whose first group is the value, only when the name followed by the value is not enough), fixed (values and formulas over the variables), rows

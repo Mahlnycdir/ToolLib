@@ -674,6 +674,25 @@ dl.keys dd { margin: 0; }
 .math-display::-webkit-scrollbar { display: none; }
 .math-display:has(.katex-tag) { width: auto; }
 .math-display .katex-display { margin: 0; padding: 2px 6px; }
+/* labels and references (0.56.0): a name is not seen, only that it exists twice; a reference reads like the text */
+.md-anchor { scroll-margin-top: 80px; }
+.md-anchor.dup::after { content: attr(data-dup); font: 600 var(--f1) var(--sans, inherit); color: var(--warn); border: 1px solid currentColor; border-radius: 6px; padding: 0 6px; margin-right: 6px; }
+.md-label-only { height: 0; }
+.md-label-only:has(.dup) { height: auto; margin-bottom: 8px; }
+.md-named { max-width: 100%; }
+.md-figure { margin: 0 0 16px; }
+.md-figure > :not(figcaption) { margin-bottom: 6px; }
+.md-figure figcaption { color: var(--muted); font-size: .92em; }
+.md-figure figcaption b { color: var(--text); font-weight: 600; }
+.md-xref { white-space: normal; }
+.md-xref-n { white-space: nowrap; }
+.md-xref-n.missing { color: var(--warn); font-weight: 600; }
+/* on the screen also the name that is not there; the PDF has only ?? */
+.md-xref-n.missing::after { content: ' ' attr(data-label); font-size: 0.8em; font-weight: 400; }
+.ds-block .md-xref-n.missing::after { content: none; }
+.md-hit { animation: md-hit 1.8s ease-out; border-radius: 8px; }
+@keyframes md-hit { 0%, 40% { background: color-mix(in srgb, var(--light) 22%, transparent); } 100% { background: transparent; } }
+.md-refs.named { list-style: none; padding-left: 0; }
 /* a formula wider than the line fades out at the right until you have scrolled to its end (no scroll: no fade) */
 @supports (animation-timeline: scroll(self inline)) {
   .math-display .katex-display { animation: tex-more linear both; animation-timeline: scroll(self inline); }
@@ -3677,12 +3696,34 @@ math[display="block"] { display: block; overflow-x: auto; max-width: 100%; }
 .src-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
 .src-head h2 { margin: 0 0 2px; font-size: var(--f5); }
 .src-head p { margin: 0; }
+/* reading in a list of sources (0.56.0) */
+.si { display: flex; flex-direction: column; gap: 10px; }
+.si [hidden] { display: none; }
+.si p { margin: 0; }
+.si-read { display: flex; flex-direction: column; gap: 10px; }
+.si-text { width: 100%; font-family: var(--mono, monospace); font-size: var(--f1); resize: vertical; }
+.si-status { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; }
+.si-list { display: flex; flex-direction: column; }
+.si-row { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+.si-row > input { width: 18px; height: 18px; margin: 2px 0 0; }
+.si-ref { cursor: pointer; }
+@media (pointer: coarse) { .si-row { grid-template-columns: 32px minmax(0, 1fr); } .si-row > input { width: 26px; height: 26px; } }
+.si-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.si-ref { line-height: 1.45; overflow-wrap: anywhere; }
+.si-row[data-state="busy"] .si-ref, .si-row[data-state="none"] .si-ref, .si-row[data-state="away"] .si-ref { color: var(--muted); }
+.si-raw { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.si-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.si-meta a { color: var(--accent); }
+.si-state.maybe, .si-state.none, .si-state.away { color: var(--warn); border-color: currentColor; }
+.si-pick { width: 100%; min-width: 0; text-overflow: ellipsis; }
 .src-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .src-tools .src-q { flex: 1 1 200px; min-width: 160px; }
 .src-list { display: flex; flex-direction: column; gap: 8px; }
 .src-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 .src-row.uncited { background: none; }
 .src-row.missing { border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.lb-sources-shelf.named .src-row { grid-template-columns: minmax(48px, max-content) minmax(0, 1fr) auto; }
+.src-n.named { max-width: 9em; overflow-wrap: anywhere; font-size: .92em; }
 .src-n { font-weight: 700; color: var(--light); font-variant-numeric: tabular-nums; padding-top: 1px; }
 .src-row.uncited .src-n { color: var(--muted); font-weight: 400; }
 .src-ref { margin: 0 0 6px; line-height: 1.5; overflow-wrap: anywhere; }
@@ -4491,6 +4532,11 @@ a.ar-use-tool { color: var(--fg); }
 .ds-toc-dots { flex: 1; border-bottom: 1px dotted #999; transform: translateY(-3px); }
 .ds-ref { display: flex; gap: 8px; font-size: .92em; margin: 0 0 .35em; }
 .ds-ref-n { flex: none; min-width: 2.2em; color: #444; }
+.ds-ref.named .ds-ref-n { min-width: 5.2em; }
+.ds-ref.plain { display: block; padding-left: 1.6em; text-indent: -1.6em; }
+.ds-block .md-anchor.dup::after { content: none; }
+.ds-block .md-figure { margin: .5em 0; break-inside: avoid; }
+.ds-block .md-xref-n { color: inherit; text-decoration: none; }
 @media (max-width: 860px) {
   .dv-tabs { display: flex; }
   .dv-wrap { grid-template-columns: 1fr; }

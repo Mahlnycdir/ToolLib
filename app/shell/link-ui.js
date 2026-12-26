@@ -6,6 +6,7 @@
 //
 // For Python readers: h('div', { class: 'x' }, child1, child2) builds an HTML element, like a small template
 // function; t('rel.title') looks up a text in app/i18n/strings.json in the language you chose.
+import { follow } from '../services/follow.js';
 import { h, toast, modal, debounce } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
@@ -150,6 +151,6 @@ export function relationsPanel(d) {
   };
   draw();
   // live: redraw when the relations change; stop once the panel is gone from the page
-  const stop = onRelationsChange(() => { if (!box.isConnected) { stop(); return; } draw(); });
+  follow(onRelationsChange, box, () => { draw(); });
   return box;
 }

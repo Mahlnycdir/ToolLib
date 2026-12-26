@@ -311,7 +311,7 @@ export function mountReader(host, opts) {
     const onCopy = async (text) => { const ok = await copyText(text); toast(t(ok ? 'node.copied' : 'node.copyFailed'), ok ? 'ok' : 'error'); };
     for (let i = 0; i < chunks.length; i++) {
       if (token !== renderToken || destroyed) return;
-      const sec = h('section', { class: 'rd-sec' }, renderMarkdown(chunks[i], { onCopy }));
+      const sec = h('section', { class: 'rd-sec' }, renderMarkdown(chunks[i], { onCopy, refs: null }));
       if (doc.references?.length) linkCitations(sec, (n) => !!referenceEntry(doc.references, n));
       markLocal(sec);
       inner.append(sec);
@@ -320,7 +320,7 @@ export function mountReader(host, opts) {
       if (i % 2 === 1) await tick();
     }
     if (doc.references?.length) {
-      const refs = h('section', { class: 'rd-sec rd-refs' }, renderMarkdown(`### ${t('reader.references')}\n\n${doc.references.join('\n\n')}`, { onCopy }));
+      const refs = h('section', { class: 'rd-sec rd-refs' }, renderMarkdown(`### ${t('reader.references')}\n\n${doc.references.join('\n\n')}`, { onCopy, refs: null }));
       inner.append(refs);
       applyHighlights(refs);
     }

@@ -17,6 +17,7 @@ import { noteChange } from '../services/sync.js';
 import { announce } from '../services/channel.js';
 import { projects, projectNodes, focusProject } from '../services/projects.js';
 import { readDoc, buildDoc, docMarkdown, withItems, withLayout, defaultShow, SHOW, createDoc } from '../services/doc-store.js';
+import { hasRefs, localRefs } from '../services/refs.js';
 import { pageHead } from './views.js';
 import { nodeHref, nodeTitle, typeLabel, typeTile } from './node-view.js';
 import { renderMarkdown } from './markdown.js';
@@ -198,9 +199,12 @@ export async function renderDocument(main, path, ctx) {
     status.textContent = t('doc.setting');
     const built = await buildDoc(doc, { lang });
     if (run !== building || !main.isConnected) return;
+    // one count of formulas, tables and pictures through the whole document (0.56.0)
+    const whole = built.blocks.map((b) => b.md).join('\n\n');
+    const named = { refs: hasRefs(whole) ? localRefs(whole, { lang }) : null, named: new Set() };
     const blocks = built.blocks.map((b) => {
       const head = b.kind === 'h1' || b.kind === 'h2';
-      const el = h('div', { class: `k-${b.kind}` }, renderMarkdown(b.md, {}));
+      const el = h('div', { class: `k-${b.kind}` }, renderMarkdown(b.md, named));
       el.dataset.kind = b.kind; if (b.num) el.dataset.num = b.num;
       return { el, kind: head ? b.kind : 'body', num: b.num, text: head ? b.text : '' };
     });

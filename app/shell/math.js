@@ -110,7 +110,7 @@ export const allMacros = () => ({ ...MACROS, ...ownMacros() });
 // \nonumber) or commands of their own (\1 for the unit, \bf …); KaTeX showed such a formula in red as source.
 // It first tries the formula as it is, then without those parts, and only then shows the source, calmly.
 const tidyTex = (tex) => String(tex)
-  .replace(/\\(tag|label)\*?\{[^{}]*\}/g, '').replace(/\\(nonumber|notag)\b/g, '')
+  .replace(/\\(tag|label)\*?\{[^{}]*\}/g, '').replace(/\\(?:eq|[cC])?ref\{([^{}]*)\}/g, '\\text{$1}').replace(/\\(nonumber|notag)\b/g, '')
   .replace(/\\1(?![0-9])/g, '\\mathbb{1}').replace(/\\bf\b/g, '\\boldsymbol').trim();
 function draw(el, tex, display) {
   const opts = { displayMode: display, throwOnError: true, trust: onlyChoiceSpots, strict: 'ignore', maxExpand: 1000, macros: allMacros(), output: 'htmlAndMathml' };
@@ -122,8 +122,9 @@ function draw(el, tex, display) {
 }
 
 // Sets tex into el, which keeps the LaTeX to copy in data-tex (a tap copies it, tex-copy.js). Until KaTeX is there (first formula, a fraction of a second) the LaTeX shows as text.
-export function typeset(el, tex, display = false) {
-  el.dataset.tex = unmarkTex(tex);
+// copy (0.56.0): the LaTeX to copy when it differs from what is set (numbers in place of \label).
+export function typeset(el, tex, display = false, copy = tex) {
+  el.dataset.tex = unmarkTex(copy);
   if (katex) draw(el, tex, display);
   else {
     el.textContent = tex;
@@ -138,7 +139,7 @@ export const mathReady = () => (katex ? Promise.resolve(katex) : load());
 export function texError(tex, display = false) {
   if (!katex) return '';
   try {
-    katex.renderToString(String(tex).replace(/[\uE000-\uE002]/g, ''), { displayMode: display, throwOnError: true, trust: onlyChoiceSpots, strict: 'ignore', maxExpand: 1000, macros: allMacros() });
+    katex.renderToString(String(tex).replace(/[\uE000-\uE002]/g, '').replace(/\\label\{[^{}\n]*\}/g, '').replace(/\\(?:eq|[cC])?ref\{[^{}\n]*\}/g, '\\text{1}'), { displayMode: display, throwOnError: true, trust: onlyChoiceSpots, strict: 'ignore', maxExpand: 1000, macros: allMacros() });
     return '';
   } catch (e) {
     return String(e?.message || e).replace(/^KaTeX parse error:\s*/, '');

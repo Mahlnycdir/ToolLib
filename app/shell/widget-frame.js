@@ -37,6 +37,11 @@ import { h, actionSheet, confirmDialog, toast, loadPref, savePref } from '../ser
 import { icon } from '../services/icons.js';
 import { t } from '../i18n/i18n.js';
 
+// The boards on the page, to draw one again when its widgets for the phone change. One listener for all: one per board
+// kept every board you had left in memory (0.56.0).
+const regrid = new WeakMap();
+if (typeof window !== 'undefined') window.addEventListener('widgets:phone', (e) => { for (const root of document.querySelectorAll('[data-widget-scope]')) if (root.dataset.widgetScope === e.detail) regrid.get(root)?.(); });
+
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 export const SIZES = ['1x1', '2x1', '1x2', '2x2'];
 const LONG_PRESS = 520;
@@ -379,13 +384,8 @@ export function widgetGrid({ scope, list, sizes = null, wide = [], col = {}, ren
   }
   const opts = { scope, list, sizes, wide, col, render, save, remove, edit, choices, add, arranging, onArrange, tray, phoneHidden };
   const listen = (root) => {
-    const again = (e) => {
-      if (!root.isConnected) { window.removeEventListener('widgets:phone', again); return; }
-      if (e.detail !== scope) return;
-      window.removeEventListener('widgets:phone', again);
-      root.replaceWith(widgetGrid(opts));
-    };
-    window.addEventListener('widgets:phone', again);
+    root.dataset.widgetScope = scope;
+    regrid.set(root, () => root.replaceWith(widgetGrid(opts)));
     return root;
   };
   if (!tray) return listen(area);

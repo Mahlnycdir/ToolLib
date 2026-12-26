@@ -164,4 +164,6 @@ Karten, Quellen. Mit „Im Projektordner arbeiten“ darf Claude Dateien in eine
 
 Nach einer neuen Version von ToolLib: `cd ~/ToolLib/mac-helper && bash install.sh`, sonst läuft der alte Helfer weiter.
 
+**Quellen (Loom 0.56.0):** Claude kann Paper und Bücher als Quellen vorschlagen. Loom schlägt sie selbst nach, du kreuzt an. Dafür den Helfer einmal neu installieren.
+
 **Bilder (Loom 0.55.1):** Bis zu vier Bilder können mitgehen, nur die, die du im Blatt siehst. Der Helfer legt sie im Ordner des Auftrags unter `input/images/` ab und nimmt nur echte Bilddateien an. Dafür den Helfer einmal neu installieren (`bash install.sh`); ein älterer bekommt keine Bilder, Loom sagt es dir dann.

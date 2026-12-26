@@ -6,6 +6,7 @@
 //                                             only when you tap "Claude fragen"); 'claude' = after that Claude too (0.54.0,
 //                                             through the Mac helper). Your own models are one more value here later.
 //   loom.claude.model  'auto' | 'haiku' | 'sonnet' | 'opus'   how big a job Claude gets by itself
+import { follow } from '../../services/follow.js';
 import { h } from '../../services/ui.js';
 import { t } from '../../i18n/i18n.js';
 import { loadPref, savePref } from '../../services/prefs.js';
@@ -124,7 +125,7 @@ export function loomSpeechCard() {
     return h('div', { class: 'loom-row-actions small', id: 'instant-broken' }, h('span', { class: 'muted', text: t('settings.loom.speech.instant.broken', { reason: b.reason || '?' }) }),
       h('button', { type: 'button', class: 'btn small', text: t('settings.loom.speech.instant.retry'), onclick: (e) => { savePref('loom.instant.broken', null); e.currentTarget.parentElement.replaceChildren(h('span', { class: 'muted', text: t('settings.loom.speech.instant.again') })); } }));
   }
-  const off = onWaitingChange(() => { if (box.isConnected) draw(); else off(); });
+  follow(onWaitingChange, box, () => { draw(); });
   draw();
   return box;
 }

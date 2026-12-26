@@ -32,6 +32,8 @@ Claude führt `status` aus (und in Claude Code `pull`), sieht nach (`project`, `
 
 `python3 ~/ToolLib/tools/loom/loom.py --help` zeigt alle Befehle.
 
+**Quellen einlesen (seit 0.56):** `loom.py sources <projekt|-> liste.bib` macht aus einer .bib-Datei oder einer Liste (DOI, arXiv-Nummer oder „Autor, Titel“ je Zeile) einen Vorschlag. Loom schlägt jede Quelle nach, du kreuzt an.
+
 **Vorschlagen statt schreiben (seit 0.54):** `propose` legt Vorschläge (Karten, Rechnungen, Schritte, Gruppen, rote Fäden …) in `proposals/` ab. Loom zeigt sie nach Push und Sync auf Heute, und angelegt wird erst, was du dort annimmst.
 
 Nach einer neuen Version: Der Link aus Schritt 2 folgt von selbst. In deinem claude.ai-Konto musst du den Skill „loom“ neu speichern.

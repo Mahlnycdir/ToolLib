@@ -3,6 +3,7 @@
 // colours, styles.css --sky1 …), three ridges of pines, fireflies; in front the trees your focus rounds grew, and a
 // sapling that grows while a round of this project runs. Drawn once as one SVG; quiet (no motion with reduced motion).
 //   forestScene({ trees, growing })  → element; .update({ trees, growing }) draws the trees anew
+import { follow, onTick } from '../services/follow.js';
 import { h } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t } from '../i18n/i18n.js';
@@ -104,7 +105,7 @@ export function forestStage(head, { path = '', go, seed = 11, cls = '' } = {}) {
     draw();
   }).catch(() => draw());
   draw();
-  const off = onFocus(() => { if (!stage.isConnected) { off(); clearInterval(tick); return; } draw(); });
-  const tick = setInterval(() => { if (!stage.isConnected) { clearInterval(tick); off(); return; } if (focusNow()) draw(); }, 15000);
+  follow(onFocus, stage, draw);
+  follow(onTick, stage, () => { if (focusNow()) draw(); });   // while you focus the tree grows
   return stage;
 }

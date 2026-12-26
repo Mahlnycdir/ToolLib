@@ -7,6 +7,7 @@
 //   blockTitle(cfg), BLOCK_ICON, blockChoices()  for heads and the "Add a widget" menu
 //
 // For Python readers: one small function per kind, picked from a dict (BODY[kind]), like a dispatch table.
+import { follow } from '../services/follow.js';
 import { keepText } from '../services/drafts.js';
 import { cleanPart } from '../services/md-parts.js';
 import { draftLine, setField, showSaved } from './draft-line.js';
@@ -69,7 +70,7 @@ const BODY = {
         : h('p', { class: 'muted small', text: cfg.q ? t('block.search.none', { q: cfg.q }) : t('block.search.empty') }));
     };
     draw();
-    const stop = onNodesChange(() => { if (!box.isConnected) { stop(); return; } draw(); });
+    follow(onNodesChange, box, () => { draw(); });
     return box;
   },
 

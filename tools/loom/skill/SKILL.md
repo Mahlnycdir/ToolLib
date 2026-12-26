@@ -49,6 +49,7 @@ One JSON list; `kind` and what it needs (`why`: one short line, on any of them):
 | `attach` / `section` | `cards`, `section` / `title`, `parent` (section id), `cards` |
 | `thread` / `merge` | `title`, `cards` in order, `thread` (id, to order it anew), `text` (a document) / `threads` (ids), `title` |
 | `link` | `target`, `links` |
+| `works` | sources he can cite: `works` (a list with `title`, `authors`, `year`, `venue`, `doi`, `arxiv`) or `text` (BibTeX, or a DOI, an arXiv number or "author, title" per line). Loom looks each one up and he ticks what is right; leave out a number you are not sure of |
 | `query` | `title`, `query`: `search` or `pages`, `name`, `vars` (`name`, `kind`, `expr`), `fixed`, `rows` |
 
 `text` here is plain Markdown without `:::` blocks. In `sources`, set `"seen": true` only for a page you opened in this
@@ -81,6 +82,7 @@ loom step <project> add TEXT [--sub N | --before N] [--status open|next|wait|don
 loom step <project> set N[.M] open|next|wait|done        loom step <project> rename N[.M] TEXT
 loom link <project> <slug>... [--section <board id>]     loom source <project> TITLE URL
 loom propose <project|-> <proposals.json|-> [--from TOPIC]   what he accepts in Loom (see above)
+loom sources <project|-> <file.bib|-> [--from TOPIC]         a list of works to cite, as one proposal (since 0.56)
 loom check            loom commit "message"
 ```
 

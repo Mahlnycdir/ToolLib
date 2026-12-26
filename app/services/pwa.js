@@ -43,6 +43,7 @@ export async function registerPWA() {
     console.warn('Service worker not registered', err);
     return;
   }
+  if (!registration) return;   // a browser that quietly refuses
   if (registration.waiting && navigator.serviceWorker.controller) setWaiting(registration.waiting);
   registration.addEventListener('updatefound', () => {
     const worker = registration.installing;

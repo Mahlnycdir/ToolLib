@@ -50,10 +50,10 @@ export function modelPicker(value, best = '') {
 // ------------------------------------------------------------------ what Claude can do here
 const TASKS = {
   explain: [], check: [], calc: ['calc'], links: ['link'],
-  cards: ['card'], append: ['append'], steps: ['step'], thread: ['thread'], merge: ['merge'], groups: ['section', 'attach'], sum: ['note'], query: ['query'],
+  cards: ['card'], append: ['append'], steps: ['step'], thread: ['thread'], merge: ['merge'], groups: ['section', 'attach'], sum: ['note'], query: ['query'], sources: ['works'],
 };
 export function tasksFor(place) {
-  const by = { card: ['explain', 'check', 'calc', 'links'], note: ['cards', 'append', 'steps'], page: ['cards', 'check'], kladde: ['cards', 'check'], reader: ['cards'], project: ['steps', 'thread', 'groups', 'sum'] };
+  const by = { card: ['explain', 'check', 'calc', 'links'], note: ['cards', 'append', 'steps'], page: ['cards', 'check', 'sources'], kladde: ['cards', 'check'], reader: ['cards'], project: ['steps', 'thread', 'groups', 'sum', 'sources'] };
   const list = [...(by[place.kind] || [])];
   if (place.kind === 'project' && (nodeByPath(place.path)?.threads || []).length > 1) list.splice(2, 0, 'merge');
   if (place.kind === 'reader' && !place.path) list.length = 0;
@@ -236,11 +236,12 @@ function sourceRow(s, state = null) {
 }
 
 // ------------------------------------------------------------------ proposals
-const KIND_ICON = { card: 'blocks', calc: 'function', note: 'edit', append: 'edit', step: 'check', attach: 'link', section: 'blocks', thread: 'route', merge: 'route', link: 'link', query: 'search' };
+const KIND_ICON = { card: 'blocks', calc: 'function', note: 'edit', append: 'edit', step: 'check', attach: 'link', section: 'blocks', thread: 'route', merge: 'route', link: 'link', query: 'search', works: 'bookmark' };
 const what = (p) => (p.kind === 'card' ? t(`type.${p.type}`) : t(`claude.kind.${p.kind}`));
 function headline(p) {
   const n = (p.cards || p.links || []).length;
   if (p.kind === 'attach') return t(n === 1 ? 'claude.cards1' : 'claude.cards', { n });
+  if (p.kind === 'works' && !p.title) return t(p.works.length === 1 ? 'srcin.n1' : 'srcin.n', { n: p.works.length });
   return nameOfProposal(p) || t(`claude.kind.${p.kind}`);
 }
 export function propRow(p, { go, onState }) {
@@ -262,6 +263,7 @@ export function propRow(p, { go, onState }) {
 // does it, says so, offers Undo; → where it is
 async function accept(p, { go, onUndo = null }) {
   const r = await applyProposal(p);
+  if (r.kept) { const { sayKept } = await import('./source-import.js'); sayKept(r.kept); if (r.kept.failed && !r.kept.made.length && !r.kept.had.length) throw new Error('nothing kept'); return r.href; }
   if (r.query) {
     const { queueTask } = await import('./research-view.js');
     queueTask('collect', { query: r.query });
@@ -273,6 +275,7 @@ async function accept(p, { go, onUndo = null }) {
 
 export async function review(p0) {
   const p = structuredClone(p0);
+  if (p.kind === 'works') { const { openSourceImport } = await import('./source-import.js'); const r = await openSourceImport({ entries: p.works, project: p.project, claude: true, why: p.why }); return r?.picks ? { p: { ...p, picks: r.picks } } : r; }
   const lang = getLang();
   const body = h('div', { class: 'cd-review' }, h('p', { class: 'ai-badge' }, iconEl('sparkle'), h('span', { text: t('claude.review.badge') })), p.why ? h('p', { class: 'muted' }, inline(p.why)) : null);
   const input = (key, label) => { const i = h('input', { type: 'text', class: 'field', value: p[key] || '', dataset: { key } }); i.addEventListener('input', () => { p[key] = i.value.trim(); }); return h('label', { class: 'set-field' }, h('span', { class: 'field-label', text: label }), i); };

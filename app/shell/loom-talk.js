@@ -387,7 +387,7 @@ async function learnShow(slug, chat, said = '') {
   const lang = getLang();
   let body = '';
   try { body = localize(parseNode(await readNodeText(d.path), d.path).body, lang); } catch { /* the card is not on this device */ }
-  const lead = body.replace(/\$\$[\s\S]*?\$\$/g, ' ').replace(/^#+\s.*$/gm, '').split(/\n\s*\n/).map((x) => x.replace(/\s+/g, ' ').trim()).find((x) => x.length > 12) || d.lead?.[lang] || d.lead?.en || '';
+  const lead = body.replace(/\$\$[\s\S]*?\$\$/g, ' ').replace(/^#+\s.*$/gm, '').split(/\n\s*\n/).map((x) => x.replace(/\s+/g, ' ').trim()).find((x) => x.length > 12)?.replace(/\s*:$/, '.') || d.lead?.[lang] || d.lead?.en || '';   // the formula it leads to stands above it
   const notes = relationsOf(d.slug).in.map((x) => x.d).filter((x) => x?.type === 'note').slice(0, 2);
   const next = nextLearn(chat);
   return {

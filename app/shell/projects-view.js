@@ -1,6 +1,7 @@
 // Projects (0.15.0): the list of your projects, the view of one project and the view of a note.
 // Since 0.18.0 a project is a board with your own sections and widgets (project-board.js); the card of a project (list,
 // Start) still shows the way its knowledge takes: collect, keep, apply.
+import { follow } from '../services/follow.js';
 import { projectDeadlines } from './deadlines.js';
 import { pageHead } from './views.js';
 import { loadInkNote } from '../services/kladde-store.js';
@@ -125,8 +126,8 @@ export function renderProjects(main, mod, { go }) {
     const loose = inbox();
     if (loose.length) list.append(h('p', { class: 'muted small' }, t('inbox.waiting', { n: loose.length }), ' ', h('a', { href: '#/home', text: t('nav.home') })));
   }
-  const stop = onIndexChange((s) => { if (!list.isConnected) stop(); else if (!s.building) draw(); });
-  const stopF = onFocusChange(() => { if (!list.isConnected) stopF(); else draw(); });
+  follow(onIndexChange, list, (s) => { if (!s.building) draw(); });
+  follow(onFocusChange, list, () => { draw(); });
   draw();
 }
 
@@ -622,7 +623,7 @@ function projectStructure(p, ctx) {
       h('p', { class: 'lp-struct-foot muted small', text: t('lp.structure.hint') }));
   };
   draw();
-  const off = onDiveChange((pp) => { if (!aside.isConnected) { off(); return; } if (pp === path) draw(); });
+  follow(onDiveChange, aside, (pp) => { if (pp === path) draw(); });
   return aside;
 }
 

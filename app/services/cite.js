@@ -33,6 +33,7 @@ export function workOf(meta = {}, slug = '') {
     arxiv: one(meta.arxiv).replace(/^arxiv:/i, ''),
     url: /^https?:\/\//i.test(one(meta.url)) ? one(meta.url) : '',
     site: one(meta.site),
+    key: /^[\w:.+/-]{1,80}$/.test(one(meta.bibkey)) ? one(meta.bibkey) : '',   // the key in your own .bib (0.56.0)
   };
 }
 export const linkOf = (w) => (w.doi ? `https://doi.org/${w.doi}` : w.arxiv ? `https://arxiv.org/abs/${w.arxiv}` : w.url || '');
@@ -42,6 +43,7 @@ const ascii = (s) => String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
 const STOP = new Set(['a', 'an', 'the', 'on', 'of', 'in', 'and', 'to', 'for', 'with', 'der', 'die', 'das', 'ein', 'eine', 'zur', 'zum', 'und', 'von', 'uber', 'ueber']);
 // "gies2012introduction" (lower case, like Google Scholar's keys)
 export function bibKey(w) {
+  if (w.key) return w.key;
   const last = ascii(splitName(w.authors[0] || '').last).toLowerCase() || 'anon';
   const word = (w.title.split(/\s+/).map((x) => ascii(x).toLowerCase()).find((x) => x.length > 2 && !STOP.has(x))) || 'work';
   return `${last}${w.year || ''}${word}`;
@@ -60,7 +62,8 @@ export function bibKeys(works) {
   });
 }
 // braces and the characters TeX treats specially; capitals of a title kept with an outer brace
-const tex = (s) => String(s).replace(/\\/g, '\\textbackslash{}').replace(/([&%$#_])/g, '\\$1').replace(/[{}]/g, (c) => `\\${c}`).replace(/~/g, '\\textasciitilde{}').replace(/\^/g, '\\textasciicircum{}');
+const TEX = { '\\': '\\textbackslash{}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}' };
+const tex = (s) => String(s).replace(/[\\&%$#_{}~^]/g, (c) => TEX[c] || `\\${c}`);   // in one go (0.56.0): the {} of a backslash was escaped again
 // a title keeps its $math$ as it is (BibTeX passes it on to LaTeX)
 const texTitle = (s) => String(s).split(/(\$[^$]+\$)/).map((part, i) => (i % 2 ? part : tex(part))).join('');
 export function bibType(w) {
@@ -90,11 +93,15 @@ export function toBibtex(w, key = bibKey(w)) {
 // ---------------------------------------------------------------- formatted
 // physics: "H. Gies, Introduction to the functional RG …, Lecture notes in physics (2012), arXiv:hep-ph/0611146."
 // apa:     "Gies, H. (2012). Introduction to the functional RG …. Lecture notes in physics. https://doi.org/…"
-export const STYLES = ['physics', 'apa'];
+// authoryear (0.56.0): "Gies, H. (2012a). …", in the text (Gies 2012a); alpha: as physics, in the text [Gie12].
+export const STYLES = ['physics', 'apa', 'authoryear', 'alpha'];
+export const cleanCite = (s) => (STYLES.includes(s) ? s : 'physics');
+// Both name a source by its author and year; the list at the end then stands in that order, not in the one you cite.
+export const namesSources = (style) => style === 'authoryear' || style === 'alpha';
 function authorList(w, style) {
   const names = w.authors.map(splitName);
   if (!names.length) return '';
-  if (style === 'apa') {
+  if (style === 'apa' || style === 'authoryear') {
     const one1 = (n) => (n.first ? `${n.last}, ${initials(n.first)}` : n.last);
     if (names.length > 20) return `${names.slice(0, 19).map(one1).join(', ')}, … ${one1(names[names.length - 1])}`;
     return names.length === 1 ? one1(names[0]) : `${names.slice(0, -1).map(one1).join(', ')}, & ${one1(names[names.length - 1])}`;
@@ -104,10 +111,12 @@ function authorList(w, style) {
   return names.length === 1 ? one2(names[0]) : `${names.slice(0, -1).map(one2).join(', ')} and ${one2(names[names.length - 1])}`;
 }
 const end = (s) => (/[.?!]$/.test(s) ? s : `${s}.`);
-export function formatRef(w, style = 'physics') {
+// year: with its letter when an author has two works of one year ("2012a", from citeLabels)
+export function formatRef(w, style = 'physics', { year = w.year, lang = 'de' } = {}) {
   const who = authorList(w, style);
-  if (style === 'apa') {
-    const parts = [who ? `${who} (${w.year || 'o. J.'}).` : '', end(w.title)];
+  if (style === 'apa' || style === 'authoryear') {
+    const when = year || (lang === 'en' ? 'n.d.' : 'o. J.');
+    const parts = who ? [`${who} (${when}).`, end(w.title)] : style === 'apa' ? ['', end(w.title)] : [`${w.title} (${when}).`];
     if (w.venue) parts.push(end(w.venue));
     const link = linkOf(w);
     if (link) parts.push(link);
@@ -118,6 +127,39 @@ export function formatRef(w, style = 'physics') {
   if (w.venue) return end([head, [w.venue, w.year ? `(${w.year})` : ''].filter(Boolean).join(' '), ...ids].join(', '));
   if (w.year) head += ` (${w.year})`;
   return end([head, ...ids].join(', '));
+}
+
+// ---------------------------------------------------------------- names of sources in the text (0.56.0)
+// works in the order you cite them → { names: Map slug → 'Gie12' | 'Gies 2012a', years: Map slug → '2012a', order: [slug] }
+// alpha as BibTeX: one author three letters, two to four their initials, more the first three and "+".
+const letters = (s) => ascii(s).replace(/[^A-Za-z]/g, '');
+function nameFor(w, style, lang) {
+  const last = w.authors.map((a) => splitName(a).last).filter(Boolean);
+  if (style === 'alpha') {
+    const init = (x) => { const parts = x.split(/[\s'-]+/).filter(Boolean); return parts.length > 1 && /^[a-z]/.test(parts[0]) ? parts.map((p) => letters(p)[0] || '').join('') : (letters(x)[0] || ''); };
+    const who = !last.length ? letters(w.title).slice(0, 3) : last.length === 1 ? letters(last[0]).slice(0, 3) : last.length <= 4 ? last.map(init).join('') : `${last.slice(0, 3).map(init).join('')}+`;
+    return `${who || '?'}${w.year ? w.year.slice(2) : ''}`;
+  }
+  const short = w.title.length > 40 ? `${w.title.slice(0, 38).trimEnd()}…` : w.title;
+  const who = !last.length ? short : last.length === 1 ? last[0] : last.length === 2 ? `${last[0]} ${lang === 'en' ? 'and' : 'und'} ${last[1]}` : `${last[0]} et al.`;
+  return `${who} ${w.year || (lang === 'en' ? 'n.d.' : 'o. J.')}`;
+}
+const LETTER = (n) => { let s = ''; for (let k = n + 1; k > 0; k = Math.floor((k - 1) / 26)) s = String.fromCharCode(97 + ((k - 1) % 26)) + s; return s; };
+export function citeNames(works, style, lang = 'de') {
+  const base = new Map(works.map((w) => [w.slug, nameFor(w, style, lang)]));
+  const sortKey = (w) => `${w.authors.map((a) => { const n = splitName(a); return `${n.last} ${n.first}`; }).join(' ') || w.title}\u0001${w.year || '9999'}\u0001${w.title}`;
+  const sorted = [...works].sort((a, b) => (style === 'alpha' ? base.get(a.slug).localeCompare(base.get(b.slug), lang) : 0) || sortKey(a).localeCompare(sortKey(b), lang) || a.slug.localeCompare(b.slug));
+  const same = new Map();
+  for (const w of sorted) { const k = base.get(w.slug); same.set(k, [...(same.get(k) || []), w.slug]); }
+  const names = new Map(); const years = new Map();
+  for (const w of sorted) {
+    const k = base.get(w.slug);
+    const group = same.get(k);
+    const x = group.length > 1 ? LETTER(group.indexOf(w.slug)) : '';
+    names.set(w.slug, k + (x && !w.year && style === 'authoryear' ? `-${x}` : x));
+    years.set(w.slug, w.year ? w.year + x : x ? `${lang === 'en' ? 'n.d.' : 'o. J.'}-${x}` : '');
+  }
+  return { names, years, order: sorted.map((w) => w.slug) };
 }
 
 // ---------------------------------------------------------------- the sources of a set of pages

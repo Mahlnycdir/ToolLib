@@ -158,7 +158,7 @@ function clipName(work) {
 }
 
 // The text of a clip node for a work.
-export function clipText(work, { query = '', problem = '', date = today() } = {}) {
+export function clipText(work, { query = '', problem = '', bibkey = '', date = today() } = {}) {
   const ids = work.ids || {};
   const versions = orderVersions(work.versions || []).map(slim);
   const best = versions.find((v) => v.free) || versions[0];
@@ -177,6 +177,7 @@ export function clipText(work, { query = '', problem = '', date = today() } = {}
     ids.isbn?.length ? `isbn: ${yamlValue(ids.isbn.slice(0, 6))}` : null,
     ids.openalex ? `openalex: ${q(ids.openalex)}` : null,
     best ? `url: ${q(best.url)}` : null,
+    bibkey ? `bibkey: ${q(bibkey)}` : null,   // the key it has in your own .bib (0.56.0)
     problem.trim() ? `problems_de: ${yamlValue([problem.trim()])}` : null,
     versions.length ? 'versions:' : null,
     ...versions.map((v) => `  - ${JSON.stringify(v)}`),
@@ -195,15 +196,18 @@ export function clipText(work, { query = '', problem = '', date = today() } = {}
 
 // Keeps a work: writes its clip (or takes the one you have) and puts it into the folder.
 // Returns { clipPath, slug, existed }.
-export async function keepWork(work, { folderPath, query = '', problem = '' } = {}) {
+export async function keepWork(work, { folderPath, query = '', problem = '', bibkey = '' } = {}) {
   let clip = clipFor(work);
   let existed = !!clip;
   let clipPath = clip?.path;
   if (!clip) {
-    clipPath = await createNode(() => freePath('clips', clipName(work)), clipText(work, { query, problem }));
+    clipPath = await createNode(() => freePath('clips', clipName(work)), clipText(work, { query, problem, bibkey }));
     await written([clipPath], 'added');
     clip = nodeByPath(clipPath);
     existed = false;
+  } else if (bibkey) {
+    const { changed } = await editNode(clipPath, (text) => (parseNode(text, clipPath).meta.bibkey ? null : setField(text, 'bibkey', q(bibkey), ['url', 'title'])));
+    if (changed) await written([clipPath], 'edited');
   }
   const slug = clipPath.slice(clipPath.lastIndexOf('/') + 1).replace(/\.md$/, '');
   if (folderPath) await addToFolder(folderPath, slug);

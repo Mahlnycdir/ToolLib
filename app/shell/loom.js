@@ -28,6 +28,10 @@ import { listening, onListenChange } from '../services/listen-note.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
+// the fields of the Loom widget that say whether you think aloud; one listener for all, so an old page can go (0.56.0)
+const fields = new WeakMap();
+onListenChange(() => { for (const el of document.querySelectorAll('[data-listens]')) fields.get(el)?.(); });
+
 export function loomMark(size = 24) {
   const svg = document.createElementNS(SVG, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
@@ -135,7 +139,8 @@ export function loomWidget({ go, skipNext = false }) {
   field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && field.value.trim()) { e.preventDefault(); const v = field.value; field.value = ''; sendToLoom(v, { go }); } });
   // 0.53.1: while you think aloud the field says so (what you type goes into the running note)
   const drawField = () => { field.placeholder = t(listening() ? 'loom.talk.aloud' : 'loom.talk.placeholder'); };
-  const offListen = onListenChange(() => { if (field.isConnected) drawField(); else offListen(); });
+  field.dataset.listens = '';
+  fields.set(field, drawField);
   drawField();
   const mic = h('button', { type: 'button', class: 'talk-mic small', 'aria-label': t('loom.mic'), title: t('loom.mic'), html: icon('mic') });
   mic.addEventListener('click', () => { const panel = openTalk({ go, focus: false }); panel.querySelector('.talk-mic')?.click(); });

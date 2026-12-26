@@ -1,4 +1,5 @@
 // Settings › Keys: every keyboard shortcut, changeable; and the switch for a keyboard on this device.
+import { follow } from '../../services/follow.js';
 import { h, confirmDialog } from '../../services/ui.js';
 import { icon } from '../../services/icons.js';
 import { t } from '../../i18n/i18n.js';
@@ -55,7 +56,7 @@ export function keysCard() {
     };
     window.addEventListener('keydown', onKey, true);
   }
-  const off = onKeysChange(() => { if (box.isConnected) draw(); else off(); });
+  follow(onKeysChange, box, () => { draw(); });
   box.append(h('p', { class: 'muted small', text: t('settings.keys.hint') }), body, h('div', { class: 'btn-row' }, reset));
   draw();
   return box;

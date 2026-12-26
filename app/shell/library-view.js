@@ -26,6 +26,8 @@ import { mountEditor, sectionOf } from './page-editor.js';
 import { draggable, dropZone } from './drag.js';
 import { nodeHref, typeLabel } from './node-view.js';
 import { overviewView, sourcesView, conceptView } from './library-places.js';
+import { bookContext } from '../services/cite-text.js';
+import { bookStyle, citeOf } from '../services/pdf-style.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 const narrow = () => window.matchMedia('(max-width: 759px)').matches;
@@ -82,6 +84,25 @@ export function mountLibrary(host, opts) {
   });
   host.append(root);
 
+  // 0.56.0: the numbers and names of the whole book for the page you write in; read again when a page of it changed
+  let bookRun = 0;
+  async function readBook() {
+    const run = ++bookRun;
+    const lib = state.lib;
+    if (!lib) return;
+    const node = await getNode(lib.path).catch(() => null);
+    const book = await bookContext(lib, { style: citeOf(bookStyle(node?.meta)), lang, body: state.editor?.get().body || '' }).catch((e) => { console.warn('book', e); return null; });
+    if (run !== bookRun || destroyed) return;
+    const same = !!book && state.book?.sign === book.sign;
+    state.book = book;
+    if (!same) state.editor?.redraw();
+  }
+  const readBookSoon = debounce(readBook, 400);
+  const bookFor = ({ body, title }) => {
+    if (!state.book) return {};
+    if (!state.book.covers(body)) readBookSoon();
+    return { ...state.book.options({ slug: state.page?.slug || '', body, title }), onRef: async (e) => { if (e.path !== state.page?.path) await openPage(e.path); if (narrow()) setPane('page'); state.editor?.showLabel(e); } };
+  };
   const nodeTitle = (d) => (lang === 'de' && d.title_de ? d.title_de : d.title);
   const pageTitle = (slug) => { const d = nodeBySlug(slug); return d ? nodeTitle(d) : slug; };
 
@@ -140,6 +161,7 @@ export function mountLibrary(host, opts) {
   // ---------------------------------------------------------------- chapters and pages
   async function reloadLib() {
     state.lib = await loadLibrary(opts.path);
+    readBookSoon();
     drawBar();
     drawToc();
   }
@@ -429,6 +451,7 @@ export function mountLibrary(host, opts) {
       onSaveNow: () => flush(),
       onHeadings: (heads) => { if (JSON.stringify(heads) !== JSON.stringify(state.heads)) { state.heads = heads; drawToc(); } },
       // [@ offers the works of the project first (0.17.0)
+      context: bookFor,
       works: () => { const p = opts.projectOf?.(); return p ? projectWorks(p).clips : []; },
     });
     state.editor = ed;
@@ -501,6 +524,7 @@ export function mountLibrary(host, opts) {
 
   // a change of this page from another window: take it when you have not typed since
   const onNodes = async (e) => {
+    if (state.lib && (e.detail || []).some((p) => p !== state.page?.path && (p === state.lib.path || nodeByPath(p)?.library === state.lib.slug || nodeByPath(p)?.type === 'clip'))) readBookSoon();
     if (!state.page || !(e.detail || []).includes(state.page.path) || state.dirty || state.saving) return;
     const fresh = await loadPage(state.page.path);
     if (fresh.text === state.page.text) return;

@@ -8,6 +8,7 @@
 //
 // For Python readers: the data comes from services/shelf.js as lists of dicts; this file only draws them. What you
 // chose (tab, project, open documentation) lives in `st` while the app is open, so the reader comes back to it.
+import { follow } from '../services/follow.js';
 import { pageHead } from './views.js';
 import { h, toast, actionSheet, confirmDialog, modal } from '../services/ui.js';
 import { icon } from '../services/icons.js';
@@ -447,7 +448,7 @@ export function renderShelf(main, mod, { go }) {
   // keeps what you type; it is not drawn again.
   let later = 0;
   const soon = () => { clearTimeout(later); later = setTimeout(() => { if (root.isConnected) drawAll(); }, 700); };
-  const offNodes = onNodesChange(() => { if (!root.isConnected) { offNodes(); offIndex(); return; } soon(); });
-  const offIndex = onIndexChange((s) => { if (!root.isConnected) { offNodes(); offIndex(); return; } if (!s.building) soon(); });
+  follow(onNodesChange, root, soon);
+  follow(onIndexChange, root, (s) => { if (!s.building) soon(); });
   drawAll();
 }

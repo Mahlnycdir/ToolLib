@@ -12,7 +12,11 @@
 export function normDoi(s) {
   if (!s) return '';
   const m = String(s).trim().match(/10\.\d{4,9}\/[^\s"<>]+/i);
-  return m ? m[0].replace(/[.,;)\]]+$/, '').toLowerCase() : '';
+  if (!m) return '';
+  let d = m[0];
+  // a bracket at the end belongs to it only when it opened in it (0.56.0): 10.1000/a(1), but "(see 10.1000/a)"
+  while (/[.,;)\]]$/.test(d) && !(d.endsWith(')') && d.split('(').length >= d.split(')').length)) d = d.slice(0, -1);
+  return d.toLowerCase();
 }
 
 // arXiv ids without the version: 1810.04414, hep-th/9301001.
@@ -74,13 +78,14 @@ function jaccard(a, b) {
   return both / (A.size + B.size - both);
 }
 
+export const similar = jaccard;
 // Family names, for comparing authors across sources that write names differently ("S. Coleman", "Coleman S").
 function nameTokens(authors) {
   const out = new Set();
   for (const a of (authors || []).slice(0, 4)) for (const w of normText(a).split(' ')) if (w.length >= 3) out.add(w);
   return out;
 }
-function shareAuthor(a, b) {
+export function shareAuthor(a, b) {
   const A = nameTokens(a);
   for (const w of nameTokens(b)) if (A.has(w)) return true;
   return false;
@@ -144,7 +149,7 @@ export function orderVersions(list) {
 
 // ------------------------------------------------------------------ merging
 const ID_KEYS = ['doi', 'arxiv', 'pmid', 'pmcid'];
-const TRUST = ['crossref', 'openalex', 'europepmc', 'doaj', 'doab', 's2', 'arxiv'];   // whose title and venue count
+const TRUST = ['crossref', 'openalex', 'inspire', 'europepmc', 'doaj', 'doab', 's2', 'arxiv'];   // whose title and venue count
 const trust = (s) => { const i = TRUST.indexOf(s); return i < 0 ? TRUST.length : i; };
 
 export function mergeRecords(records) {

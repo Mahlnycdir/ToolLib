@@ -8,7 +8,8 @@
 //   fileProposals() / dropFile(path)   proposals from a Claude chat (loom.py propose): proposals/<id>.json
 //
 // Kinds: card, calc, note, append (to a note), step, attach (cards into a project), section (group, subgroup),
-// thread (new or in a new order, with a document), merge (threads), link (cards), query ("Daten sammeln").
+// thread (new or in a new order, with a document), merge (threads), link (cards), query ("Daten sammeln"),
+// works (sources to cite, 0.56.0: Loom looks each one up and you tick, shell/source-import.js).
 // Everything written from a proposal says so: source: claude, ai: claude, verified: false.
 // For Python readers: like pydantic models with one save() per kind, only as two functions and a dict of handlers.
 import { KNOWLEDGE, editFile, exists, listTree, readText, removeFile } from './storage.js';
@@ -23,9 +24,10 @@ import { createDoc } from './doc-store.js';
 import { cleanQuery, saveQuery } from './collect.js';
 import { fetchPage } from './research.js';
 import { areaOf, freeCardPath } from './reader-cards.js';
+import { entryOf, keepSources, parseSources } from './bib-in.js';
 import { getLang } from '../i18n/i18n.js';
 
-export const PROPOSAL_KINDS = ['card', 'calc', 'note', 'append', 'step', 'attach', 'section', 'thread', 'merge', 'link', 'query'];
+export const PROPOSAL_KINDS = ['card', 'calc', 'note', 'append', 'step', 'attach', 'section', 'thread', 'merge', 'link', 'query', 'works'];
 export const CARD_TYPES = ['formula', 'definition', 'theorem', 'term'];
 const ARTS = ['proof', 'derivation', 'solution', 'calc'];
 export const PROPOSALS_DIR = 'proposals';
@@ -68,6 +70,8 @@ function clean(x, project) {
   if (kind === 'thread') { p.cards = slugs(x.cards, 80); p.thread = line(x.thread, 60); p.text = str(x.text, 30000); return p.cards.length && p.project ? p : null; }
   if (kind === 'merge') { p.threads = lines(x.threads, 12, 60); return p.threads.length > 1 && p.project ? p : null; }
   if (kind === 'link') { const d = nodeBySlug(bare(x.target)); p.target = d && !d.conflict ? d.path : ''; p.links = slugs(x.links).filter((s) => s !== d?.slug); return p.target && p.links.length ? p : null; }
+  // named with fields, or as a list the way you would paste it
+  if (kind === 'works') { p.works = (Array.isArray(x.works) ? x.works.map(entryOf).filter(Boolean) : parseSources(str(x.text, 200000))).slice(0, 100).map((w) => ({ ...w, raw: w.raw.slice(0, 400) })); return p.works.length ? p : null; }
   const q = x.query || {};
   // a pattern the browser cannot read would find nothing: then the name of the variable is searched
   const vars = (Array.isArray(q.vars) ? q.vars : []).map((v) => { const expr = str(v?.expr, 300).replace(/^\(\?[a-z]+\)/, ''); try { RegExp(expr); return { ...v, expr }; } catch { return { ...v, expr: '' }; } });
@@ -223,6 +227,8 @@ const DO = {
   },
   async merge(p) { return { path: p.project, undo: await undoable(p.project, () => mergeThreads(p.project, p.threads, p.title || null)) }; },
   async link(p) { return { path: p.target, undo: await undoable(p.target, async () => { for (const s of p.links) await connect(slugOf(p.target), s); }) }; },
+  // p.picks: what you ticked in the dialog
+  async works(p) { const r = await keepSources(p.picks || [], { project: p.project }); const first = r.made[0] || r.had[0]; return { path: p.project || (first && nodeBySlug(first)?.path) || '', kept: r }; },
   async query(p) { const q = await saveQuery({ ...p.query, title: p.title || p.query.title }); return { path: '', href: '#/m/scraper', query: q.id }; },
 };
 export async function applyProposal(p) {

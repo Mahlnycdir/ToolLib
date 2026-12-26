@@ -1,4 +1,5 @@
 // Reading the knowledge: the view of one node and the Python cheatsheet with all snippets.
+import { follow } from '../services/follow.js';
 import { pageHead } from './views.js';
 import { diagramFor, loopDiagramBox } from './loop-diagram.js';
 import { h, toast, copyText, confirmDialog } from '../services/ui.js';
@@ -11,7 +12,9 @@ import { filterBar, whyLine } from './filter-bar.js';
 import { searchNote } from './search-note.js';
 import { githubRepo, isConfigured, noteChange, repoUrl } from '../services/sync.js';
 import { moduleOfType, paintAccent } from './modules.js';
-import { renderMarkdown } from './markdown.js';
+import { renderMarkdown, wantAnchor, showWanted } from './markdown.js';
+import { bookContext } from '../services/cite-text.js';
+import { bookStyle, citeOf } from '../services/pdf-style.js';
 import { runControls } from './run-panel.js';
 import { CARD_TYPES, cardSections, topicChips } from './formulary.js';
 import { aiSection, editAiFields } from './ai-fields.js';
@@ -315,7 +318,19 @@ export async function renderNode(main, path, ctx) {
   // Body in the chosen language; the spots of an open convention show what you picked. A path (0.30.0) shows its
   // steps instead, each with its task and check (path-view.js).
   if (d.type === 'path' && !node.error) box.append(pathSection(node, { go }));
-  else box.append(renderMarkdown(localize(choices ? markSpots(node.body, choices.pick) : node.body, lang), { onCopy: (text) => copyWithToast(text), onNodeLink, remote: remoteOk(node) }));
+  else {
+    // 0.56.0: a page of a book has the numbers and names its PDF has; texts of others keep their \\ref as it stands
+    let more = d.type === 'clip' || d.type === 'research' ? { refs: null } : {};
+    if (libInfo && d.type === 'page') {
+      const libNode = await getNode(libInfo.path).catch(() => null);
+      const book = await bookContext(libInfo, { style: citeOf(bookStyle(libNode?.meta)), lang }).catch(() => null);
+      if (!isCurrent()) return;
+      if (book) more = { ...book.options({ slug: d.slug, body: node.body }), onCite: (slug) => { const x = nodeBySlug(slug); return x ? { href: nodeHref(x.path), label: nodeTitle(x, lang) } : null; }, onRef: (e) => { wantAnchor(e); go(nodeHref(e.path)); } };
+    }
+    const text = renderMarkdown(localize(choices ? markSpots(node.body, choices.pick) : node.body, lang), { onCopy: (x) => copyWithToast(x), onNodeLink, remote: remoteOk(node), ...more });
+    box.append(text);
+    showWanted(path, text);
+  }
 
   // 0.36: a loop integral shows its diagram, with the TikZ code to copy
   const diagram = CARD_TYPES.has(d.type) ? diagramFor(d.slug, node.meta) : null;
@@ -519,7 +534,7 @@ export function renderCheatsheet(main, mod, { go }) {
     try { history.replaceState({ ...(history.state || {}), cheatFilter: input.value }, ''); } catch { /* ignore */ }
     draw();
   });
-  const stop = onIndexChange((s) => { if (!list.isConnected) stop(); else if (!s.building) draw(); });
+  follow(onIndexChange, list, (s) => { if (!s.building) draw(); });
   draw();
 }
 

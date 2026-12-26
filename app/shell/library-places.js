@@ -15,6 +15,8 @@ import { loadPage, createPage, savePage, loadLibrary } from '../services/library
 import { ownNumbers } from '../services/library-store.js';
 import { projectWorks } from '../services/projects.js';
 import { workOf, toBibtex, bibKeys, formatRef, sourceShelf, linkOf, STYLES } from '../services/cite.js';
+import { citeNames, namesSources, cleanCite } from '../services/cite.js';
+import { bookStyle, citeOf } from '../services/pdf-style.js';
 import { buildConcept } from '../services/concept.js';
 import { renderMarkdown } from './markdown.js';
 
@@ -91,12 +93,23 @@ export function overviewView(ctx) {
 export function sourcesView(ctx) {
   const { lib, lang } = ctx;
   const st = { filter: loadPref('library.src.filter', 'all'), sort: loadPref('library.src.sort', 'text'), style: loadPref('library.src.style', 'physics'), q: '' };
-  if (!STYLES.includes(st.style)) st.style = 'physics';
+  // 0.56.0: a book that has a style of its own keeps it; choosing one here changes it there too
+  let own = false;
+  const useStyle = async () => {
+    const meta = (await getNode(lib.path).catch(() => null))?.meta;
+    own = !!bookStyle(meta).cite;
+    st.style = cleanCite(citeOf(bookStyle(meta)));
+  };
+  st.style = cleanCite(st.style);
+  const words = lib.lang === 'en' || lib.lang === 'de' ? lib.lang : lang;
   const root = h('div', { class: 'lb-place lb-sources-shelf' });
   const list = h('div', { class: 'src-list' }, h('p', { class: 'muted small', text: t('library.loading') }));
   const counts = h('p', { class: 'muted small src-counts' });
   const seg = (key, options, onPick) => h('div', { class: 'segmented small src-seg', role: 'group', 'aria-label': t(`library.src.${key}`) },
-    ...options.map(([v, label]) => h('button', { type: 'button', class: st[key] === v ? 'on' : '', 'aria-pressed': String(st[key] === v), dataset: { v }, text: t(label), onclick: () => { st[key] = v; savePref(`library.src.${key}`, v); onPick(); } })));
+    ...options.map(([v, label]) => h('button', { type: 'button', class: st[key] === v ? 'on' : '', 'aria-pressed': String(st[key] === v), dataset: { v }, text: t(label), onclick: () => { st[key] = v; savePref(`library.src.${key}`, v); onPick(); if (key === 'style' && own) keepStyle(v); } })));
+  const keepStyle = async (v) => {
+    try { const { saveBookStyle } = await import('./book-pdf.js'); await saveBookStyle(lib.path, { ...bookStyle((await getNode(lib.path))?.meta), cite: v }); } catch (e) { toast(String(e.message || e), 'error', 5000); }
+  };
   const search = h('input', { class: 'field src-q', type: 'search', placeholder: t('library.src.search'), 'aria-label': t('library.src.search') });
   search.addEventListener('input', debounce(() => { st.q = search.value.trim().toLowerCase(); draw(); }, 150));
   let entries = [];
@@ -105,7 +118,7 @@ export function sourcesView(ctx) {
   const drawTools = () => tools.replaceChildren(
     seg('filter', [['all', 'library.src.all'], ['cited', 'library.src.cited'], ['open', 'library.src.uncited']], () => { drawTools(); draw(); }),
     seg('sort', [['text', 'library.src.byText'], ['author', 'library.src.byAuthor'], ['year', 'library.src.byYear']], () => { drawTools(); draw(); }),
-    seg('style', [['physics', 'library.src.physics'], ['apa', 'library.src.apa']], () => { drawTools(); draw(); }),
+    seg('style', STYLES.map((v) => [v, `library.src.${v}`]), () => { drawTools(); draw(); }),
     search);
   drawTools();
   const shown = () => {
@@ -117,10 +130,18 @@ export function sourcesView(ctx) {
     else xs = [...xs].sort((a, b) => (a.n || 1e9) - (b.n || 1e9));
     return xs;
   };
+  // what stands in the text for a source, and its line in the list
+  let names = null;
+  const nameAll = () => { names = namesSources(st.style) ? citeNames(entries.filter((e) => e.n && e.work).map((e) => e.work), st.style, words) : null; };
+  const markOf = (e) => (!e.n ? '–' : !names ? `[${e.n}]` : st.style === 'alpha' ? `[${names.names.get(e.slug) || e.slug}]` : `(${names.names.get(e.slug) || e.slug})`);
+  const refOf = (e) => formatRef(e.work, st.style, { year: names?.years.get(e.slug) || e.work.year, lang: words });
+  const listLine = (e, i) => (!names ? `[${e.n || i + 1}] ${refOf(e)}` : st.style === 'alpha' && e.n ? `${markOf(e)} ${refOf(e)}` : refOf(e));
   const copyAll = async (kind) => {
-    const xs = shown().filter((e) => e.work);
+    let xs = shown().filter((e) => e.work);
     if (!xs.length) { toast(t('library.src.nothing'), 'info'); return; }
-    const text = kind === 'bib' ? xs.map((e) => toBibtex(e.work, keys.get(e.slug))).join('\n\n') : xs.map((e, i) => `[${e.n || i + 1}] ${formatRef(e.work, st.style)}`).join('\n');
+    // a list with names stands in the order of the names, unless you chose another one
+    if (names && kind !== 'bib' && st.sort === 'text') xs = [...xs].sort((a, b) => (names.order.indexOf(a.slug) + 1 || 1e9) - (names.order.indexOf(b.slug) + 1 || 1e9));
+    const text = kind === 'bib' ? xs.map((e) => toBibtex(e.work, keys.get(e.slug))).join('\n\n') : xs.map(listLine).join('\n');
     const ok = await copyText(text);
     toast(ok ? t(kind === 'bib' ? 'library.src.bibCopied' : 'library.src.listCopied', { n: xs.length }) : t('node.copyFailed'), ok ? 'ok' : 'error');
   };
@@ -135,21 +156,34 @@ export function sourcesView(ctx) {
   root.append(h('header', { class: 'src-head' },
     h('div', {}, h('h2', { text: t('library.src.title') }), counts),
     h('div', { class: 'btn-row src-actions' },
+      h('button', { type: 'button', class: 'btn small primary src-import', onclick: () => readIn() }, iconEl('plus'), h('span', { text: t('srcin.title') })),
       h('button', { type: 'button', class: 'btn small src-copy-list', onclick: () => copyAll('list') }, iconEl('copy'), h('span', { text: t('library.src.copyList') })),
       h('button', { type: 'button', class: 'btn small src-copy-bib', onclick: () => copyAll('bib') }, iconEl('copy'), h('span', { text: t('library.src.copyBib') })),
       h('button', { type: 'button', class: 'btn small src-download', title: t('library.src.download'), 'aria-label': t('library.src.download'), onclick: download }, iconEl('download'), h('span', { class: 'src-dl-label', text: '.bib' })))),
   tools, list);
 
+  // 0.56.0: a .bib file or a list of works in; nothing is made before you confirm
+  const readIn = async () => {
+    const { openSourceImport, sayKept } = await import('./source-import.js');
+    const v = await openSourceImport({ project: ctx.project?.path || '' });
+    if (!v?.picks) return;
+    const { keepSources } = await import('../services/bib-in.js');
+    const r = await keepSources(v.picks, v);
+    sayKept(r);
+    for (const s of [...r.made, ...r.had]) if (!fresh.includes(s)) fresh.push(s);
+    if (root.isConnected) await load();
+  };
+  const fresh = [];   // read in just now: also without a project they show here until you leave
   function row(e) {
     const w = e.work;
     const pageChips = e.pages.map((slug) => { const d = nodeBySlug(slug); return d ? h('button', { type: 'button', class: 'chip small src-page', onclick: () => ctx.openPage(d.path), text: lang === 'de' && d.title_de ? d.title_de : d.title }) : null; });
     const copyBib = async () => { const ok = await copyText(toBibtex(w, keys.get(e.slug))); toast(ok ? t('library.src.oneBib') : t('node.copyFailed'), ok ? 'ok' : 'error'); };
-    const copyRef = async () => { const ok = await copyText(formatRef(w, st.style)); toast(ok ? t('library.src.oneRef') : t('node.copyFailed'), ok ? 'ok' : 'error'); };
+    const copyRef = async () => { const ok = await copyText(refOf(e)); toast(ok ? t('library.src.oneRef') : t('node.copyFailed'), ok ? 'ok' : 'error'); };
     const link = w ? linkOf(w) : '';
     return h('article', { class: `src-row${e.n ? '' : ' uncited'}${w ? '' : ' missing'}`, dataset: { slug: e.slug } },
-      h('span', { class: 'src-n', text: e.n ? `[${e.n}]` : '–', title: e.n ? t('library.src.nHint') : t('library.src.notYet') }),
+      h('span', { class: `src-n${names ? ' named' : ''}`, text: markOf(e), title: e.n ? t(names ? 'library.src.nameHint' : 'library.src.nHint') : t('library.src.notYet') }),
       h('div', { class: 'src-main' },
-        h('p', { class: 'src-ref', text: w ? formatRef(w, st.style) : t('library.src.missing', { slug: e.slug }) }),
+        h('p', { class: 'src-ref', text: w ? refOf(e) : t('library.src.missing', { slug: e.slug }) }),
         h('div', { class: 'src-meta' },
           e.count ? h('span', { class: 'muted small', text: t('library.src.citedIn', { n: e.count }) }) : h('span', { class: 'muted small', text: t('library.src.notYet') }),
           ...pageChips.filter(Boolean),
@@ -162,16 +196,18 @@ export function sourcesView(ctx) {
         link ? h('a', { class: 'icon-btn src-link', href: link, target: '_blank', rel: 'noopener noreferrer', title: link, 'aria-label': t('library.src.open'), html: icon('external') }) : null) : null);
   }
   function draw() {
+    nameAll();
+    root.classList.toggle('named', !!names);
     const xs = shown();
     const cited = entries.filter((e) => e.n > 0).length;
     counts.textContent = t('library.src.counts', { cited, open: entries.length - cited });
-    if (!entries.length) { list.replaceChildren(h('div', { class: 'lb-empty-card' }, iconEl('book'), h('p', { text: t('library.src.none') }), h('p', { class: 'muted small', text: t('library.src.noneHint') }))); return; }
+    if (!entries.length) { list.replaceChildren(h('div', { class: 'lb-empty-card' }, iconEl('book'), h('p', { text: t('library.src.none') }), h('p', { class: 'muted small', text: t('library.src.noneHint') }), h('button', { type: 'button', class: 'btn small', onclick: () => readIn() }, iconEl('plus'), h('span', { text: t('srcin.title') })))); return; }
     list.replaceChildren(...(xs.length ? xs.map(row) : [h('p', { class: 'muted small', text: t('library.src.noMatch') })]));
   }
-  (async () => {
+  const load = async () => {
     const order = pageOrder(lib).map((x) => nodeBySlug(x.slug)).filter(Boolean);
     const pages = order.map((d) => ({ slug: d.slug, cites: d.cites || [] }));
-    const extra = ctx.project ? projectWorks(ctx.project).clips.map((d) => d.slug) : [];
+    const extra = [...new Set([...(ctx.project ? projectWorks(nodeByPath(ctx.project.path) || ctx.project).clips.map((d) => d.slug) : []), ...fresh])];
     const slugs = new Set([...pages.flatMap((p) => p.cites), ...extra]);
     const works = new Map();
     for (const slug of slugs) {
@@ -185,7 +221,8 @@ export function sourcesView(ctx) {
     const ks = bibKeys(withWork.map((e) => e.work));
     keys = new Map(withWork.map((e, i) => [e.slug, ks[i]]));
     draw();
-  })();
+  };
+  useStyle().then(() => { drawTools(); return load(); });
   return root;
 }
 
@@ -195,7 +232,7 @@ export function conceptView(ctx) {
   const { lang } = ctx;
   const root = h('div', { class: 'lb-place lb-concept' });
   if (!ctx.project) { root.append(h('p', { class: 'muted', text: t('concept.noProject') })); return root; }
-  const st = { style: loadPref('library.src.style', 'physics'), notes: loadPref('concept.notes', true) };
+  const st = { style: cleanCite(loadPref('library.src.style', 'physics')), notes: loadPref('concept.notes', true) };
   const doc = h('div', { class: 'concept-doc' }, h('p', { class: 'muted small', text: t('library.loading') }));
   const outline = h('nav', { class: 'concept-outline', 'aria-label': t('concept.outline') });
   let built = null;
@@ -254,7 +291,9 @@ export function conceptView(ctx) {
       title: t('concept.title') + ' · ' + conceptTitle,
       style: cleanStyle(loadPref('concept.pdfStyle', null), myStyle()),
       onStyle: (s) => savePref('concept.pdfStyle', s),
-      build: async () => {
+      build: async (style) => {
+        const cite = cleanCite(citeOf(style));
+        const built = await buildConcept(ctx.project.path, { lang, style: cite, withNotes: st.notes });
         // the first heading (the title) goes on the cover
         const blocks = mdBlocks(renderMarkdown(built.markdown, {}), { top: 3, skip: (el, k) => k === 0 && el.tagName === 'H2' });
         return { blocks, refs: [], cover: { title: conceptTitle, subtitle: t('concept.title') } };

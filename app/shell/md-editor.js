@@ -237,17 +237,28 @@ function completer(opts) {
         options: works.map((w, k) => ({ label: w.slug, displayLabel: w.label, detail: w.detail, boost: -k, type: 'cite', apply: (view, c, a, b) => { const close = view.state.sliceDoc(b, b + 1) === ']' ? '' : ']'; view.dispatch({ changes: { from: a, to: b, insert: `${w.slug}${close}` }, selection: { anchor: a + w.slug.length + 1 } }); } })),
       };
     }
+    // \\ref{ … \\cref{ a name given with \\label (0.56.0)
+    const ref = before.match(/\\(?:eqref|ref|[cC]ref)\{(?:[^{}\n]*,\s*)?([^{},\n]{0,60})$/);
+    if (ref && opts.labels) {
+      const names = opts.labels(ref[1]);
+      if (!names.length) return null;
+      const from = ctx.pos - ref[1].length;
+      return {
+        from, filter: false,
+        options: names.map((x, k) => ({ label: x.label, detail: x.detail, boost: -k, type: 'cite', apply: (view, c, a, b) => { const close = /^[},]/.test(view.state.sliceDoc(b, b + 1)) ? '' : '}'; view.dispatch({ changes: { from: a, to: b, insert: `${x.label}${close}` }, selection: { anchor: a + x.label.length + 1 } }); } })),
+      };
+    }
     // \ a command
     const cmd = ctx.matchBefore(/\\[a-zA-Z]*\*?$/);
     if (cmd && (cmd.from < cmd.to || ctx.explicit)) {
       return {
         from: cmd.from,
         validFor: /^\\[a-zA-Z]*\*?$/,
-        options: texOptions().map((e) => ({
+        options: [...(opts.labels ? ['label', 'ref', 'cref', 'eqref'] : []).map((x) => ({ label: `\\${x}`, detail: t(`editor.ref.${x}`), type: 'function', boost: 1, apply: (view, c, a, b) => { view.dispatch({ changes: { from: a, to: b, insert: `\\${x}{}` }, selection: { anchor: a + x.length + 2 } }); if (x !== 'label') setTimeout(() => startCompletion(view), 0); } })), ...texOptions().map((e) => ({
           label: e.label, detail: e.group === 'yours' || e.group === 'own' ? (e.expansion || '').slice(0, 28) : t(`tex.group.${e.group}`),
           type: e.group === 'env' ? 'class' : 'function', boost: (GROUP_RANK[e.group] || 0) / 10,
           info: preview(e.template, e.words, e.expansion), apply: snippet(toSnippet(e.template)),
-        })),
+        }))],
       };
     }
     // environments without the backslash ("pmatrix") and your own commands that do not expand by themselves
@@ -268,7 +279,7 @@ function completer(opts) {
 function applyBlock(view, from, to, text) {
   const [a, b] = text.split('‸');
   view.dispatch({ changes: { from, to, insert: a + b }, selection: { anchor: from + a.length }, userEvent: 'input.complete' });
-  if (/\[\[$|\[@$/.test(a)) setTimeout(() => startCompletion(view), 0);
+  if (/\[\[$|\[@$|ref\{$/.test(a)) setTimeout(() => startCompletion(view), 0);
 }
 
 // ------------------------------------------------------------------ shorthand while typing

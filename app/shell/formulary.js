@@ -3,6 +3,7 @@
 // Every topic has an overview card (type: topic, file name = topic id) that links its cards in reading order.
 // A card says what it follows from (derived_from) and which conventions it uses (conventions); "Leads to" is
 // computed from the other cards. These fields are also the data for the network view that comes later.
+import { follow } from '../services/follow.js';
 import { pageHead } from './views.js';
 import { h } from '../services/ui.js';
 import { icon } from '../services/icons.js';
@@ -173,6 +174,6 @@ export function renderFormulary(main, mod) {
     try { history.replaceState({ ...(history.state || {}), formFilter: input.value }, ''); } catch { /* ignore */ }
     draw();
   });
-  const stop = onIndexChange((s) => { if (!list.isConnected) stop(); else if (!s.building) draw(); });
+  follow(onIndexChange, list, (s) => { if (!s.building) draw(); });
   draw();
 }

@@ -12,6 +12,7 @@
 //
 // For Python readers: focusView builds the element from the dive state and draws itself again when it changes
 // (onDiveChange), like a small view bound to a model.
+import { follow, onKeyFirst, onSurface } from '../services/follow.js';
 import { h, toast, actionSheet, loadPref } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
@@ -167,19 +168,15 @@ export function focusView(p, ctx) {
 
   // Escape (no dialog, not typing) surfaces one level; Loom's "auftauchen" too
   const key = (e) => {
-    if (!el.isConnected) { stop(); return; }
     if (e.key !== 'Escape' || !diveOf(path).trail.length) return;
     if (document.querySelector('.modal-backdrop, .sheet-backdrop, .action-sheet')) return;
     if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return;
     e.preventDefault();
     upOne();
   };
-  const said = (e) => { if (!el.isConnected) { stop(); return; } if (!e.detail || e.detail === path) upOne(); };
-  const offDive = onDiveChange((pp) => { if (!el.isConnected) { stop(); return; } if (pp === path) draw(); });
-  document.addEventListener('keydown', key, true);
-  window.addEventListener('loom:surface', said);
-  function stop() { offDive(); document.removeEventListener('keydown', key, true); window.removeEventListener('loom:surface', said); }
-  el.cleanup = stop;
+  follow(onKeyFirst, el, key);
+  follow(onSurface, el, (e) => { if (!e.detail || e.detail === path) upOne(); });
+  follow(onDiveChange, el, (pp) => { if (pp === path) draw(); });
   draw();
   return el;
 }

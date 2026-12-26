@@ -12,6 +12,7 @@
 //
 // For Python readers: state is a dict; scene() is a pure function from the knowledge and the state to the dots
 // and lines; render() builds the page once and paint() fills it again whenever something changed.
+import { follow } from '../services/follow.js';
 import { h, toast, openSheet, actionSheet, promptDialog } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
@@ -582,6 +583,6 @@ export function miniNet(d, { depth: want = 0 } = {}) {
     net.redraw();
   };
   draw();
-  const stop = onRelationsChange(() => { if (!box.isConnected) { stop(); net.destroy(); return; } draw(); });
+  follow(onRelationsChange, box, draw);
   return box;
 }
