@@ -1,7 +1,7 @@
 // Reads knowledge nodes: front matter (YAML between --- lines), language blocks (::: en / ::: de),
 // code blocks and sources. Nothing here touches the page; the node view and the search build on it.
 import { parseYaml, JSON_SCHEMA } from '../../vendor/search.js';
-import { KNOWLEDGE, basename, exists, listTree, readText, removeFile, writeFile } from './storage.js';
+import { KNOWLEDGE, basename, editFile, exists, listTree, readText, removeFile, writeFile } from './storage.js';
 import { choicesOf, plainSpots } from './choices.js';
 
 // ------------------------------------------------------------------ parsing
@@ -213,9 +213,13 @@ export function leadOf(body, lang, max = 140) {
   for (const para of localize(plainSpots(body), lang).split(/\n\s*\n/)) {
     const p = para.trim();
     if (!p || /^(```|~~~|\$\$|#|\||>|[-*+] |\d+[.)] )/.test(p)) continue;
-    const text = p.replace(/\s+/g, ' ').replace(/[*`]/g, '').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || a)
+    const text = p.replace(/\s+/g, ' ').replace(/[*`]/g, '').replace(/\$\$([^$]+)\$\$/g, (_, x) => `$${x.trim()}$`).replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || a)
       .replace(/\[([^\]]+)\]\((?:[^()\s]|\([^()\s]*\))+(?:\s+"[^"]*")?\)/g, '$1');   // a link shows as its text (0.15.0)
-    return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+    if (text.length <= max) return text;
+    // 0.53.1: never through the middle of a formula: before it, or after it when nothing stands before
+    let end = max - 1;
+    for (const m of text.matchAll(/\$[^$]+\$/g)) if (m.index < end && m.index + m[0].length > end) end = m.index > 20 ? m.index : m.index + m[0].length;
+    return end < text.length ? `${text.slice(0, end).trimEnd()}…` : text;
   }
   return '';
 }
@@ -350,6 +354,7 @@ export function summary(node) {
     // where a card comes from (0.14.1): the links of its sources, so a work finds the cards made from it
     sourceUrls: (Array.isArray(m.sources) ? m.sources : []).map((s) => (s && typeof s === 'object' ? String(s.url || '') : '')).filter(Boolean),
     verified: m.verified !== false,
+    checked: m.verified === true ? 'yes' : m.verified === false ? 'no' : '',   // 0.52.0 for the filter: '' = nothing to check (a note, a project)
     conflict: node.conflict,
     error: node.error,
     code: blocks.length ? fillPlaceholders(blocks[0].code) : '',
@@ -371,6 +376,8 @@ export async function loadAllNodes() {
   return out;
 }
 
+// A card Claude wrote and you have not checked yet: pictures from elsewhere stay links there (0.55.1, markdown.js `remote`)
+export const remoteOk = (node) => !(node?.meta?.ai && node.meta.verified !== true);
 export async function getNode(path) {
   if (!isNodeFile(path) || path.includes('..')) return null;
   try { return parseNode(await readText(`${KNOWLEDGE}/${path}`), path); } catch { return null; }
@@ -408,11 +415,8 @@ export function setField(text, key, value, after = ['source']) {
 // the next sync uploads it. Returns the node as it is now.
 export async function setVerified(path, verified) {
   if (!isNodeFile(path) || path.includes('..')) throw new Error(`Not a node: ${path}`);
-  const file = `${KNOWLEDGE}/${path}`;
-  const text = await readText(file);
-  const next = setField(text, 'verified', verified ? 'true' : 'false');
-  if (next !== text) await writeFile(file, next);
-  return parseNode(next, path);
+  const { text } = await editNode(path, (now) => setField(now, 'verified', verified ? 'true' : 'false'));
+  return parseNode(text, path);
 }
 
 // Takes a top-level field out of the front matter (with a block value below it). Everything else stays as it was.
@@ -716,6 +720,28 @@ export async function readNodeText(path) {
 export async function writeNode(path, text) {
   if (!isNodeFile(path) || path.includes('..')) throw new Error(`Not a node: ${path}`);
   await writeFile(`${KNOWLEDGE}/${path}`, text);
+}
+
+// Changes a node in one go (0.49.1): fn(text) → the new text, or null for "nothing to do". Every change of a node that
+// builds on what stands in the file goes this way, never readNodeText and then writeNode: in between another change
+// could land and would be lost. Resolves to { changed, before, text }; a node that is gone throws, like readNodeText.
+export async function editNode(path, fn) {
+  if (!isNodeFile(path) || path.includes('..')) throw new Error(`Not a node: ${path}`);
+  return editFile(`${KNOWLEDGE}/${path}`, (now) => {
+    if (now == null) throw new Error(`No such node: ${path}`);
+    return fn(now);
+  });
+}
+
+// A new node under a name that is still free. freePath() looks for one, text is the text (or text(path)). When something
+// else takes the name in the same moment, the next free one is taken; nothing is written over. Returns the path.
+export async function createNode(freePath, text) {
+  for (;;) {
+    const path = await freePath();
+    if (!isNodeFile(path) || path.includes('..')) throw new Error(`Not a node: ${path}`);
+    const r = await editFile(`${KNOWLEDGE}/${path}`, (now) => (now == null ? (typeof text === 'function' ? text(path) : text) : null));
+    if (r.changed) return path;
+  }
 }
 
 export async function deleteNode(path) {

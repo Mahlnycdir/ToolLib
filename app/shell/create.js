@@ -22,6 +22,8 @@ export function hereProject() {
   return d && d.type === 'project' && !d.conflict ? d : null;
 }
 import { nodeHref } from './node-view.js';
+import { dropDraft, readDraft, writeDraft } from '../services/drafts.js';
+import { draftLine } from './draft-line.js';
 import { photoButton, imageLine } from './photo.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
@@ -29,10 +31,16 @@ const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(
 // A few lines of text, with the project they go to. Enter with Ctrl or ⌘ saves. Resolves to the text or null.
 export function noteDialog({ text = '', title = t('create.note'), target = '' } = {}) {
   const area = h('textarea', { class: 'field note-text', rows: '5', placeholder: t('note.placeholder'), 'aria-label': t('note.placeholder') });
-  area.value = text;
+  // 0.49.1: what you had typed when the window closed is back in the next new note
+  const KEY = 'new-note';
+  const d = text ? null : readDraft(KEY);
+  const back = d && String(d.text).trim() ? String(d.text) : '';
+  area.value = text || back;
+  const keep = () => { if (area.value.trim()) writeDraft(KEY, { text: area.value }); else dropDraft(KEY); };
+  area.addEventListener('input', keep);
   // 0.33.0: a photo into the note (P33)
-  const photo = photoButton({ cls: 'small', onPath: (img) => { area.value = `${area.value.trim()}\n\n${imageLine(img)}`.trim(); area.focus(); } });
-  const body = h('div', { class: 'form' }, area, h('div', { class: 'note-dialog-foot' }, photo, target ? h('p', { class: 'muted small', text: target }) : null));
+  const photo = photoButton({ cls: 'small', onPath: (img) => { area.value = `${area.value.trim()}\n\n${imageLine(img)}`.trim(); keep(); area.focus(); } });
+  const body = h('div', { class: 'form' }, back ? draftLine(() => { area.value = ''; dropDraft(KEY); area.focus(); }) : null, area, h('div', { class: 'note-dialog-foot' }, photo, target ? h('p', { class: 'muted small', text: target }) : null));
   return modal({
     title, body,
     actions: [
@@ -45,6 +53,8 @@ export function noteDialog({ text = '', title = t('create.note'), target = '' } 
     },
   });
 }
+// the note is written (or you chose Cancel): its draft has done its work
+const noteDone = () => dropDraft('new-note');
 
 const failed = (e) => { console.warn('Could not create', e); toast(t('create.failed'), 'error', 5000); return null; };
 const needsKnowledge = () => {
@@ -61,10 +71,11 @@ export async function newNote({ text = '', project = '', ask = true, go, general
   let body = text;
   if (ask || !body.trim()) {
     body = await noteDialog({ text, target: into ? t('note.intoFocus', { title: into.title }) : t('note.intoInbox') });
-    if (!body) return null;
+    if (!body) { noteDone(); return null; }
   }
   try {
     const path = await capture(body, { project, inbox: general && !project });
+    noteDone();
     toast(into ? t('note.keptIn', { title: into.title }) : t('note.keptInbox'), 'ok');
     return path;
   } catch (e) { return failed(e); }

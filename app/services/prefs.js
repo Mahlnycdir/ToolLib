@@ -32,7 +32,7 @@ export function removePref(key) {
 // or all at once. Only view and behaviour settings are here: no tokens, no data, nothing from your knowledge.
 // [key, default, group]; a reset removes the key, so the code falls back to its own default (the same value).
 export const DEFAULTS = [
-  ['search.scope', { names: true, problems: true }, 'search'],
+  ['search.scope', [], 'search'],
   ['editor.fontSize', 16, 'write'], ['editor.mode', 'split', 'write'], ['editor.lists', true, 'write'], ['editor.brackets', true, 'write'],
   ['editor.shorthand', true, 'write'], ['editor.spellcheck', true, 'write'],
   ['reader.size', 'm', 'read'], ['cheatsheet.show', 'all', 'read'], ['shelf.tab', 'all', 'read'],

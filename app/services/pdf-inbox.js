@@ -5,7 +5,7 @@
 //   clips/<name>.md  type: clip; kind: "document"; title; file; file_sha1; text_via: "pdf"; ## Text; source: scraper
 import { helperFetch, helperReady, ResearchError } from './research.js';
 import { KNOWLEDGE, exists } from './storage.js';
-import { readNodeText, setField, slugify, writeNode } from './nodes.js';
+import { createNode, editNode, setField, slugify } from './nodes.js';
 import { allNodes, indexState, nodeBySlug, onIndexChange, refreshNode } from './search.js';
 import { isConfigured, isSyncing, noteChanges, syncState } from './sync.js';
 import { announce } from './channel.js';
@@ -76,9 +76,8 @@ async function moveDone(file, clipPath) {
   const res = await helperFetch('/files/imported', { method: 'POST', json: { path: file } });
   const moved = (await res.json()).path;
   if (moved && clipPath) {
-    const text = await readNodeText(clipPath);
-    const next = setField(text, 'file', q(moved), ['title']);
-    if (next !== text) { await writeNode(clipPath, next); await refreshNode(clipPath); }
+    const { changed } = await editNode(clipPath, (text) => setField(text, 'file', q(moved), ['title']));
+    if (changed) await refreshNode(clipPath);
   }
   return moved;
 }
@@ -118,8 +117,7 @@ export async function importInbox({ signal, onProgress, title = 'PDF folder' } =
           const docTitle = t && t.length > 3 && !/^(untitled|microsoft word|document)/i.test(t) ? t : name;
           if (!out.folder) out.folder = await createFolder({ title, extra: ['pdf_inbox: true'] });
           const base = slugify(docTitle.split(/\s+/).slice(0, 7).join(' ')).slice(0, 48).replace(/-+$/, '') || 'pdf';
-          const path = await freePath(base);
-          await writeNode(path, inboxClipText({ title: docTitle, file: f.path, sha1: f.sha1, name: f.name, doc }));
+          const path = await createNode(() => freePath(base), inboxClipText({ title: docTitle, file: f.path, sha1: f.sha1, name: f.name, doc }));
           await refreshNode(path);
           await addToFolder(out.folder, path.split('/').pop().replace(/\.md$/, ''));
           await moveDone(f.path, path);

@@ -5,7 +5,7 @@
 // The card is a normal node (nodes/formulas|terms/<name>.md, source: you, verified: false) that names the work it comes
 // from (sources) and links to its clip, so it shows up in the formulary, the search and next to the work.
 import { KNOWLEDGE, exists } from './storage.js';
-import { setPitfalls, slugify, writeNode } from './nodes.js';
+import { createNode, setPitfalls, slugify } from './nodes.js';
 import { allNodes, nodeBySlug, refreshNode, searchNodes } from './search.js';
 import { noteChange } from './sync.js';
 import { announce } from './channel.js';
@@ -54,7 +54,7 @@ export function knownTopics() {
   for (const d of allNodes()) if (!d.conflict && CARD_KINDS.includes(d.type)) for (const x of d.topics) n.set(x, (n.get(x) || 0) + 1);
   return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k]) => k);
 }
-const areaOf = (topic) => {
+export const areaOf = (topic) => {
   const d = allNodes().find((x) => !x.conflict && x.topics.includes(topic) && x.area.length);
   return d ? d.area : ['physics'];
 };
@@ -99,9 +99,10 @@ export function cardText(v, date = today()) {
   return ai.pitfalls?.length ? setPitfalls(card, lang, ai.pitfalls) : card;
 }
 
+export const freeCardPath = (kind, title) => freePath(FOLDER[kind] || 'formulas', title);
+
 export async function createCard(v) {
-  const path = await freePath(FOLDER[v.kind] || 'formulas', v.title);
-  await writeNode(path, cardText(v));
+  const path = await createNode(() => freePath(FOLDER[v.kind] || 'formulas', v.title), cardText(v));
   await refreshNode(path);
   await noteChange(path, 'added');
   announce([path]);
@@ -120,15 +121,17 @@ export async function createCard(v) {
 // ------------------------------------------------------------------ what your knowledge says
 const isKnowledge = (d, skip) => d && !d.conflict && d.type !== 'research' && d.path !== skip;
 
-export function knowledgeFor(query, { skip = '', limit = 6 } = {}) {
+// find (0.52.0): the search of a filter bar, instead of the plain one
+export function knowledgeFor(query, { skip = '', limit = 6, find = null } = {}) {
   const text = plain(query).slice(0, 160);
+  if (find) { const r = find(text, { limit, filter: (d) => isKnowledge(d, skip) }); return text || r.on ? r.hits : []; }
   if (!text) return [];
   return searchNodes(text, { limit, filter: (d) => isKnowledge(d, skip) });
 }
 
 // The cards and snippets made from this work: they name its link, DOI or arXiv id in their sources.
 export function madeFrom(work, clipPath = '') {
-  const keys = [work.url, work.ids?.doi && `https://doi.org/${work.ids.doi}`, work.ids?.arxiv && `https://arxiv.org/abs/${work.ids.arxiv}`]
+  const keys = [work.url, work.type === 'page' && work.versions?.[0]?.url, work.ids?.doi && `https://doi.org/${work.ids.doi}`, work.ids?.arxiv && `https://arxiv.org/abs/${work.ids.arxiv}`]
     .filter(Boolean).map((u) => u.toLowerCase());
   const doi = work.ids?.doi || '';
   return allNodes().filter((d) => isKnowledge(d, clipPath) && d.type !== 'clip'

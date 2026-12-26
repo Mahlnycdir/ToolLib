@@ -14,6 +14,7 @@ import { t } from '../i18n/i18n.js';
 import { typeset } from './math.js';
 import { renderPlot } from './plot.js';
 import { PLACEHOLDER, fillPlaceholders } from '../services/nodes.js';
+import { CAPTION, PICTURE, captionWord, hasRefs, localRefs, mathWithRefs, plainHead, refText, titleOf, withoutLabels, writeRefs } from '../services/refs.js';
 
 const SECTION_KEYS = {
   example: 'section.example', examples: 'section.example', pitfalls: 'section.pitfalls', check: 'section.check', steps: 'section.steps', derivation: 'section.derivation',
@@ -23,9 +24,13 @@ const iconEl = (name) => h('span', { class: 'icon', html: icon(name) });
 
 // options: onCopy(text, label), onNodeLink(slug) → { label, href } or null, onCite(slug) → { label, href, url } or null
 // (sources), onAsset(path) → Promise of an address (images, plots), onPlot(code, figure) (draw a Python plot).
+// Since 0.56.0: refs = the labels \ref and \cref know (refs.js: bookRefs); left out, those of this text; null = none
+// (texts of others). onRef(entry) opens a place that is not in this text. citeLabel(slug, n) names a source ("Gie12").
 export function renderMarkdown(md, options = {}) {
   const top = !options.cites;
   if (top) options = { ...options, cites: new Map() };
+  if (options.refs === undefined) options = { ...options, refs: hasRefs(md) ? localRefs(md) : null };
+  if (options.refs && !options.named) options = { ...options, named: new Set() };
   const root = h('div', { class: 'md' });
   const lines = String(md).replace(/\r\n?/g, '\n').split('\n');
   let i = 0;
@@ -82,7 +87,8 @@ export function renderMarkdown(md, options = {}) {
       const code = body.join('\n');
       if (fence[2] === 'plot') root.append(renderPlot(code));
       else if (/^(python|py)$/.test(fence[2]) && /\bplot\b/.test(fence[3])) root.append(pyPlot(code, options));
-      else root.append(codeBlock(code, fence[2], options));
+      else { root.append(codeBlock(code, fence[2], options)); continue; }
+      root.lastElementChild.dataset.end = String(i);
       continue;
     }
 
@@ -105,7 +111,9 @@ export function renderMarkdown(md, options = {}) {
     if (head) {
       const level = Math.min(4, Math.max(2, head[1].length));
       const key = SECTION_KEYS[head[2].trim().toLowerCase()];
-      root.append(h(`h${level}`, {}, key ? t(key) : inline(head[2], options)));
+      const hd = h(`h${level}`, {}, key ? t(key) : inline(head[2], options));
+      if (options.refs) hd.dataset.head = plainHead(head[2]);
+      root.append(hd);
       i++;
       continue;
     }
@@ -123,6 +131,7 @@ export function renderMarkdown(md, options = {}) {
       const rows = [];
       while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(lines[i++]);
       root.append(table(rows, options));
+      root.lastElementChild.dataset.end = String(i);
       continue;
     }
 
@@ -135,7 +144,17 @@ export function renderMarkdown(md, options = {}) {
 
     const para = [];
     while (i < lines.length && !isBlank(lines[i]) && (para.length === 0 || !startsBlock(lines[i]))) para.push(lines[i++].trim());
-    root.append(h('p', {}, inline(para.join(' '), options)));
+    const text = para.join(' ');
+    // 0.56.0: the line below a table or a plot, or behind a picture, that ends in \label names it
+    if (options.refs) {
+      const above = root.lastElementChild;
+      const cap = above && above.dataset.end === String(i - para.length) && text.match(CAPTION);
+      const pic = text.match(PICTURE);
+      if (cap) { const fig = figure(above.classList.contains('table-wrap') ? 'tab' : 'fig', withoutLabels(text).trim(), text, options); above.replaceWith(fig); fig.prepend(above); continue; }
+      if (pic) { const fig = figure('fig', withoutLabels(pic[2]).trim() || pic[1], text, options); fig.prepend(...inline(text.slice(0, text.indexOf(')') + 1), options).childNodes); root.append(fig); continue; }
+      if (!withoutLabels(text).trim()) { root.append(h('div', { class: 'md-label-only' }, inline(text, options))); continue; }
+    }
+    root.append(h('p', {}, inline(text, options)));
   }
   if (top && options.cites.size) root.append(references(options));
   return root;
@@ -167,11 +186,16 @@ export function setTask(md, line, done) {
 }
 
 // The sources you cited, numbered in the order they first appear, with their address when they have one.
+// With names in place of numbers (0.56.0) in the order of the names.
 function references(options) {
-  const list = h('ol', { class: 'md-refs' });
-  for (const [slug, c] of options.cites) {
+  const named = !!options.citeLabel;
+  const list = h(named ? 'ul' : 'ol', { class: `md-refs${named ? ' named' : ''}` });
+  const at = (slug) => { const i = (options.citeOrder || []).indexOf(slug); return i < 0 ? 1e9 : i; };
+  const cites = named ? [...options.cites].sort((a, b) => at(a[0]) - at(b[0])) : options.cites;
+  for (const [slug, c] of cites) {
     const t0 = c.target;
     list.append(h('li', { id: `ref-${c.n}` },
+      named ? h('b', { class: 'md-ref-name', text: `${options.citeLabel(slug, c.n) || c.n} ` }) : null,
       t0?.href ? h('a', { href: t0.href, class: 'node-link', text: t0.label }) : h('span', { class: 'node-link missing', text: slug }),
       t0?.url ? ' · ' : null,
       t0?.url && safeUrl(t0.url) ? h('a', { href: t0.url, target: '_blank', rel: 'noopener noreferrer', class: 'md-ref-url', text: t0.url.replace(/^https?:\/\//, '') }) : null));
@@ -246,11 +270,61 @@ function codeBlock(code, lang, options) {
     pre);
 }
 
-// A display formula: set with KaTeX; the button copies the LaTeX as written in the node.
-function mathBlock(tex, options) {
-  return h('div', { class: 'code-block math' },
-    h('div', { class: 'code-head' }, h('span', { class: 'code-lang', text: 'LaTeX' }), copyButton(() => unmarkTex(tex), 'LaTeX', options)),
-    typeset(h('div', { class: 'math-display', dataset: { tex: unmarkTex(tex), display: '1' } }), tex, true));
+// A display formula: set with KaTeX, without a frame (0.51.2). A tap copies its LaTeX (tex-copy.js).
+// 0.56.0: with \label it has its number at the right edge; what you copy is the LaTeX as you wrote it.
+function mathBlock(tex, options = {}) {
+  const el = h('div', { class: 'math-display', dataset: { display: '1' } });
+  const m = mathWithRefs(tex, options.refs);
+  typeset(el, m.tex, true, tex);
+  if (!m.labels.length) return el;
+  return h('div', { class: 'md-named' }, ...m.labels.map((l) => anchor(l, options)), el);
+}
+
+// ------------------------------------------------------------------ labels and references (0.56.0)
+// where a label stands; a name given twice says so (references go to the first)
+function anchor(label, options) {
+  const again = options.named.has(label) || (options.refs.dups.has(label) && options.refs.slug && options.refs.get(label)?.slug !== options.refs.slug);
+  options.named.add(label);
+  return h('span', { class: `md-anchor${again ? ' dup' : ''}`, dataset: again ? { label, dup: t('ref.dup', { label }) } : { label }, title: again ? t('ref.dup', { label }) : null });
+}
+const anchors = (s, options) => [...String(s).matchAll(/\\label\{([^{}\n]+)\}/g)].map((m) => anchor(m[1].trim(), options));
+function figure(kind, caption, text, options) {
+  const labels = text.replace(/`[^`]+`/g, '');
+  const names = [...labels.matchAll(/\\label\{([^{}\n]+)\}/g)].map((m) => m[1].trim());
+  const num = names.map((l) => options.refs.get(l)?.num).find(Boolean) || '';
+  return h('figure', { class: `md-figure ${kind}` }, ...anchors(labels, options),
+    h('figcaption', {}, h('b', { text: `${captionWord(options.refs.lang, kind)} ${num}${caption ? ':' : ''}` }), caption ? ' ' : null, caption ? inline(caption, options) : null));
+}
+function reference(cmd, body, options) {
+  const out = h('span', { class: 'md-xref' });
+  for (const p of refText(cmd, body, options.refs)) {
+    if (!p.label) { out.append(p.text); continue; }
+    if (!p.entry) { out.append(h('span', { class: 'md-xref-n missing', title: t('ref.missing', { label: p.label }), dataset: { label: p.label }, text: p.text })); continue; }
+    const go = (e) => {
+      if (e.metaKey || e.ctrlKey) return;
+      const all = [...(out.closest('.ds-pages, .pe-preview, .cb-book, main, .modal') || document).querySelectorAll('.md-anchor')];
+      const here = all.find((x) => x.dataset.label === p.label && !x.classList.contains('dup'));
+      if (here || options.onRef || !p.entry.path) e.preventDefault();
+      if (here) showAnchor(here); else options.onRef?.(p.entry);
+    };
+    out.append(h('a', { class: 'md-xref-n', href: p.entry.path ? `#/n/${p.entry.path.split('/').map(encodeURIComponent).join('/')}` : '#', title: titleOf(p.entry, options.refs).slice(0, 120), dataset: { ref: p.label }, text: p.text, onclick: go }));
+  }
+  return out;
+}
+// a reference into another page: that page shows the place once it is drawn
+let wanted = null;
+export const wantAnchor = (entry) => { wanted = { path: entry.path, label: entry.label, at: Date.now() }; };
+export function showWanted(path, root) {
+  if (!wanted || wanted.path !== path || Date.now() - wanted.at > 10000) return;
+  const { label } = wanted;
+  wanted = null;
+  setTimeout(() => { const el = [...root.querySelectorAll('.md-anchor')].find((x) => x.dataset.label === label); if (el) showAnchor(el); }, 250);
+}
+export function showAnchor(el) {
+  const box = el.closest('.md-named, .md-figure, h2, h3, h4, p, li') || el.parentElement;
+  box.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+  box.classList.remove('md-hit'); void box.offsetWidth; box.classList.add('md-hit');
+  setTimeout(() => box.classList.remove('md-hit'), 1800);
 }
 
 function table(rows, options) {
@@ -275,6 +349,8 @@ const INLINE = new RegExp([
   '([\\uE000\\uE002])([^\\uE001]*)\\uE001', // 10, 11 spot of an open convention (0.13.0)
   '!\\[([^\\]]*)\\]\\(([^()\\s]+)(?:\\s+"[^"]*")?\\)', // 12, 13 image (0.17.0) (starts at "!", before any link)
   '\\[@([^\\]\\n]+)\\]', // 14 sources (0.17.0)
+  '\\$\\$([^$\\n]+)\\$\\$', // 15 a display formula inside a sentence (0.53.1)
+  '\\\\(label|eqref|ref|[cC]ref)\\{([^{}\\n]+)\\}', // 16, 17 a name or a reference to one (0.56.0)
 ].join('|'), 'g');
 
 const safeUrl = (u) => (/^(https?:|mailto:)/i.test(u) ? u : null);
@@ -286,7 +362,8 @@ function image(alt, src, options) {
     img.dataset.asset = src;
     // 0.40.4: pictures of your knowledge show everywhere, also where the caller gives no onAsset (notes, cards)
     Promise.resolve((options.onAsset || assetUrl)(src)).then((url) => { if (url) img.src = url; else img.replaceWith(h('span', { class: 'md-img-missing small', text: `🖼 ${alt || src}` })); }).catch(() => {});
-  } else if (/^https:\/\//i.test(src)) img.src = src;
+  } else if (/^https:\/\//i.test(src) && options.remote === false) return h('a', { href: src, target: '_blank', rel: 'noopener noreferrer', text: `🖼 ${alt || src}` });
+  else if (/^https:\/\//i.test(src)) img.src = src;
   else return h('span', { class: 'md-img-missing small', text: `🖼 ${alt || src}` });
   return img;
 }
@@ -298,16 +375,22 @@ export function parseCite(body) {
 function citation(body, options) {
   const parts = parseCite(body);
   if (!parts.length || !options.cites) return document.createTextNode(`[@${body}]`);
-  const out = h('span', { class: 'md-cite' }, '[');
+  const round = options.citeStyle === 'authoryear';   // (Gies 2012; Coleman 1975, p. 3)
+  const out = h('span', { class: 'md-cite' }, round ? '(' : '[');
   parts.forEach((p, k) => {
     let c = options.cites.get(p.slug);
     if (!c) { c = { n: options.cites.size + 1, target: options.onCite?.(p.slug) || null }; options.cites.set(p.slug, c); }
     if (k) out.append('; ');
-    out.append(h('a', { href: c.target?.href || `#ref-${c.n}`, class: `md-cite-n${c.target ? '' : ' missing'}`, title: c.target?.label || p.slug, text: String(c.n) }));
+    out.append(h('a', { href: c.target?.href || `#ref-${c.n}`, class: `md-cite-n${c.target ? '' : ' missing'}`, title: c.target?.label || p.slug, text: options.citeLabel?.(p.slug, c.n) || String(c.n) }));
     if (p.at) out.append(`, ${p.at}`);
   });
-  out.append(']');
+  out.append(round ? ')' : ']');
   return out;
+}
+
+// Only the formulas of a short line set, everything else as it stands (the hits of the search, 0.53.1)
+export function withFormulas(text) {
+  return String(text).split(/(\$[^$\n]+?\$)/).map((x, i) => (i % 2 ? typeset(h('span', { class: 'math-inline' }), x.slice(1, -1), false) : x));
 }
 
 export function inline(text, options = {}) {
@@ -328,18 +411,23 @@ export function inline(text, options = {}) {
       frag.append(url ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, inline(m[4], options)) : inline(m[4], options));
     } else if (m[6] != null) frag.append(h('strong', {}, inline(m[6], options)));
     else if (m[7] != null) frag.append(h('em', {}, inline(m[7], options)));
-    else if (m[8] != null) frag.append(typeset(h('span', { class: 'math-inline', title: unmarkTex(m[8]), dataset: { tex: unmarkTex(m[8]) } }), m[8], false));
+    else if (m[8] != null) frag.append(typeset(h('span', { class: 'math-inline', title: unmarkTex(m[8]) }), mathWithRefs(m[8], options.refs, false).tex, false, m[8]));
     else if (m[9] != null) frag.append(h('a', { href: m[9], target: '_blank', rel: 'noopener noreferrer', text: m[9] }));
     else if (m[10] != null) frag.append(spotEl(m[10] === '\uE002', inline(m[11], options)));
     else if (m[13] != null) frag.append(image(m[12], m[13], options));
     else if (m[14] != null) frag.append(citation(m[14], options));
+    else if (m[16] != null) {
+      if (!options.refs) frag.append(m[0]);
+      else frag.append(m[16] === 'label' ? anchor(m[17].trim(), options) : reference(m[16], m[17], options));
+    } else if (m[15] != null) frag.append(typeset(h('span', { class: 'math-inline', title: unmarkTex(m[15]) }), m[15].trim(), false));
   }
   frag.append(text.slice(last));
   return frag;
 }
 
 // A page as Markdown for outside (0.17.0): [@fund] becomes [n](address), and a numbered list of the sources follows.
-export function exportMarkdown(md, onCite, heading = 'Sources') {
+export function exportMarkdown(md, onCite, heading = 'Sources', refs = null) {
+  if (refs && hasRefs(md)) md = writeRefs(md, refs);
   const order = new Map();
   const fenced = String(md).split(/(^```[\s\S]*?^```)/m);
   const body = fenced.map((part, k) => (k % 2 ? part : part.replace(/\[@([^\]\n]+)\]/g, (all, inner) => {

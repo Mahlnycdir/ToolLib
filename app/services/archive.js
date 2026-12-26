@@ -13,7 +13,7 @@
 // The built-in skills and collections live here in the same shape as the files; a file with the same id replaces one.
 // Everything here reads the index (search.js) and a few files; nothing draws.
 import { KNOWLEDGE, exists } from './storage.js';
-import { parseNode, readNodeText, setField, removeField, slugify, writeNode, yamlValue } from './nodes.js';
+import { createNode, editNode, parseNode, readNodeText, setField, removeField, slugify, writeNode, yamlValue } from './nodes.js';
 import { allNodes, nodeBySlug, onNodesChange, refreshNode } from './search.js';
 import { noteChange } from './sync.js';
 import { announce } from './channel.js';
@@ -281,7 +281,6 @@ const partYaml = (p) => `  - { key: ${JSON.stringify(p.key)}, kind: ${JSON.strin
 export async function createCollection({ title, title_de = '', color = 'teal', skills = [], fields = [], description = '', state = 'active', origin = null, by = 'you' }) {
   const t = String(title || '').trim();
   if (!t) throw new Error('no-title');
-  const path = await freePath(DIR, t);
   const head = [
     '---', 'type: collection', `title: ${JSON.stringify(t)}`, title_de ? `title_de: ${JSON.stringify(title_de)}` : null,
     `color: ${COLORS.includes(color) ? color : 'teal'}`, `skills: ${yamlValue(skills)}`,
@@ -290,13 +289,11 @@ export async function createCollection({ title, title_de = '', color = 'teal', s
     origin?.project ? `origin: { project: ${JSON.stringify(origin.project)}, by: ${JSON.stringify(origin.by || by)} }` : null,
     `source: ${by === 'claude' ? 'claude' : 'you'}`, by === 'claude' ? 'verified: false' : null, `created: ${today()}`, '---',
   ].filter((x) => x !== null);
-  await writeNode(path, `${head.join('\n')}\n\n${String(description || '').trim()}\n`);
-  return written(path);
+  return written(await createNode(() => freePath(DIR, t), `${head.join('\n')}\n\n${String(description || '').trim()}\n`));
 }
 
 export async function acceptCollection(path) {
-  const text = await readNodeText(path);
-  await writeNode(path, setField(removeField(text, 'verified'), 'state', 'active'));
+  await editNode(path, (text) => setField(removeField(text, 'verified'), 'state', 'active'));
   await refreshNode(path); await noteChange(path, 'edited'); announce([path]); cache = null;
 }
 
@@ -341,35 +338,35 @@ export function entryText(arc, col, title, values, { fromTool = '', lang = 'en' 
 export async function createEntry(arc, col, title, values, opts = {}) {
   const t = String(title || '').trim();
   if (!t) throw new Error('no-title');
-  const path = await freePath(`${DIR}/${col.id}`, t);
-  await writeNode(path, entryText(arc, col, t, values, opts));
-  return written(path);
+  return written(await createNode(() => freePath(`${DIR}/${col.id}`, t), entryText(arc, col, t, values, opts)));
 }
+
+// the collections a node names, read from its file (the index may be a moment behind)
+const collectionsIn = (text, path) => { const v = parseNode(text, path).meta.collection; return (Array.isArray(v) ? v : v ? [v] : []).map(String); };
 
 // Puts any node (a card, a snippet, a note …) into a collection, or takes it out again: one line of its head.
 export async function addToCollection(path, colId) {
-  const d = allNodes().find((x) => x.path === path);
-  const now = d ? d.collection || [] : [];
-  if (now.includes(colId)) return false;
-  const text = await readNodeText(path);
-  await writeNode(path, setField(text, 'collection', yamlValue([...now, colId])));
+  const { changed } = await editNode(path, (text) => {
+    const now = collectionsIn(text, path);
+    return now.includes(colId) ? null : setField(text, 'collection', yamlValue([...now, colId]));
+  });
+  if (!changed) return false;
   await refreshNode(path); await noteChange(path, 'edited'); announce([path]);
   return true;
 }
 export async function removeFromCollection(path, colId) {
-  const d = allNodes().find((x) => x.path === path);
-  const rest = (d?.collection || []).filter((x) => x !== colId);
-  const text = await readNodeText(path);
-  await writeNode(path, rest.length ? setField(text, 'collection', yamlValue(rest)) : removeField(text, 'collection'));
+  await editNode(path, (text) => {
+    const rest = collectionsIn(text, path).filter((x) => x !== colId);
+    return rest.length ? setField(text, 'collection', yamlValue(rest)) : removeField(text, 'collection');
+  });
   await refreshNode(path); await noteChange(path, 'edited'); announce([path]);
   return true;
 }
 
 // 0.48: how many of a thing you have at home (the stock); 0 or less takes the line away.
 export async function setHave(path, n) {
-  const text = await readNodeText(path);
   const v = Math.max(0, Math.round(Number(n) || 0));
-  await writeNode(path, v > 0 ? setField(text, 'have', String(v)) : removeField(text, 'have'));
+  await editNode(path, (text) => (v > 0 ? setField(text, 'have', String(v)) : removeField(text, 'have')));
   await refreshNode(path); await noteChange(path, 'edited'); announce([path]);
   return v;
 }
@@ -396,8 +393,8 @@ export async function keepCollected({ id, title, table, pages = [], project = ''
   let text = entryText(arc, col, title, values, { fromTool: 'collect' });
   text = text.replace('\nsource: you', `\nquery: ${JSON.stringify(String(id || ''))}\nsource: you`);
   const old = allNodes().find((d) => d.type === 'item' && (d.collection || []).includes('data') && d.path.startsWith(`${DIR}/data/`) && d.title === String(title).trim());
-  const path = old?.path || await freePath(`${DIR}/data`, title);
-  await writeNode(path, text);
+  const path = old?.path || await createNode(() => freePath(`${DIR}/data`, title), text);
+  if (old) await writeNode(path, text);
   await refreshNode(path); await noteChange(path, old ? 'edited' : 'added'); announce([path]); cache = null;
   if (project) {
     const { addToProject } = await import('./projects.js');

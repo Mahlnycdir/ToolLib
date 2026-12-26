@@ -12,6 +12,7 @@
 //
 // For Python readers: the open project is read from its file (loadProject); the others come from the index
 // (their summaries carry their steps), so the panel stays quick with several projects.
+import { follow } from '../services/follow.js';
 import { h, toast, actionSheet, savePref, redrawInPlace } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
@@ -39,7 +40,7 @@ export function pultWidget(args) {
   let shownOpen = '';
   const build = () => host.replaceChildren(pultBox({ ...args, openPath: shownOpen, setOpen: (p) => { shownOpen = p; build(); } }));
   build();
-  const stop = onFocusChange(() => { if (!host.isConnected) { stop(); return; } if (host.contains(document.activeElement) && document.activeElement.matches('input, textarea')) return; build(); });
+  follow(onFocusChange, host, () => { if (host.contains(document.activeElement) && document.activeElement.matches('input, textarea')) return; build(); });
   return host;
 }
 
@@ -158,8 +159,7 @@ function pultBox({ go, openPath, setOpen }) {
   drawOpen();
   drawOthers();
   // the panel follows the files: a step ticked on the phone, a project changed in another window
-  const stop = onNodesChange((paths) => {
-    if (!box.isConnected) { stop(); return; }
+  follow(onNodesChange, box, (paths) => {
     if (box.contains(document.activeElement) && document.activeElement.matches('input, textarea')) return;
     if (paths === null || paths.includes(open.path)) drawOpen();
     drawOthers();

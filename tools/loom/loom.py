@@ -18,12 +18,14 @@ Only the Python standard library. Usage (python3 loom.py --help for all):
   step <project> set N[.M] STATUS        step <project> rename N[.M] TEXT
   link <project> <slug>... [--section ID]        source <project> TITLE URL
   check [paths…]                 checks what changed (or the given files)
+  propose <project|-> <file.json|->   proposals ENTE accepts in Loom (0.54): writes proposals/<id>.json, nothing else
+  sources <project|-> <file.bib|->    a list of works to cite as one proposal (0.56): Loom looks each one up, he ticks
   commit MESSAGE [--all]         commits what this session's loom.py wrote, with Loom-Update trailers (no push)
 """
 import argparse, datetime, hashlib, json, os, re, socket, subprocess, sys, unicodedata
 from pathlib import Path
 
-VERSION = '0.47.0'
+VERSION = '0.54.0'
 CARD_DIRS = {'formula': 'formulas', 'definition': 'formulas', 'theorem': 'formulas', 'convention': 'conventions',
              'topic': 'topics', 'term': 'terms', 'snippet': 'snippets', 'recipe': 'recipes',
              'calc': 'calcs', 'stuck': 'stuck'}   # 0.47: Rechnung, Hänger (the app's reader-cards.js uses the same folders)
@@ -37,7 +39,10 @@ STATUS_MARK = {'open': ' ', 'next': '!', 'wait': '>', 'done': 'x'}
 MARK_STATUS = {' ': 'open', '!': 'next', '>': 'wait', 'x': 'done', 'X': 'done'}
 STEP_LINE = re.compile(r'^- \[([ xX!>])\] (.*)$')
 SUB_LINE = re.compile(r'^[ \t]{2,}- \[([ xX!>])\] (.*)$')
-WRITABLE = ('nodes/', 'notes/', 'libraries/', 'projects/')
+WRITABLE = ('nodes/', 'notes/', 'libraries/', 'projects/', 'proposals/')
+# 0.54: what each kind of proposal needs (Loom checks the rest; app/services/proposals.js knows the same kinds)
+PROPOSALS = {'card': ('title', 'text'), 'calc': ('title', 'text'), 'note': ('text',), 'append': ('target', 'text'), 'step': ('title',),
+             'attach': ('cards',), 'section': ('title',), 'thread': ('cards',), 'merge': ('threads',), 'link': ('target', 'links'), 'query': ('title', 'query'), 'works': ()}
 TODAY = datetime.date.today().isoformat()
 
 
@@ -310,9 +315,12 @@ def body_arg(v):
         return ''
     if v == '-':
         return sys.stdin.read()
-    p = Path(v).expanduser()
-    if p.exists():
-        return p.read_text('utf-8')
+    try:
+        p = Path(v).expanduser()
+        if p.exists():
+            return p.read_text('utf-8')
+    except (OSError, RuntimeError):
+        pass   # 0.54: too long for a file name, so it is the text
     return v   # the text itself
 
 
@@ -680,6 +688,71 @@ def cmd_source(a):
     print(f'~ {proj["path"]}: source added')
 
 
+def proposal_problems(items, idx):
+    if not isinstance(items, list) or not items:
+        return ['no proposals']
+    out = []
+    for i, p in enumerate(items, 1):
+        kind = p.get('kind') if isinstance(p, dict) else None
+        if kind not in PROPOSALS:
+            out.append(f'{i}: kind must be one of {", ".join(PROPOSALS)}')
+            continue
+        out += [f'{i} ({kind}): "{f}" is missing' for f in PROPOSALS[kind] if not p.get(f)]
+        for f in ('links', 'derived_from', 'uses', 'proves', 'cards'):
+            out += [f'{i} ({kind}): {f}: unknown "{s}"' for s in p.get(f) or [] if s not in idx.nodes]
+        for f in ('topic', 'target'):
+            if p.get(f) and p[f] not in idx.nodes:
+                out.append(f'{i} ({kind}): {f}: unknown "{p[f]}"')
+        if kind == 'works':
+            works = p.get('works')
+            if not str(p.get('text') or '').strip() and not (isinstance(works, list) and works):
+                out.append(f'{i} (works): "works" (a list) or "text" (BibTeX, DOIs, lines) is missing')
+            for w in works if isinstance(works, list) else []:
+                if not isinstance(w, dict) or not (w.get('title') or w.get('doi') or w.get('arxiv')):
+                    out.append(f'{i} (works): each work needs a title, a doi or an arxiv number')
+        if kind in ('card', 'calc'):
+            for f in ('text', 'text_de'):
+                if str(p.get(f) or '').count('$$') % 2:
+                    out.append(f'{i} ({kind}): a formula in {f} is not closed ($$)')
+        if kind == 'card':
+            if p.get('type') not in ('formula', 'definition', 'theorem', 'term'):
+                out.append(f'{i} (card): type must be formula, definition, theorem or term')
+            if not p.get('title_de') or not p.get('text_de'):
+                out.append(f'{i} (card): title_de and text_de are missing')
+            for f in ('problems', 'problems_de'):
+                if len(p.get(f) or []) < 4:
+                    out.append(f'{i} (card): at least 4 {f}')
+    return out
+
+
+def cmd_sources(a):
+    """A .bib file or a list of works as one proposal: Loom looks them up and ENTE ticks which ones to keep."""
+    text = body_arg(a.list).strip()
+    if not text:
+        raise LoomError('the list is empty')
+    if '\n' not in text and re.search(r'\.(bib|bbl|tex|txt)$', text, re.I):
+        raise LoomError(f'no such file: {text}')
+    if len(text) > 200000:
+        raise LoomError('the list is too long (200 000 characters at most): split it')
+    a.spec = json.dumps({'kind': 'works', 'title': a.title, 'text': text})
+    cmd_propose(a)
+
+
+def cmd_propose(a):
+    k = knowledge_dir(a.knowledge)
+    idx = Index(k)
+    spec = json.loads(body_arg(a.spec))
+    items = spec if isinstance(spec, list) else [spec]
+    project = '' if a.project == '-' else idx.project(a.project)['slug']
+    problems = proposal_problems(items, idx)
+    if problems:
+        raise LoomError('not written: ' + '; '.join(problems))
+    now = datetime.datetime.now()
+    name = f'proposals/{now:%Y%m%d-%H%M%S}-{hashlib.sha1(json.dumps(items).encode()).hexdigest()[:6]}.json'
+    write(k, name, json.dumps({'at': f'{now:%Y-%m-%d %H:%M}', 'from': a.origin[:80], 'project': project, 'proposals': items}, ensure_ascii=False, indent=1))
+    print(f'+ {name}: {len(items)} proposal(s); nothing is made until ENTE accepts them in Loom (Heute)')
+
+
 def changed_files(k):
     out = git(k, 'status', '--porcelain=v1', '--untracked-files=all', check=False)
     files = []
@@ -687,7 +760,7 @@ def changed_files(k):
         p = line[3:].strip().strip('"')
         if ' -> ' in p:
             p = p.split(' -> ')[1]
-        if p.startswith(WRITABLE) and p.endswith('.md'):
+        if p.startswith(WRITABLE) and p.endswith('.json' if p.startswith('proposals/') else '.md'):
             files.append(p)
     return files
 
@@ -698,6 +771,11 @@ def check_file(k, idx, rel):
         text = read(k, rel)
     except OSError:
         return []   # deleted
+    if rel.startswith('proposals/'):
+        try:
+            return [f'{rel}: {x}' for x in proposal_problems(json.loads(text).get('proposals'), idx)]
+        except (ValueError, AttributeError) as e:
+            return [f'{rel}: not readable: {e}']
     head, body = split_front(text)
     if head is None:
         return [f'{rel}: no front matter']
@@ -816,6 +894,8 @@ def main(argv=None):
     p.add_argument('--sub', type=int, help='add as a sub-step of step N'); p.add_argument('--before', type=int, help='add in front of step N'); p.add_argument('--status', default='open', choices=list(STATUS_MARK)); p.set_defaults(fn=cmd_step)
     p = sub.add_parser('link'); p.add_argument('project'); p.add_argument('slugs', nargs='+'); p.add_argument('--section'); p.set_defaults(fn=cmd_link)
     p = sub.add_parser('source'); p.add_argument('project'); p.add_argument('title'); p.add_argument('url'); p.set_defaults(fn=cmd_source)
+    p = sub.add_parser('propose'); p.add_argument('project', help='project slug, or - for none'); p.add_argument('spec', help='JSON file, JSON text or - for stdin (one proposal or a list)'); p.add_argument('--from', dest='origin', default='', help='what the chat was about, a few words'); p.set_defaults(fn=cmd_propose)
+    p = sub.add_parser('sources'); p.add_argument('project', help='project slug, or - for none'); p.add_argument('list', help='.bib file, a list (DOI, arXiv number or "author, title" per line) or - for stdin'); p.add_argument('--title', default=''); p.add_argument('--from', dest='origin', default='', help='what the chat was about, a few words'); p.set_defaults(fn=cmd_sources)
     p = sub.add_parser('check'); p.add_argument('paths', nargs='*'); p.set_defaults(fn=cmd_check)
     p = sub.add_parser('commit'); p.add_argument('message'); p.add_argument('--source', default='claude')
     p.add_argument('--all', action='store_true', help="also what other loom.py sessions wrote (still only loom.py's files)"); p.set_defaults(fn=cmd_commit)

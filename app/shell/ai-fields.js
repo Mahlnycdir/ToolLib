@@ -4,7 +4,7 @@
 // than LaTeX. Nothing here is required; an empty field is not written.
 import { h, modal, toast } from '../services/ui.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { pitfallsOf, readNodeText, setAiFields, writeNode } from '../services/nodes.js';
+import { editNode, pitfallsOf, setAiFields } from '../services/nodes.js';
 import { refreshNode } from '../services/search.js';
 import { noteChange } from '../services/sync.js';
 import { announce } from '../services/channel.js';
@@ -55,10 +55,8 @@ export async function editAiFields(path, d, node, lang = getLang()) {
     actions: [{ label: t('action.cancel'), value: null }, { label: t('action.save'), kind: 'primary', value: () => form.read() }],
   });
   if (!values) return false;
-  const text = await readNodeText(path);
-  const next = setAiFields(text, lang, values);
-  if (next === text) return false;
-  await writeNode(path, next);
+  const { changed } = await editNode(path, (text) => setAiFields(text, lang, values));
+  if (!changed) return false;
   await refreshNode(path);
   await noteChange(path, 'edited');
   announce([path]);

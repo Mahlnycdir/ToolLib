@@ -19,12 +19,13 @@
 //
 // For Python readers: loadStart() reads and parses the file (like yaml.safe_load plus a few checks); every change
 // goes through changeStart(fn), which reads the text, lets fn return a new text, and writes it only if it differs.
-import { KNOWLEDGE, exists, readText, writeFile } from './storage.js';
+import { KNOWLEDGE, editFile, exists, readText } from './storage.js';
 import { parseNode, removeField, setField, yamlValue } from './nodes.js';
 import { noteChange } from './sync.js';
 import { post, onAnnounce } from './channel.js';
 import { onNodesChange } from './search.js';
-import { blocksOf, cleanConfig, widgetList, wideList, withConfig, withContent, withoutBlock } from './widget-store.js';
+import { cleanPart, putPart } from './md-parts.js';
+import { blocksOf, cleanConfig, contentPart, widgetList, wideList, withConfig, withContent, withoutBlock } from './widget-store.js';
 import { THEMES, isTheme } from './paths.js';
 import { adoptFocusOrder, onFocusOrderSave } from './projects.js';
 
@@ -115,12 +116,9 @@ export async function loadStart() {
 
 // fn(text, start) → new text or null (nothing to do). Tells the sync, other windows and this window.
 async function changeStart(fn) {
-  const had = await exists(FILE);
-  const text = had ? await readText(FILE) : BLANK;
-  const next = fn(withMarker(text), parse(text));
-  if (next == null || next === text) return false;
-  await writeFile(FILE, next);
-  cache = parse(next);
+  const { changed, had, text } = await editFile(FILE, (now) => { const s = now ?? BLANK; return fn(withMarker(s), parse(s)); });
+  if (!changed) return false;
+  cache = parse(text);
   await noteChange(START_FILE, had ? 'edited' : 'added');
   post({ kind: 'start' });
   for (const f of listeners) f();
@@ -178,7 +176,12 @@ onFocusOrderSave(setFocusField);
 // a new building block: its config, then its place at the end of the widgets
 export const addStartBlock = (id, cfg) => changeStart((text, s) => setField(withConfig(text, id, cfg, ['pult', 'wide', 'widgets', ...AFTER]), 'widgets', yamlValue([...s.widgets, id]), AFTER));
 export const saveStartBlock = (id, cfg) => changeStart((text) => withConfig(text, id, cfg, ['pult', 'wide', 'widgets', ...AFTER]));
-export const saveStartContent = (id, body) => changeStart((text) => withContent(text, id, body));
+// base: the content you began with; what changed elsewhere meanwhile is merged in (0.49.1) → { text, changed, merged }
+export async function saveStartContent(id, body, base = null) {
+  let text = '';
+  const changed = await changeStart((file) => { const r = putPart(file, contentPart(id), body, base); text = r.text; return r.next; });
+  return { text, changed, merged: text !== cleanPart(body) };
+}
 export const removeStartWidget = (id) => changeStart((text, s) => {
   let next = setField(text, 'widgets', yamlValue(s.widgets.filter((x) => x !== id)), AFTER);
   if (s.size[id]) { const size = { ...s.size }; delete size[id]; next = setField(next, 'size', JSON.stringify(size), ['widgets', ...AFTER]); }

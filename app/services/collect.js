@@ -24,7 +24,7 @@
 // and kept to, and requests to one site keep a distance (fetchPage keeps one per host, this file one more second).
 // For Python readers: runQuery is a loop over pages with re.finditer per variable; the formulas are compiled once
 // (plot.js compile, like the scratch pad) and called with the numbers of each row.
-import { KNOWLEDGE, exists, listTree, readText, removeFile, writeFile } from './storage.js';
+import { KNOWLEDGE, editFile, exists, listTree, readText, removeFile } from './storage.js';
 import { noteChange } from './sync.js';
 import { canWebSearch, fetchPage, webSearch } from './research.js';
 import { normalizeLink, parseRobots, robotsAllows, sameSite, scopeFor, isPdfUrl, skipByName } from './crawl.js';
@@ -114,12 +114,12 @@ async function freeId(title) {
 export async function saveQuery(q0) {
   const q = cleanQuery(q0);
   if (!q.title) q.title = q.where.search || hostOf(q.where.pages[0]) || 'Abfrage';
-  if (!q.id) q.id = await freeId(q.title);
-  const file = `${KNOWLEDGE}/${fileOf(q.id)}`;
-  const had = await exists(file);
-  const text = `${JSON.stringify(q, null, 1)}\n`;
-  if (had && (await readText(file).catch(() => '')) === text) return q;
-  await writeFile(file, text);
+  let r;
+  if (q.id) r = await editFile(`${KNOWLEDGE}/${fileOf(q.id)}`, () => `${JSON.stringify(q, null, 1)}\n`);
+  // a new one never takes a name that another one got in the same moment
+  else do { q.id = await freeId(q.title); r = await editFile(`${KNOWLEDGE}/${fileOf(q.id)}`, (now) => (now == null ? `${JSON.stringify(q, null, 1)}\n` : null)); } while (!r.changed);
+  if (!r.changed) return q;
+  const { had } = r;
   await noteChange(fileOf(q.id), had ? 'edited' : 'added');
   cache = null;
   await listQueries();

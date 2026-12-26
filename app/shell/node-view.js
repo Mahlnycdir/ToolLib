@@ -1,17 +1,20 @@
 // Reading the knowledge: the view of one node and the Python cheatsheet with all snippets.
+import { follow } from '../services/follow.js';
 import { pageHead } from './views.js';
 import { diagramFor, loopDiagramBox } from './loop-diagram.js';
 import { h, toast, copyText, confirmDialog } from '../services/ui.js';
 import { loadPref, savePref } from '../services/prefs.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { getNode, isOwn, languageName, localize, readNodeText, replaceBlock, runParts, setVerified, sourcesOf, summary, titleOf, writeNode } from '../services/nodes.js';
-import { allNodes, bestProblem, indexState, nodeByPath, nodeBySlug, onIndexChange, refreshNode, searchNodes, searchDetailed, searchScope, rememberPick } from '../services/search.js';
-import { scopeChips } from './scope-chips.js';
+import { editNode, getNode, isOwn, languageName, localize, remoteOk, replaceBlock, runParts, setVerified, sourcesOf, summary, titleOf } from '../services/nodes.js';
+import { allNodes, indexState, nodeByPath, nodeBySlug, onIndexChange, refreshNode, rememberPick } from '../services/search.js';
+import { filterBar, whyLine } from './filter-bar.js';
 import { searchNote } from './search-note.js';
 import { githubRepo, isConfigured, noteChange, repoUrl } from '../services/sync.js';
 import { moduleOfType, paintAccent } from './modules.js';
-import { renderMarkdown } from './markdown.js';
+import { renderMarkdown, wantAnchor, showWanted } from './markdown.js';
+import { bookContext } from '../services/cite-text.js';
+import { bookStyle, citeOf } from '../services/pdf-style.js';
 import { runControls } from './run-panel.js';
 import { CARD_TYPES, cardSections, topicChips } from './formulary.js';
 import { aiSection, editAiFields } from './ai-fields.js';
@@ -89,11 +92,12 @@ async function takeOver(path, which, code) {
   const ok = await confirmDialog(t('run.takeOver.title'), t(which === 'code' ? 'run.takeOver.code' : 'run.takeOver.check'), { okLabel: t('run.takeOver.ok') });
   if (!ok) return false;
   try {
-    const text = await readNodeText(path);
-    const next = replaceBlock(text, which, code);
-    if (next == null) throw new Error('no code block');
-    if (next !== text) {
-      await writeNode(path, next);
+    const { changed } = await editNode(path, (text) => {
+      const next = replaceBlock(text, which, code);
+      if (next == null) throw new Error('no code block');
+      return next;
+    });
+    if (changed) {
       await refreshNode(path);
       await noteChange(path, 'edited');
     }
@@ -314,7 +318,19 @@ export async function renderNode(main, path, ctx) {
   // Body in the chosen language; the spots of an open convention show what you picked. A path (0.30.0) shows its
   // steps instead, each with its task and check (path-view.js).
   if (d.type === 'path' && !node.error) box.append(pathSection(node, { go }));
-  else box.append(renderMarkdown(localize(choices ? markSpots(node.body, choices.pick) : node.body, lang), { onCopy: (text) => copyWithToast(text), onNodeLink }));
+  else {
+    // 0.56.0: a page of a book has the numbers and names its PDF has; texts of others keep their \\ref as it stands
+    let more = d.type === 'clip' || d.type === 'research' ? { refs: null } : {};
+    if (libInfo && d.type === 'page') {
+      const libNode = await getNode(libInfo.path).catch(() => null);
+      const book = await bookContext(libInfo, { style: citeOf(bookStyle(libNode?.meta)), lang }).catch(() => null);
+      if (!isCurrent()) return;
+      if (book) more = { ...book.options({ slug: d.slug, body: node.body }), onCite: (slug) => { const x = nodeBySlug(slug); return x ? { href: nodeHref(x.path), label: nodeTitle(x, lang) } : null; }, onRef: (e) => { wantAnchor(e); go(nodeHref(e.path)); } };
+    }
+    const text = renderMarkdown(localize(choices ? markSpots(node.body, choices.pick) : node.body, lang), { onCopy: (x) => copyWithToast(x), onNodeLink, remote: remoteOk(node), ...more });
+    box.append(text);
+    showWanted(path, text);
+  }
 
   // 0.36: a loop integral shows its diagram, with the TikZ code to copy
   const diagram = CARD_TYPES.has(d.type) ? diagramFor(d.slug, node.meta) : null;
@@ -396,7 +412,9 @@ export function renderCheatsheet(main, mod, { go }) {
   // groups (0.19.0): one tap shows only that group; remembered on this device, hidden while you search
   let only1 = loadPref('cheatsheet.group', '');
   const groupChips = h('div', { class: 'lang-chips group-chips', role: 'group', 'aria-label': t('cheatsheet.groups') });
-  main.append(head, h('div', { class: 'filter-row' }, iconEl('search'), input), langs, groupChips, h('div', { class: 'cheat-bar' }, tools, newBtn), list);
+  // 0.52.0: the filter of every search; language, group and checked have their own rows here
+  const bar = filterBar({ place: 'cheatsheet', facets: ['source', 'has'], onChange: () => draw() });
+  main.append(head, h('div', { class: 'filter-row' }, iconEl('search'), input), bar.el, langs, groupChips, h('div', { class: 'cheat-bar' }, tools, newBtn), list);
   let allGroups = false;   // 0.39.0: all groups shown, or the most used
   function drawGroups(all) {
     const count = {};
@@ -441,8 +459,7 @@ export function renderCheatsheet(main, mod, { go }) {
   const wanted = (d) => !checking || show === 'all' || (show === 'open' ? !d.verified : d.verified);
   const lead = (d) => {
     const q = input.value.trim();
-    const problem = q ? bestProblem(d, q, getLang()) : '';
-    return problem ? t('commandbar.solves', { problem }) : nodeLead(d);
+    return (q && whyLine(d, q)) || nodeLead(d);
   };
   const row = (d) => h('div', { class: 'snip-row' },
     h('a', { class: 'snip-main', href: nodeHref(d.path), onclick: () => pick(d) },
@@ -485,12 +502,11 @@ export function renderCheatsheet(main, mod, { go }) {
       return;
     }
     const q = input.value.trim();
-    if (q) {
-      const { hits, note } = searchDetailed(q, { limit: 200, scope: searchScope(), filter: (d) => inCheatsheet(d) && wanted(d) && inLang(d) });
-      list.append(scopeChips(() => draw(), 'cs-scope'));   // 0.44.2
-      const how = searchNote(note);
+    const { hits, note, on } = bar.find(q, { limit: q ? 200 : Infinity, filter: (d) => inCheatsheet(d) && wanted(d) && inLang(d) && (q || !only1 || (d.group || 'other') === only1) });
+    if (q || on) {
+      const how = note && searchNote(note);
       if (how) list.append(how);
-      list.append(hits.length ? h('div', { class: 'card snip-card' }, hits.map(row)) : h('p', { class: 'muted', text: t('cheatsheet.none') }));
+      list.append(hits.length ? h('div', { class: 'card snip-card' }, hits.map(row)) : bar.none(t('cheatsheet.none')));
       return;
     }
     const byTitle = (a, b) => nodeTitle(a).localeCompare(nodeTitle(b));
@@ -518,7 +534,7 @@ export function renderCheatsheet(main, mod, { go }) {
     try { history.replaceState({ ...(history.state || {}), cheatFilter: input.value }, ''); } catch { /* ignore */ }
     draw();
   });
-  const stop = onIndexChange((s) => { if (!list.isConnected) stop(); else if (!s.building) draw(); });
+  follow(onIndexChange, list, (s) => { if (!s.building) draw(); });
   draw();
 }
 

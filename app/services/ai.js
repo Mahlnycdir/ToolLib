@@ -3,7 +3,7 @@
 // Mac, through the Mac helper) asks what is unclear and proposes steps, sub-steps, pages, cards, sources and links;
 // you change and accept it and Loom writes the project. Claude writes nothing itself; what came from it is marked.
 //
-//   aiState()                       → { reachable, installed, version, busy }   asks the helper (GET /ai)
+//   aiState()                       → { reachable, installed, version, busy, tasks }   asks the helper (GET /ai)
 //   startFromFile(file, { note, web }) → job      the file goes to the helper with a short context (titles only)
 //   loadJob(id) / answerJob(id, answers) / cancelJob(id) → job
 //   pendingJob() / setPending(id)   the job you are in, so a reload or another page finds it again (this device)
@@ -31,7 +31,7 @@ export async function aiState() {
   if (!(await helperReady(undefined, { fresh: true }).catch(() => false))) return { reachable: false, helper: true };
   try {
     const r = await (await helperFetch('/ai')).json();
-    return { reachable: true, helper: true, installed: !!r.installed, version: r.version || '', busy: !!r.busy };
+    return { reachable: true, helper: true, installed: !!r.installed, version: r.version || '', busy: !!r.busy, tasks: Array.isArray(r.tasks) ? r.tasks : [], can: Array.isArray(r.can) ? r.can : [] };
   } catch {
     return { reachable: true, helper: true, installed: false, old: true };   // a helper before 0.41 has no /ai
   }
@@ -56,11 +56,11 @@ export function aiContext(collections = []) {
   };
 }
 
-export async function startFromFile(file, { note = '', web = true, collections = [] } = {}) {
+export async function startFromFile(file, { note = '', web = true, model = '', collections = [] } = {}) {
   if (!file) throw new Error('no-file');
   if (file.size > AI_MAX_BYTES) throw new Error('file-size');
   const data = b64(await file.arrayBuffer());
-  const res = await helperFetch('/ai/start', { method: 'POST', json: { task: 'project-from-file', name: file.name, data, note: String(note).slice(0, 1500), web: !!web, lang: getLang(), context: aiContext(collections) } });
+  const res = await helperFetch('/ai/start', { method: 'POST', json: { task: 'project-from-file', name: file.name, data, note: String(note).slice(0, 1500), web: !!web, model, lang: getLang(), context: aiContext(collections) } });
   const { job } = await res.json();
   setPending(job.id);
   return job;
@@ -112,7 +112,7 @@ export function setStepJob(path, text, id) {
   savePref(STEPS, m);
 }
 
-export async function startStep(p, index, { note = '', web = true, repo = '', subs = true, collections = [] } = {}) {
+export async function startStep(p, index, { note = '', web = true, repo = '', model = '', subs = true, collections = [] } = {}) {
   const s = p.steps[index];
   if (!s) throw new Error('no-step');
   const project = await readNodeText(p.path);
@@ -122,7 +122,7 @@ export async function startStep(p, index, { note = '', web = true, repo = '', su
   }
   const res = await helperFetch('/ai/start', { method: 'POST', json: {
     task: 'step-work', path: p.path, step: { index, text: s.text, subs: (s.subs || []).map((x) => x.text) }, project, notes: p.notes || '', linked,
-    note: String(note).slice(0, 1500), web: !!web, repo: repo || '', subs: !!subs, lang: getLang(), context: { collections: collections.map((c) => ({ id: c.id, title: c.title })) },
+    note: String(note).slice(0, 1500), web: !!web, model, repo: repo || '', subs: !!subs, lang: getLang(), context: { collections: collections.map((c) => ({ id: c.id, title: c.title })) },
   } });
   const { job } = await res.json();
   setStepJob(p.path, s.text, job.id);

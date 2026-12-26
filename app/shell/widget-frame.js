@@ -37,6 +37,11 @@ import { h, actionSheet, confirmDialog, toast, loadPref, savePref } from '../ser
 import { icon } from '../services/icons.js';
 import { t } from '../i18n/i18n.js';
 
+// The boards on the page, to draw one again when its widgets for the phone change. One listener for all: one per board
+// kept every board you had left in memory (0.56.0).
+const regrid = new WeakMap();
+if (typeof window !== 'undefined') window.addEventListener('widgets:phone', (e) => { for (const root of document.querySelectorAll('[data-widget-scope]')) if (root.dataset.widgetScope === e.detail) regrid.get(root)?.(); });
+
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 export const SIZES = ['1x1', '2x1', '1x2', '2x2'];
 const LONG_PRESS = 520;
@@ -175,7 +180,9 @@ export function widgetGrid({ scope, list, sizes = null, wide = [], col = {}, ren
     for (const id of order) {
       const w = id === '+add' ? 1 : Math.min(colsOf(size[id]), cols);
       let x = colsAt[id];
-      if (x == null || cols === 1) {
+      // 0.53.1: also one kept for a wider page (the conversation is open beside it): moved in by force, it lay across two
+      // columns and pushed the others down like stairs
+      if (x == null || cols === 1 || Number(x) + w > cols) {
         // no column of its own: the lowest place where it fits (leftmost when two are equal)
         let best = 0; let bestTop = Infinity;
         for (let c = 0; c + w <= cols; c++) { const top = Math.max(...bottoms.slice(c, c + w)); if (top < bestTop) { best = c; bestTop = top; } }
@@ -377,13 +384,8 @@ export function widgetGrid({ scope, list, sizes = null, wide = [], col = {}, ren
   }
   const opts = { scope, list, sizes, wide, col, render, save, remove, edit, choices, add, arranging, onArrange, tray, phoneHidden };
   const listen = (root) => {
-    const again = (e) => {
-      if (!root.isConnected) { window.removeEventListener('widgets:phone', again); return; }
-      if (e.detail !== scope) return;
-      window.removeEventListener('widgets:phone', again);
-      root.replaceWith(widgetGrid(opts));
-    };
-    window.addEventListener('widgets:phone', again);
+    root.dataset.widgetScope = scope;
+    regrid.set(root, () => root.replaceWith(widgetGrid(opts)));
     return root;
   };
   if (!tray) return listen(area);

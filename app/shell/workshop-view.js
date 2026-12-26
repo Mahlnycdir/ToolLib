@@ -1,10 +1,12 @@
 // The workshop (0.40): the build calculator for every project in which something gets built. The rules and the file
 // format live in services/workshop.js; this file draws and saves.
 //
-//   #/m/workshop                 your builds (cost, what is bought), templates, online tools by kind, build paths
+//   #/m/workshop                 your builds (picture, cost, what is bought), templates, build paths; the online tools
+//                                have their own place since 0.50.0 (online-view.js)
 //   #/m/workshop/new?template=…&project=…   a new build from a template, for a project (or none)
-//   #/n/nodes/builds/<slug>.md   one build: values of its template, parts, materials (with "Get price"), cutting plan
-//                                drawn per board and bar, drawing with measures, shopping list, tools and links
+//   #/n/nodes/builds/<slug>.md   one build: picture and cost on top, below in four tabs (0.50.0) Plan (values, parts,
+//                                materials with "Get price"), Cut (per board and bar, drawing with measures), Sketch,
+//                                Shopping (list, links, online tools)
 //   buildBlockBody(cfg, api)     the widget "Build" on a project or on Start: cost, what is bought, what is still open
 //
 // Everything typed by you is drawn with textContent or as SVG text nodes, never as HTML.
@@ -12,20 +14,25 @@ import { h, toast, confirmDialog, debounce, copyText, modal, promptDialog } from
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { allNodes, nodeByPath, refreshNode, onNodesChange } from '../services/search.js';
-import { getNode, readNodeText, writeNode, setField, removeField, yamlValue, slugify } from '../services/nodes.js';
+import { createNode, editNode, getNode, setField, removeField, yamlValue, slugify } from '../services/nodes.js';
 import { KNOWLEDGE, exists } from '../services/storage.js';
+import { dropDraft, offered, readFields, withdraw, writeDraft } from '../services/drafts.js';
+import { draftLine } from './draft-line.js';
 import { noteChange } from '../services/sync.js';
 import { announce } from '../services/channel.js';
-import { projects, addToProject, removeFromProject, addLink, addProjectBlock, skipAutoLink } from '../services/projects.js';
+import { projects, addToProject, removeFromProject, addProjectBlock, skipAutoLink } from '../services/projects.js';
 import { newBlockId } from '../services/widget-store.js';
 import { pathsOf } from '../services/paths.js';
 import {
-  DIR, KINDS, KIND_ICON, FORMS, TEMPLATES, WORKSHOP_TOOLS, templateById, toolsFor, readBuild, planBuild, shoppingLines,
-  fromTemplate, buildText, withParts, withMaterials, withShopping, withLinks, withSketch, num,
+  DIR, KINDS, KIND_ICON, FORMS, TEMPLATES, WORKSHOP_TOOLS, templateById, readBuild, planBuild, shoppingLines,
+  fromTemplate, buildText, withParts, withMaterials, withShopping, withLinks, withSketch, num, fileNum,
+  asMade, withValues, pictureOf, cutLines,
 } from '../services/workshop.js';
 import { pageHead } from './views.js';
 import { nodeHref } from './node-view.js';
 import { sketchEditor } from './sketch.js';
+import { extLink, pickProject, toolCard, toolName, toolWhat } from './online-view.js';
+import { loadPref, savePref } from '../services/prefs.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 const SVG = 'http://www.w3.org/2000/svg';
@@ -38,8 +45,35 @@ const builds = () => allNodes().filter((d) => d.type === 'build' && !d.conflict)
 const projectOf = (b) => (b.project ? projects().find((p) => p.path === b.project || p.slug === b.project) : null) || projects().find((p) => p.links.includes(b.slug)) || null;
 const nameOf = (x) => (getLang() === 'de' ? x.name_de || x.name : x.name);
 const labelOf = (x) => (getLang() === 'de' ? x.label_de || x.label : x.label);
-const toolWhat = (x) => (getLang() === 'de' ? x.what_de || x.what : x.what);
-const extLink = (url, children, cls = '') => h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', class: cls }, ...children);
+// 0.50.0: a number field you may fill in as you write numbers ("1.299,00", "1.800"): a text field with the number pad,
+// read by num(); when you leave it, it shows what was understood
+const numText = (n) => (getLang() === 'de' ? fileNum(n).replace(/(\.\d{3})0$/, '$1').replace('.', ',') : fileNum(n));
+function numField(attrs, value, onNum) {
+  const inp = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', ...attrs, value: value == null ? '' : numText(value) });
+  const check = () => { const bad = inp.value.trim() !== '' && num(inp.value) == null; inp.classList.toggle('ws-bad', bad); if (bad) inp.setAttribute('aria-invalid', 'true'); else inp.removeAttribute('aria-invalid'); return !bad; };
+  inp.addEventListener('input', () => { check(); onNum(num(inp.value), false); });
+  inp.addEventListener('change', () => { if (check()) inp.value = numText(num(inp.value)); onNum(num(inp.value), true); });
+  return inp;
+}
+// The values of a template as fields and switches; onValue(done): done = you left the field or used a switch
+function valueFields(tpl, values, prefix, onValue) {
+  return tpl.params.map((p) => {
+    const id = `${prefix}-${p.key}`;
+    if (p.yes) {
+      const box = h('input', { type: 'checkbox', id, checked: Number(values[p.key] ?? p.value) > 0 ? true : null });
+      box.addEventListener('change', () => { values[p.key] = box.checked ? 1 : 0; onValue(true); });
+      return h('label', { class: 'set-check ws-param ws-switch', for: id }, box, h('span', { text: labelOf(p) }));
+    }
+    const inp = numField({ class: 'field', id }, values[p.key] ?? p.value, (n, done) => {
+      values[p.key] = n ?? undefined;
+      if (done && n == null) inp.value = numText(p.value);
+      onValue(done);
+    });
+    return h('label', { class: 'set-field ws-param', for: id }, h('span', { class: 'field-label', text: labelOf(p) + (p.unit ? ` (${p.unit})` : '') }), inp);
+  });
+}
+const meter = (done, n) => h('span', { class: 'ws-meter', role: 'img', 'aria-label': t('ws.bought', { done, n }) }, h('span', { style: { width: `${n ? Math.round((done / n) * 100) : 0}%` } }));
+const priceText = (plan) => (plan.items && plan.missingPrices.length < plan.items ? money(plan.total) : t('ws.noPrice'));
 
 async function saved(path, kind = 'edited') { await refreshNode(path); await noteChange(path, kind); announce([path]); }
 async function freePath(title) {
@@ -52,9 +86,8 @@ async function freePath(title) {
 export async function createBuild({ title, kind, template = 'free', values = {}, project = '' }) {
   const tpl = templateById(template) || templateById('free');
   const r = fromTemplate(tpl, values, getLang());
-  const path = await freePath(title);
+  const path = await createNode(() => freePath(title), buildText({ title, kind: kind || tpl.kind, project, template: tpl.id === 'free' ? '' : tpl.id, params: r.params, parts: r.parts, materials: r.materials }));
   skipAutoLink(path);   // a build joins the project you chose, not the one in focus
-  await writeNode(path, buildText({ title, kind: kind || tpl.kind, project, template: tpl.id === 'free' ? '' : tpl.id, params: r.params, parts: r.parts, materials: r.materials }));
   await saved(path, 'added');
   if (project) { const slug = path.split('/').pop().replace(/\.md$/, ''); await addToProject(project, [slug]).catch(() => {}); }
   return path;
@@ -68,30 +101,34 @@ export async function renderWorkshop(main, mod, { go }) {
   const newBtn = h('a', { class: 'btn primary', href: '#/m/workshop/new' }, iconEl('plus'), h('span', { text: t('ws.new') }));
   main.append(pageHead({ kicker: t('ws.count', { n: list.length }), title: t('module.workshop.name'), lead: t('ws.lead'), actions: [newBtn] }));
 
-  // your builds, with cost and how much is bought (each read once)
+  // your builds, with their picture, cost and how much is bought (each read once)
   const grid = h('div', { class: 'ws-builds' });
   main.append(h('section', { class: 'ws-sec' }, h('h2', { class: 'ws-h', text: t('ws.builds') }),
     list.length ? grid : h('p', { class: 'muted', text: t('ws.none') })));
   for (const d of list) {
-    const tile = h('a', { class: 'card ws-build', href: nodeHref(d.path) }, iconEl(KIND_ICON[d.kind] || 'hammer', 'tile'),
-      h('span', { class: 'ws-build-text' }, h('b', { text: d.title }), h('span', { class: 'muted small ws-build-meta', text: t(`ws.kind.${d.kind || 'other'}`) })));
-    grid.append(tile);
+    const pic = h('span', { class: 'ws-pic' }, iconEl(KIND_ICON[d.kind] || 'hammer', 'tile'));
+    const meta = h('span', { class: 'muted small ws-build-meta', text: t(`ws.kind.${d.kind || 'other'}`) });
+    const foot = h('span', { class: 'ws-build-foot' });
+    grid.append(h('a', { class: 'card ws-build', href: nodeHref(d.path) }, pic, h('span', { class: 'ws-build-text' }, h('b', { text: d.title }), meta, foot)));
     getNode(d.path).then((node) => {
       if (!node || node.error) return;
       const b = readBuild(node);
       const p = planBuild(b);
-      const proj = projectOf(b);
-      tile.querySelector('.ws-build-meta').textContent = [t(`ws.kind.${b.kind}`), proj?.title, money(p.total), t('ws.bought', { done: p.done, n: p.items })].filter(Boolean).join(' · ');
+      const svg = pictureSvg(templateById(b.template), b.params);
+      if (svg) pic.replaceChildren(svg);
+      meta.textContent = [t(`ws.kind.${b.kind}`), projectOf(b)?.title].filter(Boolean).join(' · ');
+      if (p.items) foot.replaceChildren(h('span', { class: 'ws-build-sum small' }, h('span', { text: priceText(p) }), h('span', { class: 'muted', text: t('ws.bought', { done: p.done, n: p.items }) })), meter(p.done, p.items));
     }).catch(() => {});
   }
 
   // templates
   main.append(h('section', { class: 'ws-sec' }, h('h2', { class: 'ws-h', text: t('ws.templates') }), h('p', { class: 'muted small', text: t('ws.templates.hint') }),
-    h('div', { class: 'ws-tpls' }, ...TEMPLATES.map((x) => h('a', { class: 'card ws-tpl', href: `#/m/workshop/new?template=${x.id}` }, iconEl(x.icon, 'tile'),
-      h('span', {}, h('b', { text: nameOf(x) }), h('span', { class: 'muted small', text: t(`ws.kind.${x.kind}`) })))))));
+    h('div', { class: 'ws-tpls' }, ...TEMPLATES.map((x) => h('a', { class: 'card ws-tpl', href: `#/m/workshop/new?template=${x.id}` }, h('span', { class: 'ws-pic' }, pictureSvg(x) || iconEl(x.icon, 'tile')),
+      h('span', { class: 'ws-tpl-text' }, h('b', { text: nameOf(x) }), h('span', { class: 'muted small', text: t(`ws.kind.${x.kind}`) })))))));
 
-  // online tools by kind
-  main.append(toolsSection(go));
+  // the online tools live in their own place
+  main.append(h('a', { class: 'card ws-online', href: '#/m/online' }, iconEl('external', 'tile'), h('span', { class: 'ws-tpl-text' }, h('b', { text: t('module.online.name') }),
+    h('span', { class: 'muted small', text: t('ws.online.hint', { list: WORKSHOP_TOOLS.filter((x) => x.use).map((x) => x.name).join(', ') }) }))));
 
   // build paths
   const ways = [...new Set([...pathsOf('craft'), ...pathsOf('printing'), ...pathsOf().filter((d) => (d.tags || []).includes('workshop'))])];
@@ -101,35 +138,6 @@ export async function renderWorkshop(main, mod, { go }) {
   }
 }
 
-function toolsSection() {
-  let kind = 'wood';
-  const chips = h('div', { class: 'ws-kinds', role: 'tablist', 'aria-label': t('ws.tools') });
-  const box = h('div', { class: 'ws-tools' });
-  const draw = () => {
-    chips.replaceChildren(...KINDS.map((k) => {
-      const b = h('button', { type: 'button', class: `chip${k === kind ? ' on' : ''}`, role: 'tab', 'aria-selected': String(k === kind) }, iconEl(KIND_ICON[k]), h('span', { text: t(`ws.kind.${k}`) }));
-      b.addEventListener('click', () => { kind = k; draw(); });
-      return b;
-    }));
-    box.replaceChildren(...toolsFor(kind).map((x) => toolCard(x)));
-  };
-  draw();
-  return h('section', { class: 'ws-sec' }, h('h2', { class: 'ws-h', text: t('ws.tools') }), h('p', { class: 'muted small', text: t('ws.tools.hint') }), chips, box);
-}
-function toolCard(x, { onRemove } = {}) {
-  const hang = h('button', { type: 'button', class: 'btn small' }, iconEl('target'), h('span', { text: t('ws.tool.toProject') }));
-  hang.addEventListener('click', async () => {
-    const p = await pickProject(t('ws.tool.toProject'));
-    if (!p) return;
-    await addLink(p.path, x.name, x.url);
-    toast(t('ws.tool.added', { tool: x.name, project: p.title }), 'ok');
-  });
-  const rm = onRemove ? h('button', { type: 'button', class: 'icon-btn small', title: t('action.remove'), 'aria-label': t('action.remove'), html: icon('close') }) : null;
-  rm?.addEventListener('click', onRemove);
-  return h('div', { class: 'card ws-tool' },
-    extLink(x.url, [iconEl('external'), h('b', { text: x.name })], 'ws-tool-name'),
-    h('span', { class: 'muted small', text: toolWhat(x) }), h('div', { class: 'btn-row' }, hang, rm));
-}
 // 0.47.1: title, kind and project of a build → { title, kind, project } or null
 async function editBuildDialog(b, proj) {
   const title = h('input', { class: 'field', id: 'ws-edit-title', type: 'text', maxlength: '120', value: b.title });
@@ -154,15 +162,6 @@ async function editBuildDialog(b, proj) {
   });
 }
 
-async function pickProject(title, { none = false } = {}) {
-  const list = projects().filter((p) => p.state !== 'done');
-  if (!list.length) { toast(t('ws.noProjects'), 'info', 4000); return null; }
-  const sel = h('select', { class: 'field', id: 'ws-pick-project' }, ...(none ? [h('option', { value: '', text: t('ws.project.none') })] : []), ...list.map((p) => h('option', { value: p.path, text: p.title })));
-  const ok = await modal({ title, body: h('div', { class: 'form' }, h('label', { class: 'field-label', for: 'ws-pick-project', text: t('ws.project') }), sel),
-    actions: [{ label: t('action.cancel'), value: null }, { label: t('action.ok'), value: 'ok', kind: 'primary' }] });
-  return ok === 'ok' ? list.find((p) => p.path === sel.value) || null : null;
-}
-
 // ------------------------------------------------------------------ new build
 function renderNew(main, go) {
   const q = query();
@@ -177,19 +176,19 @@ function renderNew(main, go) {
   const tiles = h('div', { class: 'ws-tpls ws-tpl-pick', role: 'radiogroup', 'aria-label': t('ws.template') });
   const params = h('div', { class: 'ws-params' });
   const preview = h('p', { class: 'muted small ws-preview' });
+  const picture = h('div', { class: 'ws-stage' });
   const values = {};
   const showPreview = () => {
+    const svg = pictureSvg(tpl, values, true);
+    picture.hidden = !svg;
+    picture.replaceChildren(...(svg ? [svg] : []));
     try {
       const r = fromTemplate(tpl, values, getLang());
       preview.textContent = r.parts.length ? t('ws.new.preview', { parts: r.parts.reduce((a, p) => a + p.qty, 0), list: r.parts.slice(0, 6).map((p) => `${p.qty}× ${p.part}`).join(', ') }) : t('ws.new.free');
     } catch { preview.textContent = ''; }
   };
   const drawParams = () => {
-    params.replaceChildren(...tpl.params.map((p) => {
-      const inp = h('input', { class: 'field', id: `ws-p-${p.key}`, type: 'number', step: 'any', inputmode: 'decimal', value: String(values[p.key] ?? p.value) });
-      inp.addEventListener('input', () => { values[p.key] = num(inp.value); showPreview(); });
-      return h('label', { class: 'set-field ws-param', for: `ws-p-${p.key}` }, h('span', { class: 'field-label', text: labelOf(p) + (p.unit ? ` (${p.unit})` : '') }), inp);
-    }));
+    params.replaceChildren(...valueFields(tpl, values, 'ws-p', showPreview));
     showPreview();
   };
   const drawTiles = () => {
@@ -212,8 +211,8 @@ function renderNew(main, go) {
   });
   main.append(h('div', { class: 'card ws-form form' },
     h('label', { class: 'set-field', for: 'ws-title' }, h('span', { class: 'field-label', text: t('ws.title') }), title),
-    h('span', { class: 'field-label', text: t('ws.template') }), tiles,
-    params, preview,
+    h('span', { class: 'field-label ws-tpl-label', text: t('ws.template') }), tiles,
+    h('div', { class: 'ws-try' }, h('div', { class: 'ws-try-values' }, params, preview), picture),
     h('div', { class: 'ws-row2' },
       h('label', { class: 'set-field', for: 'ws-kind' }, h('span', { class: 'field-label', text: t('ws.kind') }), kind),
       h('label', { class: 'set-field', for: 'ws-project' }, h('span', { class: 'field-label', text: t('ws.project') }), project)),
@@ -234,6 +233,10 @@ export async function renderBuild(main, path, ctx) {
   // from the file each time. Before, the page read its state back from the text after every save; typing while a
   // save was under way then went on from the old state and wrote it back, so earlier entries were lost.
   const dirty = new Set();
+  // 0.49.1: every key is kept as a draft until it is in the file (drafts.js)
+  const keepFields = () => { if (dirty.size) writeDraft(path, { text: Object.fromEntries([...dirty].map((k) => [k, b[k]])) }); else dropDraft(path); };
+  const back = readFields(path, b);
+  if (back) { b = { ...b, ...back }; Object.keys(back).forEach((k) => dirty.add(k)); }
   const META = { kerf: (v) => String(v ?? 0), rotate: (v) => (v ? 'true' : 'false'), tools: (v) => yamlValue(v), bought: (v) => yamlValue(v), params: (v) => JSON.stringify(v || {}), project: (v) => JSON.stringify(v || '') };
   const SECTION = { parts: withParts, materials: withMaterials, shopping: withShopping, links: withLinks, sketch: withSketch };
   const flush = debounce(async () => {
@@ -241,16 +244,17 @@ export async function renderBuild(main, path, ctx) {
     const keys = [...dirty];
     dirty.clear();
     try {
-      let x = await readNodeText(path);
-      for (const k of keys) x = SECTION[k] ? SECTION[k](x, b[k]) : setField(x, k, META[k](b[k]));
-      await writeNode(path, x);
-      await saved(path);
+      const { changed } = await editNode(path, (text) => { let x = text; for (const k of keys) x = SECTION[k] ? SECTION[k](x, b[k]) : setField(x, k, META[k](b[k])); return x; });
+      if (changed) await saved(path);
+      keepFields();
     } catch (e) { for (const k of keys) dirty.add(k); toast(String(e.message || e), 'error', 5000); }
   }, 700);
   const change = (patch, now = false) => {
     b = { ...b, ...patch };
     for (const k of Object.keys(patch)) if (SECTION[k] || META[k]) dirty.add(k);
+    keepFields();
     if (patch.parts && sketch) sketch.setParts(b.parts);
+    if (patch.parts) markValues?.();
     redrawResults();
     flush();
     if (now) flush.flush();
@@ -261,7 +265,7 @@ export async function renderBuild(main, path, ctx) {
   window.addEventListener('hashchange', leave, { once: true });
 
   // ---- head
-  const copyBtn = h('button', { type: 'button', class: 'btn' }, iconEl('copy'), h('span', { text: t('ws.copyList') }));
+  const copyBtn = h('button', { type: 'button', class: 'btn small' }, iconEl('copy'), h('span', { text: t('ws.copyList') }));
   copyBtn.addEventListener('click', async () => {
     const lines = shoppingLines(b).filter((x) => !x.done).map((x) => `- ${qtyText(x)} ${x.text}${x.stock && x.form !== 'piece' ? ` (${x.stock})` : ''}${x.cost != null ? ` · ${money(x.cost)}` : ''}${x.url ? ` · ${x.url}` : ''}`);
     const ok = await copyText(`${b.title}\n${lines.join('\n')}\n${t('ws.total')}: ${money(planBuild(b).totalOpen)}`);
@@ -293,11 +297,10 @@ export async function renderBuild(main, path, ctx) {
     if (!v) return;
     try {
       const was = proj?.path || '';
-      let x = await readNodeText(path);
-      x = setField(x, 'title', JSON.stringify(v.title));
-      x = setField(x, 'kind', v.kind);
-      x = v.project ? setField(x, 'project', JSON.stringify(v.project)) : removeField(x, 'project');
-      await writeNode(path, x);
+      await editNode(path, (text) => {
+        const x = setField(setField(text, 'title', JSON.stringify(v.title)), 'kind', v.kind);
+        return v.project ? setField(x, 'project', JSON.stringify(v.project)) : removeField(x, 'project');
+      });
       await saved(path);
       if (v.project !== was) {
         if (was) await removeFromProject(was, b.slug).catch(() => {});
@@ -313,7 +316,9 @@ export async function renderBuild(main, path, ctx) {
     const { askDelete } = await import('./delete-node.js');
     await askDelete(path, { go: ctx.go, title: b.title });
   });
-  main.append(pageHead({ kicker: `${t('module.workshop.name')} · ${t(`ws.kind.${b.kind}`)}${tpl ? ` · ${nameOf(tpl)}` : ''}`, title: b.title, actions: [projBtn, widgetBtn, copyBtn, editBtn, delBtn] }));
+  main.append(pageHead({ kicker: `${t('module.workshop.name')} · ${t(`ws.kind.${b.kind}`)}${tpl ? ` · ${nameOf(tpl)}` : ''}`, title: b.title, actions: [projBtn, widgetBtn, editBtn, delBtn] }));
+  if (offered(path)) main.append(draftLine(async () => { change(offered(path).filed); withdraw(path); await flush.flush(); window.dispatchEvent(new HashChangeEvent('hashchange')); }));
+  if (back) flush();
 
   const sumBox = h('section', { class: 'card ws-sum', 'aria-live': 'polite' });
   const cutBox = h('section', { class: 'card ws-cut' });
@@ -321,25 +326,50 @@ export async function renderBuild(main, path, ctx) {
   const shopBox = h('section', { class: 'card ws-shop' });
   main.append(sumBox);
 
-  // ---- template values
-  if (tpl && tpl.params.length) {
-    const vals = { ...b.params };
-    const grid = h('div', { class: 'ws-params' }, ...tpl.params.map((p) => {
-      const inp = h('input', { class: 'field', id: `wsb-p-${p.key}`, type: 'number', step: 'any', inputmode: 'decimal', value: String(vals[p.key] ?? p.value) });
-      inp.addEventListener('input', () => { vals[p.key] = num(inp.value); });
-      return h('label', { class: 'set-field ws-param', for: `wsb-p-${p.key}` }, h('span', { class: 'field-label', text: labelOf(p) + (p.unit ? ` (${p.unit})` : '') }), inp);
-    }));
-    const again = h('button', { type: 'button', class: 'btn', id: 'ws-recalc' }, iconEl('refresh'), h('span', { text: t('ws.recalc') }));
-    again.addEventListener('click', async () => {
-      if (!(await confirmDialog(t('ws.recalc'), t('ws.recalc.confirm'), { okLabel: t('ws.recalc') }))) return;
-      const r = fromTemplate(tpl, vals, lang);
-      // prices and sources you set stay with materials of the same name
-      const mats = r.materials.map((m) => { const old = b.materials.find((x) => x.material.toLowerCase() === m.material.toLowerCase()); return old ? { ...m, price: old.price, source: old.source, stock: old.stock || m.stock } : m; });
-      change({ params: r.params, parts: r.parts, materials: mats }, true);
-      drawParts(); drawMats();
-    });
-    main.append(h('section', { class: 'card ws-tplbox' }, h('h2', { class: 'ws-h', text: t('ws.values', { name: nameOf(tpl) }) }), grid, h('div', { class: 'btn-row' }, again)));
+  // ---- four tabs instead of one long page (0.50.0); the last one of this build is kept on the device
+  const TABS = ['plan', 'cut', 'sketch', 'buy'];
+  const panels = Object.fromEntries(TABS.map((k) => [k, h('div', { class: `ws-panel ws-panel-${k}`, role: 'tabpanel', id: `ws-panel-${k}`, 'aria-labelledby': `ws-tab-${k}`, hidden: true })]));
+  const tabBtns = Object.fromEntries(TABS.map((k) => [k, h('button', { type: 'button', role: 'tab', id: `ws-tab-${k}`, 'aria-controls': `ws-panel-${k}`, onclick: () => showTab(k) }, h('span', { text: t(`ws.tab.${k}`) }), h('span', { class: 'ws-tab-n muted' }))]));
+  const tabBar = h('div', { class: 'segmented ws-tabs', role: 'tablist', 'aria-label': b.title }, ...TABS.map((k) => tabBtns[k]));
+  tabBar.addEventListener('keydown', (e) => {
+    const at = TABS.findIndex((k) => tabBtns[k] === document.activeElement);
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: TABS.length - 1 }[e.key];
+    if (at < 0 || to == null) return;
+    e.preventDefault();
+    const k = TABS[(to + TABS.length) % TABS.length];
+    showTab(k); tabBtns[k].focus();
+  });
+  function showTab(k) {
+    for (const x of TABS) { const on = x === k; panels[x].hidden = !on; tabBtns[x].classList.toggle('on', on); tabBtns[x].setAttribute('aria-selected', String(on)); tabBtns[x].tabIndex = on ? 0 : -1; }
+    if (k === 'sketch') openSketch();
+    savePref('ws.tab', { path, tab: k });
   }
+  main.append(tabBar, ...TABS.map((k) => panels[k]));
+  let sketch = null;
+  const planMain = h('div', { class: 'ws-plan-main' });
+
+  // ---- template values
+  let markValues = null;
+  if (tpl && tpl.params.length) {
+    // As long as the parts are as the template made them, a new value goes straight in; parts you changed by hand
+    // are only made again after you say so. What you added yourself stays either way.
+    const vals = { ...b.params };   // the fields write into this object, so it stays the same one
+    const again = h('button', { type: 'button', class: 'btn', id: 'ws-recalc' }, iconEl('refresh'), h('span', { text: t('ws.recalc') }));
+    const note = h('p', { class: 'muted small ws-values-note' });
+    const work = () => { change(withValues(b, tpl, vals, lang), true); Object.assign(vals, b.params); drawParts(); drawMats(); mark(); };
+    const differs = () => tpl.params.some((p) => (num(vals[p.key]) ?? p.value) !== (num(b.params[p.key]) ?? p.value));
+    const mark = () => { const free = asMade(b, tpl); again.hidden = free || !differs(); note.textContent = t(free ? 'ws.values.live' : 'ws.values.edited'); };
+    const grid = h('div', { class: 'ws-params' }, ...valueFields(tpl, vals, 'wsb-p', (done) => {
+      if (done && differs() && asMade(b, tpl)) work(); else mark();
+    }));
+    again.addEventListener('click', async () => {
+      if (await confirmDialog(t('ws.recalc'), t('ws.recalc.confirm'), { okLabel: t('ws.recalc') })) work();
+    });
+    markValues = mark;
+    panels.plan.classList.add('two');
+    panels.plan.append(h('section', { class: 'card ws-tplbox' }, h('h2', { class: 'ws-h', text: t('ws.values', { name: nameOf(tpl) }) }), grid, note, again));
+  }
+  panels.plan.append(planMain);
 
   // ---- parts
   const partsBox = h('section', { class: 'card ws-parts' });
@@ -370,21 +400,20 @@ export async function renderBuild(main, path, ctx) {
   };
   const partRow = (p, i) => {
     const cellIn = (key, type = 'text') => {
-      const inp = h('input', { class: 'ws-cell', type, step: type === 'number' ? 'any' : null, inputmode: type === 'number' ? 'decimal' : null, value: p[key] == null ? '' : String(p[key]), 'aria-label': t(`ws.col.${key}`), list: key === 'material' ? 'ws-mats' : null });
-      inp.addEventListener('input', () => {
-        const parts = b.parts.map((x, j) => (j === i ? { ...x, [key]: type === 'number' ? num(inp.value) : inp.value } : x));
-        change({ parts });
-      });
+      const put = (v) => { if ((b.parts[i]?.[key] ?? null) !== v) change({ parts: b.parts.map((x, j) => (j === i ? { ...x, [key]: v } : x)) }); };
+      const inp = type === 'number' ? numField({ class: 'ws-cell', 'aria-label': t(`ws.col.${key}`) }, p[key], put)
+        : h('input', { class: 'ws-cell', type, value: p[key] == null ? '' : String(p[key]), 'aria-label': t(`ws.col.${key}`), list: key === 'material' ? 'ws-mats' : null });
+      if (type !== 'number') inp.addEventListener('input', () => put(inp.value));
       // 0.40.1: a material named here that the table does not know yet gets its row by itself, its form guessed from
       // the measures (length and width: board; only length: batten; neither: piece)
       if (key === 'material') inp.addEventListener('change', () => ensureMaterial(i));
-      return h('td', { class: `ws-c-${key}` }, inp);
+      return h('td', { class: `ws-c-${key}`, 'data-label': t(`ws.col.${key}`) }, inp);
     };
     const rm = h('button', { type: 'button', class: 'icon-btn small', title: t('action.remove'), 'aria-label': t('action.remove'), html: icon('close') });
     rm.addEventListener('click', () => { const parts = b.parts.filter((_, j) => j !== i); change({ parts }); drawParts(); });
-    return h('tr', {}, cellIn('part'), cellIn('qty', 'number'), cellIn('length', 'number'), cellIn('width', 'number'), cellIn('thickness', 'number'), cellIn('material'), cellIn('note'), h('td', {}, rm));
+    return h('tr', {}, cellIn('part'), cellIn('qty', 'number'), cellIn('length', 'number'), cellIn('width', 'number'), cellIn('thickness', 'number'), cellIn('material'), cellIn('note'), h('td', { class: 'ws-c-rm' }, rm));
   };
-  main.append(partsBox);
+  planMain.append(partsBox);
 
   // ---- materials
   const matsBox = h('section', { class: 'card ws-mats' });
@@ -411,8 +440,7 @@ export async function renderBuild(main, path, ctx) {
       form.addEventListener('change', () => upd('form', form.value));
       const stock = h('input', { class: 'ws-cell', value: m.stock, placeholder: t(`ws.stock.${m.form}`), 'aria-label': t('ws.col.stock') });
       stock.addEventListener('input', () => upd('stock', stock.value));
-      const price = h('input', { class: 'ws-cell', type: 'number', step: 'any', inputmode: 'decimal', value: m.price == null ? '' : String(m.price), placeholder: t(`ws.per.${m.form}`), 'aria-label': t('ws.col.price') });
-      price.addEventListener('input', () => upd('price', num(price.value)));
+      const price = numField({ class: 'ws-cell', placeholder: t(`ws.per.${m.form}`), 'aria-label': t('ws.col.price') }, m.price, (n) => { if ((b.materials[i]?.price ?? null) !== n) upd('price', n); });
       const src = h('input', { class: 'ws-cell', type: 'url', value: m.source, placeholder: 'https://…', 'aria-label': t('ws.col.source') });
       src.addEventListener('change', () => { const v = src.value.trim(); if (v && !/^https:\/\//.test(v)) { toast(t('ws.httpsOnly'), 'error'); return; } upd('source', v); });
       const get = h('button', { type: 'button', class: 'icon-btn small ws-getprice', title: t('ws.getPrice'), 'aria-label': t('ws.getPrice'), html: icon('download') });
@@ -423,18 +451,18 @@ export async function renderBuild(main, path, ctx) {
         try {
           const n = await fetchPrice(url);
           if (n == null) toast(t('ws.getPrice.none'), 'info', 5000);
-          else { price.value = String(n); upd('price', n); toast(t('ws.getPrice.ok', { price: money(n) }), 'ok'); }
+          else { price.value = numText(n); upd('price', n); toast(t('ws.getPrice.ok', { price: money(n) }), 'ok'); }
         } catch (e) { toast(t('ws.getPrice.failed', { error: e.message || String(e) }), 'error', 5000); }
         get.disabled = false;
       });
       const rm = h('button', { type: 'button', class: 'icon-btn small', title: t('action.remove'), 'aria-label': t('action.remove'), html: icon('close') });
       rm.addEventListener('click', () => { const mats = b.materials.filter((_, j) => j !== i); change({ materials: mats }); drawMats(); drawParts(); });
-      return h('tr', {}, h('td', {}, name), h('td', {}, form), h('td', {}, stock), h('td', {}, price), h('td', { class: 'ws-c-source' }, src, get), h('td', { class: 'ws-need small', 'data-i': String(i) }), h('td', {}, rm));
+      const td = (key, ...c) => h('td', { class: `ws-m-${key}`, 'data-label': t(`ws.col.${key}`) }, ...c);
+      return h('tr', {}, td('material', name), td('form', form), td('stock', stock), td('price', price), h('td', { class: 'ws-c-source', 'data-label': t('ws.col.source') }, src, get), h('td', { class: 'ws-need small', 'data-i': String(i), 'data-label': t('ws.col.need') }), h('td', { class: 'ws-c-rm' }, rm));
     });
     const add = h('button', { type: 'button', class: 'btn small', id: 'ws-add-mat' }, iconEl('plus'), h('span', { text: t('ws.addMat') }));
     add.addEventListener('click', () => { const mats = [...b.materials, { material: t('ws.newMat'), form: 'sheet', stock: '2500x1250', price: null, source: '' }]; change({ materials: mats }); drawMats(); drawParts(); });
-    const kerf = h('input', { class: 'field ws-small', id: 'ws-kerf', type: 'number', step: '0.5', min: '0', value: String(b.kerf) });
-    kerf.addEventListener('input', () => change({ kerf: num(kerf.value) ?? 0 }));
+    const kerf = numField({ class: 'field ws-small', id: 'ws-kerf' }, b.kerf, (n) => change({ kerf: Math.max(0, n ?? 0) }));
     const rot = h('input', { type: 'checkbox', id: 'ws-rotate', checked: b.rotate ? true : null });
     rot.addEventListener('change', () => change({ rotate: rot.checked }));
     matsBox.replaceChildren(h('h2', { class: 'ws-h', text: t('ws.materials') }), h('p', { class: 'muted small', text: t('ws.materials.hint') }),
@@ -442,26 +470,31 @@ export async function renderBuild(main, path, ctx) {
       h('div', { class: 'ws-opts' }, h('label', { class: 'ws-opt', for: 'ws-kerf' }, h('span', { text: t('ws.kerf') }), kerf), h('label', { class: 'set-check ws-opt', for: 'ws-rotate' }, rot, h('span', { text: t('ws.rotate') }))),
       h('div', { class: 'btn-row' }, add));
   };
-  // ---- the sketch with ruler (0.40.2): parts at true size, a drawn board becomes a part
-  let sketch = null;
+  // ---- the sketch with ruler (0.40.2): parts at true size, a drawn board becomes a part; made when its tab opens
   const sketchBox = h('section', { class: 'card ws-sketch' });
-  sketch = sketchEditor({
-    sketch: b.sketch, parts: b.parts,
-    onChange: (sk) => change({ sketch: sk }),
-    onNewPart: async ({ w, h: hh }) => {
-      const name = await promptDialog(t('sk.asPart'), { label: t('sk.partName'), value: t('sk.partDefault') });
-      if (!name || !name.trim()) return null;
-      const sheet = b.materials.find((m) => m.form === 'sheet');
-      const thick = Number(String(sheet?.material || '').match(/(\d+(?:[.,]\d+)?)\s*mm/)?.[1]?.replace(',', '.')) || null;
-      const part = { part: name.trim(), qty: 1, length: Math.max(w, hh), width: Math.min(w, hh), thickness: thick, material: sheet?.material || '', note: '' };
-      change({ parts: [...b.parts, part] });
-      drawParts();
-      toast(t('sk.partAdded', { name: part.part }), 'ok', 4000);
-      return part.part;
-    },
-  });
-  sketchBox.append(h('h2', { class: 'ws-h', text: t('sk.title') }), h('p', { class: 'muted small', text: t('sk.lead') }), sketch.el);
-  main.append(matsBox, sketchBox, cutBox, drawBox, shopBox);
+  function openSketch() {
+    if (sketch) return;
+    sketch = sketchEditor({
+      sketch: b.sketch, parts: b.parts,
+      onChange: (sk) => change({ sketch: sk }),
+      onNewPart: async ({ w, h: hh }) => {
+        const name = await promptDialog(t('sk.asPart'), { label: t('sk.partName'), value: t('sk.partDefault') });
+        if (!name || !name.trim()) return null;
+        const sheet = b.materials.find((m) => m.form === 'sheet');
+        const thick = Number(String(sheet?.material || '').match(/(\d+(?:[.,]\d+)?)\s*mm/)?.[1]?.replace(',', '.')) || null;
+        const part = { part: name.trim(), qty: 1, length: Math.max(w, hh), width: Math.min(w, hh), thickness: thick, material: sheet?.material || '', note: '' };
+        change({ parts: [...b.parts, part] });
+        drawParts();
+        toast(t('sk.partAdded', { name: part.part }), 'ok', 4000);
+        return part.part;
+      },
+    });
+    sketchBox.append(h('h2', { class: 'ws-h', text: t('sk.title') }), h('p', { class: 'muted small', text: t('sk.lead') }), sketch.el);
+  }
+  planMain.append(matsBox);
+  panels.cut.append(cutBox, drawBox);
+  panels.sketch.append(sketchBox);
+  panels.buy.append(shopBox);
 
   // ---- tools and links
   const toolBox = h('section', { class: 'card ws-toolbox' });
@@ -469,7 +502,7 @@ export async function renderBuild(main, path, ctx) {
     const mine = b.tools.map((id) => WORKSHOP_TOOLS.find((x) => x.id === id)).filter(Boolean);
     const offer = WORKSHOP_TOOLS.filter((x) => !b.tools.includes(x.id)).sort((x, y) => Number(y.kinds.includes(b.kind)) - Number(x.kinds.includes(b.kind)));
     const sel = h('select', { class: 'field', id: 'ws-add-tool', 'aria-label': t('ws.addTool') }, h('option', { value: '', text: t('ws.addTool') }),
-      ...offer.map((x) => h('option', { value: x.id, text: `${x.name} – ${toolWhat(x)}` })));
+      ...offer.map((x) => h('option', { value: x.id, text: `${toolName(x)} – ${toolWhat(x)}` })));
     sel.addEventListener('change', () => { if (!sel.value) return; const list = [...b.tools, sel.value]; change({ tools: list }); drawTools(); });
     const linkTitle = h('input', { class: 'field', id: 'ws-link-title', placeholder: t('ws.link.title') });
     const linkUrl = h('input', { class: 'field', id: 'ws-link-url', type: 'url', placeholder: 'https://…' });
@@ -490,12 +523,15 @@ export async function renderBuild(main, path, ctx) {
       })) : null,
       h('div', { class: 'ws-linkadd' }, linkTitle, linkUrl, addLinkBtn)].filter(Boolean));
   };
-  main.append(toolBox);
+  panels.buy.append(toolBox);
 
   // ---- what is worked out from the tables
   function redrawResults() {
     const plan = planBuild(b);
     drawSummary(plan); drawCut(plan); drawDrawing(plan); drawShop(plan);
+    for (const [k, n] of [['plan', b.parts.length], ['cut', plan.groups.reduce((a, g) => a + (g.sheets?.length || 0) + (g.bars?.length || 0), 0)], ['buy', plan.items - plan.done]]) tabBtns[k].querySelector('.ws-tab-n').textContent = n ? String(n) : '';
+    // screws and the like have no measures, battens no board: those cells step back (on the phone they are left out)
+    partsBox.querySelectorAll('tbody tr').forEach((tr, i) => { const form = b.materials.find((m) => m.material.trim().toLowerCase() === String(b.parts[i]?.material || '').trim().toLowerCase())?.form || ''; tr.dataset.form = form; });
     // what each material is needed for, in its row
     matsBox.querySelectorAll('.ws-need').forEach((td) => {
       const m = b.materials[Number(td.dataset.i)];
@@ -506,31 +542,41 @@ export async function renderBuild(main, path, ctx) {
   }
   function drawSummary(plan) {
     const problems = plan.groups.flatMap((g) => g.problems.map((p) => t(`ws.problem.${p.code}`, { material: g.material, parts: (p.parts || []).join(', ') })));
-    const priced = plan.missingPrices.length < plan.items;
+    const svg = tpl ? pictureSvg(tpl, b.params, true) : null;
     if (plan.loose.length) problems.push(t('ws.problem.loose', { parts: [...new Set(plan.loose.map((p) => p.part || '?'))].join(', ') }));
-    sumBox.replaceChildren(...[
-      h('div', { class: 'ws-sum-row' },
-        h('div', { class: 'ws-big' }, h('span', { class: 'muted small', text: t('ws.total') }), h('b', { text: priced ? money(plan.total) : '–' })),
-        h('div', { class: 'ws-big' }, h('span', { class: 'muted small', text: t('ws.open') }), h('b', { text: priced ? money(plan.totalOpen) : '–' })),
-        h('div', { class: 'ws-big' }, h('span', { class: 'muted small', text: t('ws.shopping') }), h('b', { text: t('ws.bought', { done: plan.done, n: plan.items }) }))),
-      plan.missingPrices.length ? h('p', { class: 'small ws-warn', text: t('ws.missingPrices', { list: plan.missingPrices.join(', ') }) }) : null,
-      ...problems.map((p) => h('p', { class: 'small ws-warn' }, iconEl('warn'), h('span', { text: p })))].filter(Boolean));
+    sumBox.classList.toggle('with-pic', !!svg);
+    sumBox.replaceChildren(...[svg ? h('div', { class: 'ws-stage' }, svg) : null,
+      h('div', { class: 'ws-sum-text' },
+        h('div', { class: 'ws-sum-row' },
+          h('div', { class: 'ws-big' }, h('span', { class: 'muted small', text: t('ws.total') }), h('b', { text: plan.items ? priceText(plan) : '–' })),
+          plan.done ? h('div', { class: 'ws-big' }, h('span', { class: 'muted small', text: t('ws.open') }), h('b', { text: money(plan.totalOpen) })) : null),
+        plan.items ? h('div', { class: 'ws-sum-bought' }, h('span', { class: 'small muted', text: t('ws.bought', { done: plan.done, n: plan.items }) }), meter(plan.done, plan.items)) : h('p', { class: 'muted small', text: t('ws.sum.empty') }),
+        plan.missingPrices.length ? h('p', { class: 'small muted', text: t('ws.missingPrices', { list: plan.missingPrices.join(', ') }) }) : null,
+        ...problems.map((p) => h('p', { class: 'small ws-warn' }, iconEl('warn'), h('span', { text: p }))))].filter(Boolean));
   }
   function drawCut(plan) {
     const parts = [];
+    const put = (wide, ...els) => parts.push(h('div', { class: `ws-cutgroup${wide ? ' wide' : ''}` }, ...els));
     for (const g of plan.groups) {
       if (g.form === 'sheet' && g.sheets) {
         const waste = g.sheets.length ? Math.round((1 - g.area / (g.sheets.length * g.W * g.H)) * 100) : 0;
-        parts.push(h('h3', { class: 'ws-h3', text: t('ws.cut.sheets', { material: g.material, n: g.sheets.length, size: `${mm(g.W)} × ${mm(g.H)}`, waste }) }),
+        put(g.sheets.length > 1, h('h3', { class: 'ws-h3', text: t('ws.cut.sheets', { material: g.material, n: g.sheets.length, size: `${mm(g.W)} × ${mm(g.H)}`, waste }) }),
           h('div', { class: 'ws-sheets' }, ...g.sheets.map((sh, i) => sheetSvg(sh, g.W, g.H, i + 1))));
       } else if (g.form === 'bar' && g.bars) {
-        parts.push(h('h3', { class: 'ws-h3', text: t('ws.cut.bars', { material: g.material, n: g.bars.length, len: mm(g.L) }) }), barsSvg(g.bars, g.L));
+        put(true, h('h3', { class: 'ws-h3', text: t('ws.cut.bars', { material: g.material, n: g.bars.length, len: mm(g.L) }) }), barsSvg(g.bars, g.L));
       } else if (g.form === 'print') {
-        parts.push(h('h3', { class: 'ws-h3', text: t('ws.cut.print', { material: g.material, grams: g.grams, spool: g.spool }) }));
+        put(false, h('h3', { class: 'ws-h3', text: t('ws.cut.print', { material: g.material, grams: g.grams, spool: g.spool }) }));
       }
     }
-    cutBox.replaceChildren(h('h2', { class: 'ws-h', text: t('ws.cut') }), h('p', { class: 'muted small', text: t('ws.cut.hint', { kerf: mm(b.kerf) }) }),
-      ...(parts.length ? parts : [h('p', { class: 'muted', text: t('ws.cut.none') })]));
+    const lines = cutLines(plan);
+    const copyCut = h('button', { type: 'button', class: 'btn small', id: 'ws-copy-cut' }, iconEl('copy'), h('span', { text: t('ws.copyCut') }));
+    copyCut.addEventListener('click', async () => {
+      const text = lines.map((g) => `${g.material}${g.stock ? ` (${g.stock})` : ''}\n${g.parts.map((p) => `- ${p.qty} × ${mmPlain(p.length)}${p.width ? ` × ${mmPlain(p.width)}` : ''} mm  ${p.part}`).join('\n')}`).join('\n\n');
+      const ok = await copyText(`${b.title}\n\n${text}`);
+      toast(t(ok ? 'node.copied' : 'node.copyFailed'), ok ? 'ok' : 'error');
+    });
+    cutBox.replaceChildren(h('div', { class: 'ws-headrow' }, h('h2', { class: 'ws-h', text: t('ws.cut') }), lines.length ? copyCut : ''), h('p', { class: 'muted small', text: t('ws.cut.hint', { kerf: mm(b.kerf) }) }),
+      ...(parts.length ? [h('div', { class: 'ws-cuts' }, ...parts)] : [h('p', { class: 'muted', text: t('ws.cut.none') })]));
   }
   function drawDrawing(plan) {
     const seen = new Set();
@@ -568,25 +614,59 @@ export async function renderBuild(main, path, ctx) {
         h('span', { class: 'ws-shop-cost', text: money(x.cost) }), x.url ? extLink(x.url, [iconEl('external')], 'icon-btn small') : null, rm);
     }));
     const what = h('input', { class: 'field', id: 'ws-extra', placeholder: t('ws.extra.hint') });
-    const qty = h('input', { class: 'field ws-small', id: 'ws-extra-qty', type: 'number', min: '1', step: 'any', value: '1', 'aria-label': t('ws.col.qty') });
-    const price = h('input', { class: 'field ws-small', id: 'ws-extra-price', type: 'number', step: 'any', placeholder: '€', 'aria-label': t('ws.col.price') });
+    const qty = numField({ class: 'field ws-small', id: 'ws-extra-qty', 'aria-label': t('ws.col.qty') }, 1, () => {});
+    const price = numField({ class: 'field ws-small', id: 'ws-extra-price', placeholder: '€', 'aria-label': t('ws.col.price') }, null, () => {});
     const add = h('button', { type: 'button', class: 'btn small', id: 'ws-extra-add' }, iconEl('plus'), h('span', { text: t('ws.extra.add') }));
     add.addEventListener('click', () => {
       if (!what.value.trim()) { what.focus(); return; }
       const items = [...b.shopping, { done: false, text: what.value.trim(), qty: num(qty.value) ?? 1, price: num(price.value), url: '' }];
       change({ shopping: items }, true);
     });
-    shopBox.replaceChildren(h('h2', { class: 'ws-h', text: t('ws.shopping') }), list,
-      h('p', { class: 'ws-total' }, h('span', { text: t('ws.total') }), h('b', { text: money(plan.total) })),
+    what.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add.click(); shopBox.querySelector('#ws-extra')?.focus(); } });
+    shopBox.replaceChildren(h('div', { class: 'ws-headrow' }, h('h2', { class: 'ws-h', text: t('ws.shopping') }), lines.length ? copyBtn : ''), list,
+      h('p', { class: 'ws-total' }, h('span', { text: t('ws.total') }), h('b', { text: lines.length ? priceText(plan) : '–' })),
       h('div', { class: 'ws-extra' }, what, qty, price, add));
   }
   const qtyText = (x) => (x.form === 'print' ? `${x.qty} g` : `${x.qty} ×`);
 
-  drawParts(); drawMats(); drawTools(); redrawResults();
+  drawParts(); drawMats(); drawTools(); redrawResults(); markValues?.();
+  const kept = loadPref('ws.tab', null);
+  showTab(kept?.path === path && TABS.includes(kept.tab) ? kept.tab : 'plan');
   const off = onNodesChange(() => { if (!main.isConnected) off?.(); });
 }
 
 // ------------------------------------------------------------------ drawings (SVG, text as text nodes)
+const mmPlain = (n) => numText(Math.round(Number(n) * 10) / 10);   // without a dot for thousands, for a list others read
+// The build of a template as a picture (0.50.0): every box with its front, top and right side; measures on request.
+function pictureSvg(tpl, values = {}, measures = false) {
+  const pic = pictureOf(tpl, values);
+  if (!pic) return null;
+  const KX = 0.42; const KY = 0.27;   // how far one mm to the back goes right and up
+  const at = (x, y, z) => `${(x + y * KX).toFixed(1)},${(-z - y * KY).toFixed(1)}`;
+  const top = Math.max(...pic.boxes.map((q) => q.z + q.h + (q.y + q.d) * KY));
+  const right = Math.max(...pic.boxes.map((q) => q.x + q.w + (q.y + q.d) * KX));
+  const fs = Math.max(right, top) / 15;
+  const pad = measures ? fs * 0.6 : Math.max(right, top) * 0.03;
+  const label = (n) => mm(Math.round(n));
+  const left = measures ? fs * (label(pic.h).length * 0.6 + 1.2) : pad;
+  const under = measures ? fs * 1.9 : pad;
+  const svg = s('svg', { viewBox: `${-left} ${-top - pad} ${left + right + pad + (measures ? fs * 1.5 : 0)} ${top + pad + under}`, class: 'ws-picture', role: 'img', 'aria-label': `${nameOf(tpl)} ${label(pic.w)} × ${label(pic.d)} × ${label(pic.h)} mm` });
+  for (const q of pic.boxes) {
+    const [x0, x1, y0, y1, z0, z1] = [q.x, q.x + q.w, q.y, q.y + q.d, q.z, q.z + q.h];
+    const g = s('g', q.glass ? { class: 'glass' } : {});
+    g.append(s('polygon', { class: 'pf', points: [at(x0, y0, z0), at(x1, y0, z0), at(x1, y0, z1), at(x0, y0, z1)].join(' ') }),
+      s('polygon', { class: 'pt', points: [at(x0, y0, z1), at(x1, y0, z1), at(x1, y1, z1), at(x0, y1, z1)].join(' ') }),
+      s('polygon', { class: 'ps', points: [at(x1, y0, z0), at(x1, y1, z0), at(x1, y1, z1), at(x1, y0, z1)].join(' ') }));
+    svg.append(g);
+  }
+  if (measures) {
+    const text = (x, y, anchor, n) => s('text', { x, y, 'font-size': fs, 'text-anchor': anchor, class: 'ws-dim-label' }, label(n));
+    svg.append(s('line', { x1: 0, y1: fs * 0.5, x2: pic.w, y2: fs * 0.5, class: 'ws-dim' }), text(pic.w / 2, fs * 1.55, 'middle', pic.w),
+      s('line', { x1: -fs * 0.5, y1: 0, x2: -fs * 0.5, y2: -pic.h, class: 'ws-dim' }), text(-fs * 0.8, -pic.h / 2 + fs * 0.35, 'end', pic.h),
+      s('line', { x1: pic.w + fs * 0.4, y1: fs * 0.25, x2: pic.w + pic.d * KX + fs * 0.4, y2: -pic.d * KY + fs * 0.25, class: 'ws-dim' }), text(pic.w + pic.d * KX * 0.5 + fs * 0.7, -pic.d * KY * 0.5 + fs * 0.95, 'start', pic.d));
+  }
+  return svg;
+}
 function sheetSvg(sh, W, H, n) {
   const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'ws-sheet', role: 'img', 'aria-label': t('ws.cut.sheetN', { n }) });
   svg.append(s('rect', { x: 0, y: 0, width: W, height: H, class: 'ws-sheet-bg' }));

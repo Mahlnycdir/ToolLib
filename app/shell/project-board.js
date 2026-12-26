@@ -9,11 +9,16 @@
 // you put together yourself (widget-blocks.js); the next steps have lights (steps-ui.js).
 // 0.33.0: four views (Fokus, Board, Leinwand, Widgets; Fokus is project-focus.js), sections with subgroups shared
 // by board and canvas, widgets arranged like on Heute.
+import { follow, onPointerDown, onWheel } from '../services/follow.js';
 import { h, toast, promptDialog, confirmDialog, actionSheet, debounce, loadPref, savePref, modal, copyText, openSheet } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { allNodes, nodeByPath, nodeBySlug, searchNodes } from '../services/search.js';
+import { filterBar } from './filter-bar.js';
+import { allNodes, nodeByPath, nodeBySlug } from '../services/search.js';
 import { getNode } from '../services/nodes.js';
+import { keepText } from '../services/drafts.js';
+import { cleanPart, keepNotes } from '../services/md-parts.js';
+import { draftLine, setField, showSaved } from './draft-line.js';
 import {
   WIDGETS, addLink, addSection, addToProject, boardOf, focusPath, loadProject, moveSectionTo, placeItem, projectWorks,
   removeFromProject, removeLink, removeSection, saveCalc, saveProjectNotes, sectionsOf, setFocus, setPinned, setRead,
@@ -137,7 +142,7 @@ function sideScroller(row) {
     page = now;
   }, { passive: false });
   // a wheel turn on the page that runs over the row stays the page's
-  window.addEventListener('wheel', (e) => { if (!row.contains(e.target) && row.isConnected) page = performance.now(); }, { passive: true });
+  follow(onWheel, row, (e) => { if (!row.contains(e.target)) page = performance.now(); });
   const edges = () => { const room = row.scrollWidth - row.clientWidth; row.classList.toggle('more-left', row.scrollLeft > 2); row.classList.toggle('more-right', room > 2 && row.scrollLeft < room - 2); };
   row.addEventListener('scroll', edges, { passive: true });
   new ResizeObserver(edges).observe(row);
@@ -535,13 +540,10 @@ function boardThreads(section, boardEl, p) {
     e.preventDefault();
     light(slug);
   }, true);
-  document.addEventListener('pointerdown', function off(e) {
-    if (!section.isConnected) { document.removeEventListener('pointerdown', off, true); return; }
-    if (lit && !e.target.closest?.('.board-card')) light(null);
-  }, true);
+  follow(onPointerDown, section, (e) => { if (lit && !e.target.closest?.('.board-card')) light(null); });
   boardEl.addEventListener('scroll', () => { if (lit) draw(); }, { passive: true });
   // a link drawn elsewhere: the lines follow
-  const stop = onRelationsChange(() => { if (!section.isConnected) { stop(); return; } if (lit) draw(); });
+  follow(onRelationsChange, section, () => { if (lit) draw(); });
 }
 
 function cardRow(n, index, s, p, ctx, lang) {
@@ -677,10 +679,11 @@ function knowledgePicker(p, ctx, section = null) {
   const input = h('input', { class: 'field', type: 'search', placeholder: t('project.fromKnowledge'), 'aria-label': t('project.fromKnowledge'), autocapitalize: 'off', spellcheck: 'false' });
   const list = h('ul', { class: 'members suggestions' });
   const has = new Set(p.links);
+  const bar = filterBar({ place: 'pick', once: true, onChange: () => draw() });   // 0.52.0
   let changed = false;
   const draw = () => {
     const query = input.value.trim() || `${p.title} ${p.goal}`.trim();
-    const hits = searchNodes(query, { limit: 12, filter: (n) => n && !n.conflict && n.type !== 'project' && !has.has(n.slug) && !(n.type === 'clip' && n.run) && n.path !== path });
+    const { hits } = bar.find(query, { limit: 12, filter: (n) => n && !n.conflict && n.type !== 'project' && !has.has(n.slug) && !(n.type === 'clip' && n.run) && n.path !== path });
     list.replaceChildren(...(hits.length ? hits.map((n) => {
       const add = h('button', { type: 'button', class: 'btn small member-add', 'aria-label': `${t('project.add')}: ${nodeTitle(n, lang)}` }, iconEl('plus'), h('span', { text: t('project.add') }));
       add.addEventListener('click', async () => {
@@ -693,11 +696,11 @@ function knowledgePicker(p, ctx, section = null) {
       });
       return h('li', { class: 'member' }, h('span', { class: 'member-main' }, typeTile(n.type, 'small'),
         h('span', { class: 'member-text' }, h('span', { class: 'member-title', text: nodeTitle(n, lang) }), h('span', { class: 'muted small member-lead', text: typeLabel(n.type) }))), add);
-    }) : [h('li', { class: 'muted small', text: t(input.value.trim() ? 'project.fromKnowledge.none' : 'project.fromKnowledge.empty') })]));
+    }) : [h('li', {}, bar.none(t(input.value.trim() ? 'project.fromKnowledge.none' : 'project.fromKnowledge.empty')))]));
   };
   input.addEventListener('input', debounce(draw, 150));
   draw();
-  modal({ title: section ? t('board.add.into', { section: sectionTitle(section) }) : t('project.fits'), body: h('div', { class: 'project-suggest' }, input, list), actions: [{ label: t('action.close'), value: true, kind: 'primary' }], onOpen: () => setTimeout(() => input.focus(), 60) })
+  modal({ title: section ? t('board.add.into', { section: sectionTitle(section) }) : t('project.fits'), body: h('div', { class: 'project-suggest' }, input, bar.el, list), actions: [{ label: t('action.close'), value: true, kind: 'primary' }], onOpen: () => setTimeout(() => input.focus(), 60) })
     .then(() => { if (changed) redraw(); });
 }
 
@@ -715,7 +718,7 @@ export function projectWidgetView(id, p, ctx, members = projectNodes(p.links)) {
   const { path, go } = ctx;
   const block = p.blocks?.get(id);
   if (block) {
-    const body = blockBody(block, { go, focus: nodeByPath(path), saveContent: (text) => saveProjectBlockContent(path, id, text) });
+    const body = blockBody(block, { go, focus: nodeByPath(path), draftKey: `${path}#${id}`, saveContent: (text, base) => saveProjectBlockContent(path, id, text, base) });
     return body && { kind: `block-${block.kind}`, title: blockTitle(block), icon: BLOCK_ICON[block.kind], body, editable: true, hasContent: blockHasContent(block) };
   }
   const body = WIDGET_BODY[id]?.(p, members, ctx);
@@ -787,14 +790,17 @@ const WIDGET_BODY = {
   calc(p, members, ctx) {
     const { path } = ctx;
     const area = h('textarea', { class: 'field code-edit calc-text', rows: '6', spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off', placeholder: 'c = 2.998e8\nm = 9.109e-31\nm c^2', 'aria-label': t('widget.calc') });
-    area.value = p.calc;
+    const pad = keepText({ key: `${path}#calc`, file: p.calc, clean: cleanPart, store: (text, base) => saveCalc(path, text, base), set: (v) => { setField(area, v); draw(); } });
+    area.value = pad.text;
     const out = h('ol', { class: 'calc-out', 'aria-live': 'polite' });
     const status = h('span', { class: 'muted small' });
     const draw = () => out.replaceChildren(...calcLines(area.value).map((r) => h('li', { class: r.error ? 'err' : r.name ? 'def' : '', title: r.error || '' }, r.text)));
-    const save = debounce(async () => { try { if (await saveCalc(path, area.value)) status.textContent = t('research.saved'); } catch { status.textContent = t('research.saveFailed'); } }, 1200);
-    area.addEventListener('input', () => { draw(); status.textContent = ''; save(); });
+    const store = async () => showSaved(status, await pad.save());
+    const save = debounce(store, 1200);
+    area.addEventListener('input', () => { pad.input(area.value); draw(); status.textContent = ''; save(); });
     draw();
-    return h('div', {}, h('div', { class: 'calc' }, area, out), h('p', { class: 'muted small calc-hint' }, h('span', { text: t('calc.hint') }), ' ', status));
+    if (pad.restored) store();
+    return h('div', {}, pad.restored ? draftLine(() => pad.discard()) : null, h('div', { class: 'calc' }, area, out), h('p', { class: 'muted small calc-hint' }, h('span', { text: t('calc.hint') }), ' ', status));
   },
 
   // a focus timer (0.40.5): the focus garden — its session here, start with this project, its plants
@@ -861,13 +867,15 @@ const WIDGET_BODY = {
   notes(p, members, ctx) {
     const { path } = ctx;
     const notes = h('textarea', { class: 'field project-notes', rows: '5', placeholder: t('project.notesHint'), 'aria-label': t('project.notes') });
-    notes.value = p.notes;
+    const own = keepText({ key: `${path}#notes`, file: p.notes, clean: (s) => cleanPart(s, keepNotes), store: (text, base) => saveProjectNotes(path, text, base), set: (v) => setField(notes, v) });
+    notes.value = own.text;
     const saved = h('span', { class: 'muted small' });
-    const save = async () => { try { if (await saveProjectNotes(path, notes.value)) saved.textContent = t('research.saved'); } catch { saved.textContent = t('research.saveFailed'); } };
+    const save = async () => showSaved(saved, await own.save());
     const later = debounce(save, 1200);
-    notes.addEventListener('input', () => { saved.textContent = ''; later(); });
+    notes.addEventListener('input', () => { own.input(notes.value); saved.textContent = ''; later(); });
     notes.addEventListener('blur', () => { later.cancel?.(); save(); });
-    return h('div', { class: 'project-notes-box' }, notes, saved);
+    if (own.restored) save();
+    return h('div', { class: 'project-notes-box' }, own.restored ? draftLine(() => own.discard()) : null, notes, saved);
   },
 };
 
@@ -917,20 +925,23 @@ function pinPicker(p, ctx) {
   const { path, redraw } = ctx;
   const input = h('input', { class: 'field', type: 'search', placeholder: t('pins.search'), 'aria-label': t('pins.search'), autocapitalize: 'off', spellcheck: 'false' });
   const list = h('ul', { class: 'members' });
+  const bar = filterBar({ place: 'pick', once: true, onChange: () => draw() });   // 0.52.0
   let changed = false;
   const draw = () => {
     const q = input.value.trim();
     const own = projectNodes(p.links).filter((n) => ['formula', 'definition', 'theorem', 'term', 'snippet', 'convention', 'recipe'].includes(n.type) && !p.pins.includes(n.slug));
-    const hits = q ? searchNodes(q, { limit: 12, filter: (n) => n && !n.conflict && !p.pins.includes(n.slug) && n.type !== 'project' }) : own.slice(0, 12);
+    // without words: the cards of the project; a filter alone looks through everything
+    const found = bar.find(q, { limit: 12, filter: (n) => n && !n.conflict && !p.pins.includes(n.slug) && n.type !== 'project' });
+    const hits = q || found.on ? found.hits : own.slice(0, 12);
     list.replaceChildren(...(hits.length ? hits.map((n) => {
       const b = h('button', { type: 'button', class: 'btn small' }, iconEl('bookmark'), h('span', { text: t('board.pin') }));
       b.addEventListener('click', async () => { b.disabled = true; await addToProject(path, [n.slug]); await setPinned(path, n.slug, true); p.pins.push(n.slug); changed = true; b.replaceChildren(iconEl('check')); });
       return h('li', { class: 'member' }, h('span', { class: 'member-main' }, typeTile(n.type, 'small'), h('span', { class: 'member-text' }, h('span', { class: 'member-title', text: nodeTitle(n) }), h('span', { class: 'muted small member-lead', text: typeLabel(n.type) }))), b);
-    }) : [h('li', { class: 'muted small', text: t('project.fromKnowledge.none') })]));
+    }) : [h('li', {}, bar.none(t('project.fromKnowledge.none')))]));
   };
   input.addEventListener('input', debounce(draw, 150));
   draw();
-  modal({ title: t('pins.add'), body: h('div', {}, input, list), actions: [{ label: t('action.close'), value: true, kind: 'primary' }], onOpen: () => setTimeout(() => input.focus(), 60) }).then(() => { if (changed) redraw(); });
+  modal({ title: t('pins.add'), body: h('div', {}, input, bar.el, list), actions: [{ label: t('action.close'), value: true, kind: 'primary' }], onOpen: () => setTimeout(() => input.focus(), 60) }).then(() => { if (changed) redraw(); });
 }
 
 // ------------------------------------------------------------------ the drawer: the project in focus, from anywhere

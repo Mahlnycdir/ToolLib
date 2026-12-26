@@ -13,6 +13,7 @@
 // For Python readers: the list itself lives in services/projects.js (focusList, moveFocus, addToFocus,
 // removeFromFocus); this file only draws it. Every change there calls onFocusChange, so whoever shows the list
 // (tabs, Heute, the projects page) draws again.
+import { follow } from '../services/follow.js';
 import { h, openSheet, actionSheet, toast, redrawInPlace } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t } from '../i18n/i18n.js';
@@ -111,6 +112,6 @@ export function focusRows({ go, skipFirst = false, max = 0 }) {
     redrawInPlace(box, () => box.replaceChildren(...rows, h('div', { class: 'focus-rows-foot' }, more, manage)));
   };
   draw();
-  const stop = onFocusChange(() => { if (!box.isConnected) { stop(); return; } draw(); });
+  follow(onFocusChange, box, () => { draw(); });
   return box;
 }

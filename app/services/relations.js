@@ -16,7 +16,7 @@
 // Then the cached graph is thrown away and everyone who called onRelationsChange draws again, a moment later and
 // only once for many changes in a row.
 import { allNodes, nodeBySlug, onNodesChange, refreshNode } from './search.js';
-import { parseNode, readNodeText, setField, writeNode, yamlValue } from './nodes.js';
+import { editNode, parseNode, readNodeText, setField, yamlValue } from './nodes.js';
 import { noteChange } from './sync.js';
 import { announce } from './channel.js';
 
@@ -199,12 +199,14 @@ export function neighbourhood(slug, { depth = 1, kinds = KINDS, max = 300, throu
 const LINKS_AFTER = ['derived_from', 'conventions', 'tags', 'problems_de', 'problems', 'group', 'title_de', 'title'];
 
 async function saveLinks(d, change) {
-  const text = await readNodeText(d.path);
-  const meta = parseNode(text, d.path).meta;
-  const before = (Array.isArray(meta.links) ? meta.links : meta.links ? [meta.links] : []).map(String);
-  const after = change(before);
-  if (!after || (after.length === before.length && after.every((x, i) => x === before[i]))) return false;
-  await writeNode(d.path, setField(text, 'links', yamlValue(after), LINKS_AFTER));
+  const { changed } = await editNode(d.path, (text) => {
+    const meta = parseNode(text, d.path).meta;
+    const before = (Array.isArray(meta.links) ? meta.links : meta.links ? [meta.links] : []).map(String);
+    const after = change(before);
+    if (!after || (after.length === before.length && after.every((x, i) => x === before[i]))) return null;
+    return setField(text, 'links', yamlValue(after), LINKS_AFTER);
+  });
+  if (!changed) return false;
   await refreshNode(d.path);           // the index, and with it every view through onRelationsChange
   await noteChange(d.path, 'edited');  // the sync takes it along
   announce([d.path]);                  // other Toollib windows

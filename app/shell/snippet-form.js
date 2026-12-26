@@ -4,12 +4,14 @@
 // names, description, pitfalls, tags, code, check, sources (title, link, where) and links to other nodes, the other
 // language folded away. A new one goes to nodes/snippets/<name>.md with source: you; Sync uploads it. Only the parts
 // you change are written; "As text" opens the file itself.
+import { dropDraft, readDraft, writeDraft } from '../services/drafts.js';
+import { draftLine } from './draft-line.js';
 import { askDelete } from './delete-node.js';
 import { h, toast, promptDialog } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { loadPref, removePref, savePref } from '../services/prefs.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { LANGUAGES, buildSnippet, freeSnippetPath, getNode, languageName, readNodeText, snippetFields, updateSnippet, writeNode } from '../services/nodes.js';
+import { LANGUAGES, buildSnippet, createNode, editNode, freeSnippetPath, getNode, languageName, snippetFields, updateSnippet } from '../services/nodes.js';
 import { allNodes, indexState, nodeBySlug, refreshNode, searchNodes } from '../services/search.js';
 import { isConfigured, noteChange } from '../services/sync.js';
 import { GROUP_ORDER, groupLabel, nodeHref, nodeTitle, sourceHref } from './node-view.js';
@@ -44,6 +46,12 @@ export async function renderSnippetForm(main, { mode, path, go, isCurrent }) {
       return;
     }
     values = snippetFields(node, lang);
+    // 0.49.1: changes you typed and did not save are back
+    const d = readDraft(`${path}#form`);
+    if (d && typeof d.text === 'object') {
+      values = { ...values, ...d.text };
+      main.append(draftLine(() => { dropDraft(`${path}#form`); main.replaceChildren(); renderSnippetForm(main, { mode, path, go, isCurrent }); }));
+    }
     // the file itself, for what the form does not cover
     main.querySelector('.view-title').after(h('p', { class: 'muted small snippet-astext' }, h('a', { href: sourceHref(path), text: t('snippet.asText') })));
   } else {
@@ -229,7 +237,7 @@ export async function renderSnippetForm(main, { mode, path, go, isCurrent }) {
   // A new snippet is kept as a draft on this device until it is saved or cancelled.
   if (!editing) {
     form.addEventListener('input', () => savePref(DRAFT, { ...collect(), from: values.from, fromTitle: values.fromTitle }));
-  }
+  } else form.addEventListener('input', () => writeDraft(`${path}#form`, { text: collect() }));
 
   const fail = (key, el) => {
     error.textContent = t(key);
@@ -250,15 +258,11 @@ export async function renderSnippetForm(main, { mode, path, go, isCurrent }) {
     try {
       let target = path;
       if (editing) {
-        const text = await readNodeText(path);
-        const next = updateSnippet(text, f);
-        if (next !== text) {
-          await writeNode(path, next);
-          await noteChange(path, 'edited');
-        }
+        const { changed } = await editNode(path, (text) => updateSnippet(text, f));
+        if (changed) await noteChange(path, 'edited');
+        dropDraft(`${path}#form`);
       } else {
-        target = await freeSnippetPath(f.titleOther && lang === 'de' ? f.titleOther : f.title, (slug) => !!nodeBySlug(slug));
-        await writeNode(target, buildSnippet({ ...f, date: today() }));
+        target = await createNode(() => freeSnippetPath(f.titleOther && lang === 'de' ? f.titleOther : f.title, (slug) => !!nodeBySlug(slug)), buildSnippet({ ...f, date: today() }));
         await noteChange(target, 'added');
         removePref(DRAFT);
         savePref('snippet.group', f.group);
@@ -278,7 +282,7 @@ export async function renderSnippetForm(main, { mode, path, go, isCurrent }) {
   });
 
   cancel.addEventListener('click', () => {
-    if (!editing) removePref(DRAFT);
+    if (!editing) removePref(DRAFT); else dropDraft(`${path}#form`);
     if (history.length > 1) history.back();
     else go(editing ? nodeHref(path) : '#/m/cheatsheet');
   });

@@ -16,12 +16,13 @@ import { renderNet } from './net-view.js';
 import { renderShelf } from './shelf-view.js';
 import { renderArchive } from './archive-view.js';
 import { renderWorkshop, renderBuild } from './workshop-view.js';
+import { renderOnline } from './online-view.js';
 import { renderDocument } from './doc-view.js';
 import { appearance, onThemeChange, setAppearance, shownTheme } from '../services/theme.js';
 import { applyUpdate, checkForUpdate, onPwaChange, pwaState } from '../services/pwa.js';
 import { isConfigured, onSyncChange, phaseText, refreshPending, syncKnowledge, syncState } from '../services/sync.js';
 import { bind, matches, keyTitle, withKeys, formatKeys, helpRows, onKeysChange, hasKeyboard } from '../services/keys.js';
-import { bestProblem, buildIndex, updateIndex, searchScope, indexState, nodeByPath, onIndexChange, refreshNode, searchDetailed, searchNodes, rememberPick } from '../services/search.js';
+import { bestProblem, buildIndex, updateIndex, searchScope, indexState, nodeByPath, onIndexChange, refreshNode, searchDetailed, rememberPick } from '../services/search.js';
 import { searchNote } from './search-note.js';
 import { renderFormulary } from './formulary.js';
 import { copyWithToast, nodeHref, nodeLead, nodeTitle, recentPaths, renderCheatsheet, renderNode, typeAccent, typeIcon, typeLabel } from './node-view.js';
@@ -29,7 +30,7 @@ import { renderSnippetForm } from './snippet-form.js';
 import { queueSearch, renderResearch } from './research-view.js';
 import { parseQuery } from '../services/research-merge.js';
 import { onAnnounce } from '../services/channel.js';
-import { scopeChips } from './scope-chips.js';
+import { filterBar, whyLine } from './filter-bar.js';
 import { startAutoSync } from '../services/autosync.js';
 import { parseStart, resumeInterrupted } from '../services/crawl.js';
 import { watchInbox } from '../services/pdf-inbox.js';
@@ -48,7 +49,10 @@ import { capture } from '../services/notes.js';
 import { mark } from '../services/trail.js';
 import { benchStrip, loomMark, openTabs } from './loom.js';
 import { toggleTalk } from './loom-talk.js';
+import { withFormulas } from './markdown.js';
+import { listening, onListenChange } from '../services/listen-note.js';
 import { growPill, wireGrow, renderGarden } from './grow-ui.js';
+import { wireTexCopy } from './tex-copy.js';
 import { draggable, dropZone } from './drag.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
@@ -62,6 +66,7 @@ const VIEWS = {
   kobra: (main) => renderKobra(main),
   shelf: (main, mod, ctx) => renderShelf(main, mod, ctx),   // 0.29.0: the library to browse
   workshop: (main, mod, ctx) => renderWorkshop(main, mod, ctx),   // 0.40: #/m/workshop, #/m/workshop/new
+  online: (main) => renderOnline(main),   // 0.50.0
   garden: (main, mod, ctx) => renderGarden(main, mod, ctx),   // 0.40.5: the focus garden
   archive: (main, mod, ctx) => renderArchive(main, mod, ctx),   // 0.39.0: #/m/archive, #/m/archive/new, #/m/archive/<collection>
   // 0.26.0: #/m/net/<slug> puts that node in the middle
@@ -382,7 +387,7 @@ export function startShell(root) {
   // 0.39.0: the group "Wissen" became the archive. 0.39.1 (ENTE: "Die extra Shortcuts an der Seite für die Snippets und
   // Formeln können weg … wird das schnell zu viel"): only the overview and the network; formulary, cheatsheet and every
   // other collection open from the overview (inArchive in modules.js keeps them out of the rail)
-  const RAIL_GROUPS = [['work', ['projects', 'shelf']], ['know', ['archive', 'net']], ['tools', ['scraper', 'kobra', 'kladde', 'workshop', 'garden']]];
+  const RAIL_GROUPS = [['work', ['projects', 'shelf']], ['know', ['archive', 'net']], ['tools', ['scraper', 'kobra', 'kladde', 'workshop', 'online', 'garden']]];
   function railButton({ id, iconName, label, active, onclick, accentId }) {
     const tile = iconEl(iconName, 'tile');
     paintAccent(tile, accentId);
@@ -516,6 +521,9 @@ export function startShell(root) {
   const talkBtn = h('button', { type: 'button', class: 'icon-btn talk-btn', onclick: () => toggleTalk({ go }) });
   const fab = h('button', { type: 'button', class: 'loom-fab', onclick: (e) => { if (fab.dataset.moved) { delete fab.dataset.moved; e.preventDefault(); return; } toggleTalk({ go }); } });
   movableFab(fab);
+  const showAloud = () => { for (const b of [talkBtn, fab]) b.classList.toggle('aloud', listening()); };
+  onListenChange(showAloud);
+  showAloud();
   const pill = h('button', { type: 'button', class: 'focus-pill', hidden: true });
   // 0.32.0: tabs for Heute and the projects you work on, "+" for all projects; 0.33.7: exactly the projects in focus,
   // in the order of their priorities, as many as there are (the row scrolls sideways)
@@ -565,6 +573,7 @@ export function startShell(root) {
       // 0.40.5: the focus session (plant and time left) beside +, on every page while it runs
       cmd.append(menuBtn, tabs, h('div', { class: 'cmd-field' }, iconEl('cmdline', 'cmd-icon'), input, kbd, helpBtn), talkBtn, growPill({ go }), plusBtn, pill, results);
       wireGrow();
+      wireTexCopy();
       // 0.48.1.1: the forest reaches up behind the bar by exactly its height
       new ResizeObserver(() => app.style.setProperty('--cmd-h', `${cmd.offsetHeight}px`)).observe(cmd);
       app.append(fab);
@@ -641,12 +650,17 @@ export function startShell(root) {
     ...READY.map((m) => ({ id: m.id, icon: m.icon, accent: m.id, label: t(`rail.${m.id}`) === `rail.${m.id}` ? t(`module.${m.id}.name`) : t(`rail.${m.id}`), run: () => { if (m.href) location.href = m.href; else go(`#/m/${m.id}`); } }))];
 
   let lastNote = null;
+  // 0.52.0: the filter of every search, on top of the list; a tap keeps the field focused and the list where it is
+  const bar = filterBar({ place: 'cmd', onChange: () => { input.focus({ preventScroll: true }); selected = 0; showResults({ stay: true }); } });
   function entries(query) {
     const q = query.trim();
     const cmds = match(query);
     const lang = getLang();
     // Nothing typed: the bar is a springboard. Tools as tiles, your projects, what you opened last.
-    if (!q) {
+    const plusNote = /^\+\s*\S/.test(q);
+    const found = bar.find(plusNote ? '' : q, { limit: bar.on() ? 40 : 8 });
+    lastNote = found.note;
+    if (!q && !found.on) {
       const focus = focusProject();
       const mine = projects().filter((p) => p.state === 'active').sort((a, b) => (b.path === focus?.path) - (a.path === focus?.path)).slice(0, 4);
       return [
@@ -656,26 +670,24 @@ export function startShell(root) {
       ];
     }
     // A hit found through one of its problems shows that problem instead of the first sentence.
-    const found = q ? searchDetailed(q, { limit: 8, scope: searchScope() }) : null;
-    lastNote = found?.note || null;
     // 0.30.0, "Problem zuerst": a path whose problems fit what you typed comes first, also when the search ranked it lower
-    if (found && q.length >= 3) {
-      const way = searchNodes(q, { limit: 2, filter: (x) => x.type === 'path' }).find((x) => bestProblem(x, q, lang) || found.hits[0]?.path === x.path);
+    if (q.length >= 3 && !found.on && !plusNote) {
+      const way = searchDetailed(q, { limit: 2, scope: searchScope(), filter: (x) => x.type === 'path' }).hits.find((x) => bestProblem(x, q, lang) || found.hits[0]?.path === x.path);
       if (way) found.hits = [way, ...found.hits.filter((x) => x.path !== way.path)].slice(0, 8);
     }
-    const nodes = (found ? found.hits : recentPaths().map(nodeByPath).filter(Boolean).slice(0, 4)).map((d) => {
-      const problem = q ? bestProblem(d, q, lang) : '';
+    const nodes = found.hits.map((d) => {
       return {
-        node: d, label: nodeTitle(d, lang), problem,
-        detail: [typeLabel(d.type), problem ? t('commandbar.solves', { problem }) : nodeLead(d, lang)].filter(Boolean).join(' · '),
+        node: d, label: nodeTitle(d, lang),
+        detail: [typeLabel(d.type), (q && whyLine(d, q)) || nodeLead(d, lang)].filter(Boolean).join(' · '),
         icon: typeIcon(d.type), accent: typeAccent(d.type), run: () => go(nodeHref(d.path)),
       };
     });
     const ql = q.toLowerCase();
+    if (found.on && !plusNote) cmds.length = 0;   // whoever filters looks for knowledge, not for a command
     const strong = q && cmds.length && cmds[0].label.toLowerCase().split(/\s+/).some((w) => w.startsWith(ql));
     const list = strong ? [...cmds.slice(0, 3), ...nodes] : [...nodes, ...cmds.slice(0, nodes.length ? 3 : 8)];
     // Catch what you typed as a note (0.15.0): into the project in focus, otherwise into the inbox. "+ text" puts it first.
-    const plus = /^\+\s*\S/.test(q);
+    const plus = plusNote;
     const noteText = plus ? q.replace(/^\+\s*/, '') : q;
     if (noteText.length >= 2 && indexState().hasKnowledge) {
       const f = focusProject();
@@ -774,7 +786,8 @@ export function startShell(root) {
     input.setAttribute('aria-expanded', 'true');
   }
 
-  function showResults() {
+  function showResults({ stay = false } = {}) {
+    const at = results.scrollTop;
     if (wantsHelp()) { showHelpList(); return; }
     app.classList.remove('cmd-help');
     shown = entries(input.value);
@@ -782,13 +795,15 @@ export function startShell(root) {
     results.replaceChildren();
     let section = null;
     let tiles = null;
+    const words = input.value.trim();
+    if (!/^\+\s*\S/.test(words) && indexState().hasKnowledge) results.append(bar.el);
+    if ((words || bar.on()) && !shown.some((c) => c.node) && !shown.some((c) => c.capture && /^\+/.test(words)) && (bar.on() || searchScope().length)) results.append(bar.none(''));
     shown.forEach((c, i) => {
-      const kind = c.jump ? 'jump' : c.project ? 'projects' : c.node ? (input.value.trim() ? 'hits' : 'recent') : 'commands';
+      const kind = c.jump ? 'jump' : c.project ? 'projects' : c.node ? (words || bar.on() ? 'hits' : 'recent') : 'commands';
       if (kind !== section) {
         section = kind;
         results.append(h('div', { class: 'cmd-sec', text: t(`commandbar.${kind}`) }));
         // how the hits were found (0.19.0): a corrected word, other names, what you opened before
-        if (kind === 'hits') results.append(scopeChips(() => { input.focus({ preventScroll: true }); showResults(); }));   // 0.44.2: in names, in problems
         if (kind === 'hits' && lastNote) { const n = searchNote(lastNote, 'cmd-note'); if (n) results.append(n); }
         if (kind === 'jump') { tiles = h('div', { class: 'cmd-jumps' }); results.append(tiles); }
       }
@@ -803,7 +818,7 @@ export function startShell(root) {
       }
       const lead = c.swatch ? h('span', { class: 'swatch small', style: { background: c.swatch } }) : iconEl(c.icon, 'tile small');
       if (c.accent) paintAccent(lead, c.accent);
-      const text = c.detail ? h('span', { class: 'cmd-text' }, h('span', { class: 'cmd-label', text: c.label }), h('span', { class: 'cmd-detail', text: c.detail })) : h('span', { class: 'cmd-label', text: c.label });
+      const text = c.detail ? h('span', { class: 'cmd-text' }, h('span', { class: 'cmd-label', text: c.label }), h('span', { class: 'cmd-detail' }, ...(c.node ? withFormulas(c.detail) : [c.detail]))) : h('span', { class: 'cmd-label', text: c.label });
       const row = h('div', { class: `cmd-row${i === selected ? ' sel' : ''}`, role: 'option', id: `cmd-opt-${i}`, 'aria-selected': String(i === selected) }, lead, text);
       if (c.node?.code) {
         const copy = h('button', { type: 'button', class: 'icon-btn cmd-copy', title: t('node.copyCode'), 'aria-label': `${t('node.copyCode')}: ${c.label}`, html: icon('copy') });
@@ -815,13 +830,13 @@ export function startShell(root) {
       row.addEventListener('click', () => runAt(i));
       results.append(row);
     });
-    if (!shown.length) results.append(h('div', { class: 'cmd-empty', text: t('commandbar.empty') }));
+    if (!shown.length && !bar.on()) results.append(h('div', { class: 'cmd-empty', text: t('commandbar.empty') }));
     results.append(h('div', { class: 'cmd-foot', text: footText() }));
     input.setAttribute('aria-activedescendant', shown.length ? `cmd-opt-${selected}` : '');
     app.classList.add('cmd-open');
     placeResults();
     input.setAttribute('aria-expanded', 'true');
-    keepInList(results.querySelector('.cmd-row.sel'));
+    if (stay) results.scrollTop = at; else keepInList(results.querySelector('.cmd-row.sel'));
   }
 
   // Scrolls only the list so the chosen row is seen. scrollIntoView also moved the page on the iPhone (0.22.0).
@@ -846,6 +861,8 @@ export function startShell(root) {
     if (c.node && input.value.trim()) rememberPick(input.value.trim(), c.node.slug);
     input.value = '';
     selected = 0;
+    bar.clear();
+    keepUntil = 0;
     hideResults();
     input.blur();
     c.run();
@@ -853,14 +870,17 @@ export function startShell(root) {
 
   input.addEventListener('focus', () => { selected = 0; showResults(); });
   input.addEventListener('input', () => { selected = 0; if (input.value.trim() && input.value.trim() !== '?') helpMode = false; showResults(); });
-  // 0.44.3: on the phone a tap on a chip (Namen, Probleme) takes the focus from the field, although the chip keeps
+  // 0.44.3: on the phone a tap on a chip of the filter takes the focus from the field, although the chip keeps
   // it with preventDefault on a mouse: the list closed. A tap inside the list now keeps it open and the field focused.
   let keepUntil = 0;
-  results.addEventListener('pointerdown', (e) => { if (e.target.closest('.cmd-scope')) keepUntil = Date.now() + 600; }, true);
+  results.addEventListener('pointerdown', (e) => { if (e.target.closest('.sf, .sf-none')) keepUntil = Date.now() + 600; }, true);
   input.addEventListener('blur', () => setTimeout(() => {
     if (Date.now() < keepUntil) { input.focus({ preventScroll: true }); return; }
+    if (results.contains(document.activeElement)) return;   // 0.52.0: Tab leads into the filter
     hideResults();
   }, 120));
+  results.addEventListener('focusout', () => setTimeout(() => { if (Date.now() >= keepUntil && document.activeElement !== input && !results.contains(document.activeElement)) hideResults(); }, 120));
+  results.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); input.focus(); } });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); selected = Math.min(selected + 1, shown.length - 1); showResults(); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); selected = Math.max(selected - 1, 0); showResults(); }
@@ -868,7 +888,7 @@ export function startShell(root) {
     else if (matches(e, 'cmd.note')) { e.preventDefault(); const i = shown.findIndex((c) => c.capture); if (i >= 0) runAt(i); }
     else if (e.key === 'Enter') { e.preventDefault(); if (!wantsHelp()) runAt(selected); }
     else if (e.key === 'Escape' && helpMode && !/^\s*\?\s*$/.test(input.value)) { e.preventDefault(); helpMode = false; showResults(); }
-    else if (e.key === 'Escape') { e.preventDefault(); input.value = ''; hideResults(); input.blur(); }
+    else if (e.key === 'Escape') { e.preventDefault(); input.value = ''; bar.clear(); keepUntil = 0; hideResults(); input.blur(); }
   });
 
   // the keys of Settings › Keys (0.17.0); Alt+1 … 9 and Escape stay as they are
@@ -1104,7 +1124,9 @@ export function startShell(root) {
     refreshPending();
     window.dispatchEvent(new CustomEvent('toollib:nodes', { detail: msg.paths }));
     const route = currentRoute();
-    if (route.kind === 'node' && msg.paths.includes(route.path)) render();
+    if (route.kind !== 'node' || !msg.paths.includes(route.path)) return;
+    // 0.49.1: not under your hands either: while you write here, it waits like what a sync brings
+    if (busyInMain()) { stale = !staleWaiting ? [...msg.paths] : stale && [...stale, ...msg.paths]; staleWaiting = true; } else render();
   });
 
   // Sync by itself (0.14.1.1): quiet, only a clash is reported. The page beside (0.33.0) leaves it to this window.

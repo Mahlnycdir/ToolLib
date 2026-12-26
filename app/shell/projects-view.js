@@ -1,6 +1,7 @@
 // Projects (0.15.0): the list of your projects, the view of one project and the view of a note.
 // Since 0.18.0 a project is a board with your own sections and widgets (project-board.js); the card of a project (list,
 // Start) still shows the way its knowledge takes: collect, keep, apply.
+import { follow } from '../services/follow.js';
 import { projectDeadlines } from './deadlines.js';
 import { pageHead } from './views.js';
 import { loadInkNote } from '../services/kladde-store.js';
@@ -19,8 +20,10 @@ import { editProjectDue, dueLabel, daysTo } from './steps-ui.js';
 import { diveOf, onDiveChange } from '../services/dive.js';
 import { colourVar } from './colors.js';
 import { nextUp } from '../services/projects.js';
-import { capture, inbox, loadNote, noteTitle, saveNote } from '../services/notes.js';
+import { capture, cleanNote, inbox, loadNote, noteTitle, saveNote } from '../services/notes.js';
 import { askDelete } from './delete-node.js';
+import { keepText } from '../services/drafts.js';
+import { draftLine, showSaved } from './draft-line.js';
 import { nodeHref, nodeLead, nodeTitle, typeLabel, typeTile } from './node-view.js';
 import { renderMarkdown, setTask } from './markdown.js';
 import { applyTool, toolFace } from './page-editor.js';
@@ -123,8 +126,8 @@ export function renderProjects(main, mod, { go }) {
     const loose = inbox();
     if (loose.length) list.append(h('p', { class: 'muted small' }, t('inbox.waiting', { n: loose.length }), ' ', h('a', { href: '#/home', text: t('nav.home') })));
   }
-  const stop = onIndexChange((s) => { if (!list.isConnected) stop(); else if (!s.building) draw(); });
-  const stopF = onFocusChange(() => { if (!list.isConnected) stopF(); else draw(); });
+  follow(onIndexChange, list, (s) => { if (!s.building) draw(); });
+  follow(onFocusChange, list, () => { draw(); });
   draw();
 }
 
@@ -394,15 +397,22 @@ export async function renderNote(main, path, ctx) {
   // Writing a note (0.31.0): the editor of the library, so lists and numbers go on with Enter, formulas and shorthand
   // work; a tap on the text opens it with the cursor where you tapped (ENTE: "der Cursor soll an die Stelle springen,
   // wo ich draufgeklickt habe"). Before, a plain text field opened with a double click, the cursor at the end.
-  let text = n.text;
+  // 0.49.1: every key is kept as a draft, saving merges what came from elsewhere, and the editor shows both (drafts.js)
+  const own = keepText({ key: path, file: n.text, clean: cleanNote, store: (v, base) => saveNote(path, v, base), set: (v) => {
+    text = v;
+    liveTitle(v);
+    if (editor && box.classList.contains('editing')) editor.setValue(v); else showRead();
+  } });
+  let text = own.text;
+  if (text !== n.text) liveTitle(text);
   const host = h('div', { class: 'note-editor' });
   let editor = null;
   const view = h('div', { class: 'note-read', title: t('note.tapToEdit') });
   // 0.46: a tap on a task box ticks it, right in the text you read, and saves
-  const onTask = (line, done) => { text = setTask(text, line, done); showRead(); later.cancel(); save(); };
+  const onTask = (line, done) => { text = setTask(text, line, done); own.input(text); showRead(); later.cancel(); save(); };
   const showRead = () => view.replaceChildren(renderMarkdown(text, { onTask, onNodeLink: (slug) => { const x = allNodes().find((y) => y.slug === slug && !y.conflict); return x ? { href: nodeHref(x.path), label: nodeTitle(x) } : null; } }));
   const saved = h('span', { class: 'muted small note-saved' });
-  const save = async () => { try { if (await saveNote(path, text)) saved.textContent = t('research.saved'); } catch { saved.textContent = t('research.saveFailed'); } };
+  const save = async () => showSaved(saved, await own.save());
   const later = debounce(save, 1000);
   let dictating = false;
   let holdUntil = 0;   // a tap on the bar below takes the focus for a moment: writing goes on
@@ -410,7 +420,7 @@ export async function renderNote(main, path, ctx) {
   function startEditing(at = null) {
     box.classList.add('editing');
     if (!editor) {
-      editor = createEditor(host, { kind: 'note', value: text, label: t('type.note'), onChange: (v) => { text = v; saved.textContent = ''; liveTitle(v); later(); }, onBlur: stopEditing });
+      editor = createEditor(host, { kind: 'note', value: text, label: t('type.note'), onChange: (v, { external }) => { text = v; liveTitle(v); if (external) return; own.input(v); saved.textContent = ''; later(); }, onBlur: stopEditing });
     } else editor.setValue(text);
     editor.focus();
     const pos = at == null ? text.length : Math.max(0, Math.min(text.length, at));
@@ -507,6 +517,12 @@ export async function renderNote(main, path, ctx) {
   // 0.46: the note as PDF, in the same view and style as book and document
   const pdf = h('button', { type: 'button', class: 'btn small note-pdf' }, iconEl('download'), h('span', { text: t('note.pdf') }));
   pdf.addEventListener('click', async () => { later.cancel(); await save(); (await import('./note-pdf.js')).openNotePdf(path); });
+  // what a sync or another window changed in this note while you are in it: into the text, around the cursor
+  const pull = () => { if (box.isConnected) own.save(); else { offIndex(); window.removeEventListener('toollib:nodes', onNodes); } };
+  const offIndex = onIndexChange((s) => { if (!s.building) pull(); });
+  const onNodes = (e) => { if (!box.isConnected || (e.detail || []).includes(path)) pull(); };
+  window.addEventListener('toollib:nodes', onNodes);
+  if (own.restored) { box.append(draftLine(() => own.discard())); save(); }
   box.append(view, selBtn, tools, host, h('div', { class: 'btn-row note-actions' }, edit, dictate, copyAll, pdf, saved),
     h('h2', { text: t('note.then') }),
     h('div', { class: 'btn-row note-next' },
@@ -607,7 +623,7 @@ function projectStructure(p, ctx) {
       h('p', { class: 'lp-struct-foot muted small', text: t('lp.structure.hint') }));
   };
   draw();
-  const off = onDiveChange((pp) => { if (!aside.isConnected) { off(); return; } if (pp === path) draw(); });
+  follow(onDiveChange, aside, (pp) => { if (pp === path) draw(); });
   return aside;
 }
 

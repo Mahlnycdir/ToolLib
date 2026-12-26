@@ -5,7 +5,7 @@
 // next to it as "<name>.conflict-<device>-<date>.md". You decide which one stays.
 import { git, http } from '../../vendor/git.js';
 import { mergeFile } from './merge.js';
-import { fs, KNOWLEDGE, exists, flush, listTree, removeFile, requestPersist, rmrf, writeFile } from './storage.js';
+import { fs, KNOWLEDGE, drop, exists, flush, inLine, listTree, put, readBytes, requestPersist, rmrf, writeFile } from './storage.js';
 import { loadPref, savePref } from './prefs.js';
 import { t } from '../i18n/i18n.js';
 
@@ -182,10 +182,11 @@ async function run() {
     if (!url) throw new SyncError('notConfigured');
     if (!navigator.onLine) throw new SyncError('offline');
     const noted = loadPref('sync.notes', {});
+    touched.clear();
     const result = (await exists(`${dir}/.git`)) ? await update(s, url, cache) : await cloneRepo(s, url, cache);
     // Everything noted before this sync is on GitHub now; a change made while it ran waits for the next one.
     const notes = loadPref('sync.notes', {});
-    for (const [p, what] of Object.entries(noted)) if (notes[p] === what) delete notes[p];
+    for (const [p, what] of Object.entries(noted)) if (notes[p] === what && !touched.has(p)) delete notes[p];
     savePref('sync.notes', notes);
     const stats = await knowledgeStats();
     state.last = {
@@ -223,7 +224,11 @@ const changeListeners = new Set();
 export function onNoteChange(fn) { changeListeners.add(fn); return () => changeListeners.delete(fn); }
 const tellChange = (entries) => { for (const fn of changeListeners) { try { fn(entries); } catch (e) { console.warn(e); } } };
 
+// the files changed since the sync that runs now began: their notes stay for the next one
+const touched = new Set();
+
 export function noteChange(path, what) {
+  touched.add(path);
   tellChange([[path, what]]);
   const notes = loadPref('sync.notes', {});
   const before = notes[path];
@@ -235,6 +240,7 @@ export function noteChange(path, what) {
 
 // Several changes at once (0.14.3: a run through a website writes many clips), with one look at the status afterwards.
 export function noteChanges(entries) {
+  for (const [path] of entries) touched.add(path);
   tellChange(entries);
   const notes = loadPref('sync.notes', {});
   for (const [path, what] of entries) {
@@ -307,8 +313,11 @@ async function update(s, url, cache) {
       const [base] = await git.findMergeBase({ fs, dir, oids: [local, remote], cache });
       if (!base) throw new SyncError('unrelated');
       if (base === local) { // only GitHub has news
-        incoming = [...(await changedFiles(local, remote, cache)).keys()];
-        await moveTo(branch, remote, cache);
+        const news = await changedFiles(local, remote, cache);
+        incoming = [...news.keys()];
+        const copies = await moveTo(s, branch, remote, news, cache);
+        conflicts.push(...copies);
+        incoming.push(...copies.map((c) => c.copy));
         kind = 'pulled';
         break;
       }
@@ -359,14 +368,63 @@ async function commitChanges(s, message, cache) {
   return paths.length;
 }
 
-// Brings the files in line with another commit and then points the branch at it. In this order an interrupted sync
+// Brings the files in line with a newer commit and then points the branch at it. In this order an interrupted sync
 // (the app closed, a write that fails) loses nothing: the branch still stands at this device's commit, and what had
-// already arrived from GitHub counts as a change that both sides made alike.
-async function moveTo(branch, oid, cache) {
-  await git.checkout({ fs, dir, ref: oid, noUpdateHead: true, force: true, cache, onProgress: (p) => setPhase(p.phase, p.loaded, p.total) });
+// already arrived from GitHub counts as a change that both sides made alike. news: what differs (changedFiles).
+// Returns the conflict copies it had to make (only when you wrote in the same lines while this ran).
+async function moveTo(s, branch, oid, news, cache) {
+  const copies = [];
+  const stamp = timestamp();
+  let n = 0;
+  for (const [path, other] of removedFirst(news)) {
+    setPhase('Updating workdir', ++n, news.size);
+    const copy = await takeIn(s, path, news.was.get(path), other, other && await blob(other, cache), stamp, cache);
+    if (copy) copies.push({ path, copy });
+  }
   await flush();
   await git.writeRef({ fs, dir, ref: `refs/heads/${branch}`, value: oid, force: true });
+  await stage(news.keys(), cache);
   await flush();
+  return copies;
+}
+
+// a file that makes room for a folder of the same name goes first
+const removedFirst = (files) => [...files].sort(([, a], [, b]) => (a ? 1 : 0) - (b ? 1 : 0));
+
+// What stands in these files is what the next commit compares with.
+async function stage(paths, cache) {
+  const add = [];
+  for (const path of paths) {
+    if (await exists(`${dir}/${path}`)) add.push(path);
+    else await git.remove({ fs, dir, filepath: path, cache });
+  }
+  if (add.length) await git.add({ fs, dir, filepath: add, cache });
+}
+
+// Puts one file from GitHub (or a merged one) in its place. known: the blob id of what this device's last commit holds,
+// which the new version was made from (null: no file). A sync takes seconds, and you may have written in between: what
+// you wrote since is merged into the new version and goes up with the next sync (0.49.1; before, it was written over).
+// next: the new content, nextOid its blob id if it has one; next null: the file goes. Returns the name of a conflict
+// copy when there was no safe way, otherwise ''.
+function takeIn(s, path, known, nextOid, next, stamp, cache) {
+  const target = `${dir}/${path}`;
+  return inLine(target, async () => {
+    const now = await exists(target) ? await readBytes(target).catch(() => null) : null;
+    const nowOid = now && (await git.hashBlob({ object: now })).oid;
+    if (nowOid && nowOid === nextOid) return '';
+    if (!nowOid || nowOid === known) {
+      if (next == null) await drop(target, { noFlush: true });
+      else await put(target, next, { noFlush: true });
+      return '';
+    }
+    if (next == null) return '';   // gone on GitHub, but you wrote in it just now: it stays
+    const merged = mergeText(known ? await blob(known, cache) : null, now, typeof next === 'string' ? new TextEncoder().encode(next) : next, path);
+    if (merged != null) { await put(target, merged, { noFlush: true }); return ''; }
+    const copy = conflictName(path, s.device, stamp);
+    await writeFile(`${dir}/${copy}`, now, { noFlush: true });   // the copy first, then GitHub's in its place
+    await put(target, next, { noFlush: true });
+    return copy;
+  });
 }
 
 // Both sides changed since the common base. The files here already hold this device's changes; GitHub's are put in
@@ -380,13 +438,15 @@ async function combine(s, branch, base, local, remote, cache) {
   const conflicts = [];
   const kept = [];
   const stamp = timestamp();
-  for (const [path, other] of theirs) {
-    const target = `${dir}/${path}`;
+  const take = async (path, known, oid, next) => {
+    const copy = await takeIn(s, path, known, oid, next, stamp, cache);
+    if (copy && !conflicts.some((c) => c.copy === copy)) conflicts.push({ path, copy });
+  };
+  for (const [path, other] of removedFirst(theirs)) {
     const oid = mine.get(path);
     if (mine.has(path) && oid === other) continue;
     if (!mine.has(path) || !oid) { // untouched here, or deleted here but changed on GitHub: GitHub's version
-      if (other) await writeFile(target, await blob(other, cache), { noFlush: true });
-      else await removeFile(target, { noFlush: true });
+      await take(path, mine.has(path) ? null : theirs.was.get(path), other, other && await blob(other, cache));
       continue;
     }
     if (!other) { kept.push(path); continue; } // deleted on GitHub but changed here: this device's version stays
@@ -394,21 +454,18 @@ async function combine(s, branch, base, local, remote, cache) {
     const github = await blob(other, cache);
     const merged = mergeText(await blobAt(base, path, cache), ours, github, path);
     if (merged != null) {
-      await writeFile(target, merged, { noFlush: true });
+      await take(path, oid, null, merged);
       continue;
     }
     const copy = conflictName(path, s.device, stamp);
     await writeFile(`${dir}/${copy}`, ours, { noFlush: true });   // the copy first, then GitHub's in its place
-    await writeFile(target, github, { noFlush: true });
     conflicts.push({ path, copy });
+    await take(path, oid, other, github);
   }
   await flush();
   await git.writeRef({ fs, dir, ref: `refs/heads/${branch}`, value: remote, force: true });
   // what came from GitHub is staged as it is, so the commit below holds only this device's changes
-  for (const path of theirs.keys()) {
-    if (await exists(`${dir}/${path}`)) await git.add({ fs, dir, filepath: path, cache });
-    else await git.remove({ fs, dir, filepath: path, cache });
-  }
+  await stage(theirs.keys(), cache);
   const message = conflicts.length
     ? `Sync from ${s.device}: kept both versions of ${conflicts.length} file(s)`
     : `Sync from ${s.device}`;
@@ -416,9 +473,11 @@ async function combine(s, branch, base, local, remote, cache) {
   return { conflicts, kept, uploaded: mine.size, theirs: [...theirs.keys(), ...conflicts.map((c) => c.copy)] };
 }
 
-// Files that differ between two commits: path -> blob id in the second commit, or null if deleted there.
+// Files that differ between two commits: path -> blob id in the second commit, or null if deleted there. The ids in the
+// first commit are in .was (null: not there yet).
 async function changedFiles(fromOid, toOid, cache) {
   const out = new Map();
+  out.was = new Map();
   await git.walk({
     fs, dir, cache,
     trees: [git.TREE({ ref: fromOid }), git.TREE({ ref: toOid })],
@@ -427,13 +486,13 @@ async function changedFiles(fromOid, toOid, cache) {
       const ta = a ? await a.type() : null;
       const tb = b ? await b.type() : null;
       if (ta === 'tree' || tb === 'tree') {
-        if (ta === 'blob') out.set(path, null);
-        if (tb === 'blob') out.set(path, await b.oid());
+        if (ta === 'blob') { out.set(path, null); out.was.set(path, await a.oid()); }
+        if (tb === 'blob') { out.set(path, await b.oid()); out.was.set(path, null); }
         return true;
       }
       const oa = a ? await a.oid() : null;
       const ob = b ? await b.oid() : null;
-      if (oa !== ob) out.set(path, ob);
+      if (oa !== ob) { out.set(path, ob); out.was.set(path, oa); }
       return true;
     },
   });

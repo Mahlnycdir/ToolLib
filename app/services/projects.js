@@ -13,14 +13,14 @@
 // project does not join one by one: pages of a run through a website (their folder does), works kept into a folder of
 // the project, pages of a library of the project.
 import { KNOWLEDGE, exists } from './storage.js';
-import { parseNode, readNodeText, removeField, setField, slugify, splitDue, threadsOfMeta, writeNode, yamlValue } from './nodes.js';
+import { createNode, editNode, parseNode, readNodeText, removeField, setField, slugify, splitDue, threadsOfMeta, yamlValue } from './nodes.js';
 import { allNodes, nodeByPath, nodeBySlug, refreshNode } from './search.js';
 import { noteChange, onNoteChange } from './sync.js';
 import { announce } from './channel.js';
 import { loadPref, savePref } from './prefs.js';
 import { canvasPathOf } from './canvas-store.js';
-import { keepInPart, partText, setPart } from './md-parts.js';
-import { blocksOf, cleanConfig, widgetList, wideList, withConfig, withContent, withoutBlock } from './widget-store.js';
+import { cleanPart, keepInPart, keepNotes, partText, putPart, setPart } from './md-parts.js';
+import { blocksOf, cleanConfig, contentPart, widgetList, wideList, withConfig, withContent, withoutBlock } from './widget-store.js';
 
 const q = (v) => JSON.stringify(String(v));
 // the steps under "## Next" and their lights (0.28.0)
@@ -155,8 +155,7 @@ export function projectText({ title, goal = '', date = today(), steps = [], link
 export async function createProject({ title, goal = '', steps = [], links = [], fromPath = '' }) {
   const name = String(title).trim();
   if (!name) throw new Error('A project needs a title');
-  const path = await freePath(slugify(name).slice(0, 40) || 'project');
-  await writeNode(path, projectText({ title: name, goal: String(goal).trim(), steps, links, fromPath }));
+  const path = await createNode(() => freePath(slugify(name).slice(0, 40) || 'project'), projectText({ title: name, goal: String(goal).trim(), steps, links, fromPath }));
   await written(path, 'added');
   touchProject(path);
   return path;
@@ -346,16 +345,13 @@ export function boardOf(p, members = projectNodes(p.links)) {
   return secs;
 }
 
-async function projectFromText(path) {
-  const text = await readNodeText(path);
+function projectFromText(path, text) {
   const node = parseNode(text, path);
-  return { text, p: { links: asList(node.meta.links), ...boardParts(node.meta, text) } };
+  return { links: asList(node.meta.links), ...boardParts(node.meta, text) };
 }
 async function changeProject(path, fn) {
-  const { text, p } = await projectFromText(path);
-  const next = fn(text, p);
-  if (next == null || next === text) return false;
-  await writeNode(path, next);
+  const { changed } = await editNode(path, (text) => fn(text, projectFromText(path, text)));
+  if (!changed) return false;
   await written(path, 'edited');
   return true;
 }
@@ -484,7 +480,7 @@ export const setProjectLayout = (path, { list, sizes, col }) => changeProject(pa
 });
 export const addProjectBlock = (path, id, cfg) => changeProject(path, (text, p) => setField(withConfig(text, id, cfg, ['widgets', ...AFTER_LINKS]), 'widgets', yamlValue([...widgetsOf(p), id]), AFTER_LINKS));
 export const saveProjectBlock = (path, id, cfg) => changeProject(path, (text) => withConfig(text, id, cfg, ['widgets', ...AFTER_LINKS]));
-export const saveProjectBlockContent = (path, id, body) => changeProject(path, (text) => withContent(text, id, body));
+export const saveProjectBlockContent = (path, id, body, base = null) => savePart(path, contentPart(id), body, base);
 export const removeProjectWidget = (path, id) => changeProject(path, (text, p) => {
   let next = setField(text, 'widgets', yamlValue(widgetsOf(p).filter((x) => x !== id)), AFTER_LINKS);
   if (p.size[id]) { const size = { ...p.size }; delete size[id]; next = removeField(setField(next, 'size', JSON.stringify(size), ['widgets', ...AFTER_LINKS]), 'wide'); }
@@ -670,7 +666,7 @@ export const removeLink = (path, index) => changeProject(path, (text, p) => {
   return setPart(text, 'Links', p.links2.filter((_, i) => i !== index).map(linkLine).join('\n'));
 });
 // a line "## …" would start a new part of the file, so it gets a space in front (still a comment for the pad)
-export const saveCalc = (path, body) => changeProject(path, (text) => setPart(text, 'Calc', keepInPart(body)));
+export const saveCalc = (path, body, base = null) => savePart(path, 'Calc', body, base);
 // A focus session of `minutes`, written as "- 2026-11-12 14:30 · 25 min" under "## Time".
 export const addTime = (path, minutes, when = new Date()) => changeProject(path, (text, p) => {
   const pad = (n) => String(n).padStart(2, '0');
@@ -678,11 +674,17 @@ export const addTime = (path, minutes, when = new Date()) => changeProject(path,
   return setPart(text, 'Time', [...p.time, line].map((x) => `- ${x.day}${x.at ? ` ${x.at}` : ''} · ${x.minutes} min`).join('\n'));
 });
 
+// One part of the file as you wrote it; base: what it was when you began (then changes from elsewhere are merged in).
+// → { text, changed, merged } like saveNote
+async function savePart(path, name, body, base, keep = keepInPart) {
+  let text = '';
+  const changed = await change(path, (file) => { const r = putPart(file, name, body, base, keep); text = r.text; return r.next; });
+  return { text, changed, merged: text !== cleanPart(body, keep) };
+}
+
 async function change(path, fn, what = 'edited') {
-  const text = await readNodeText(path);
-  const next = fn(text);
-  if (next == null || next === text) return false;
-  await writeNode(path, next);
+  const { changed } = await editNode(path, fn);
+  if (!changed) return false;
   await written(path, what);
   return true;
 }
@@ -1027,14 +1029,7 @@ export const relocateStep = (path, from, to) => change(path, (text) => {
   return lines.join('\n');
 });
 
-export const saveProjectNotes = (path, notes) => change(path, (text) => {
-  const s = sections(text);
-  const body = String(notes).replace(/\s+$/, '');
-  const lines = [...s.lines];
-  if (s.notes < 0) return `${text.replace(/\n*$/, '\n')}\n## Notes\n\n${body}\n`;
-  lines.splice(s.notes + 1, s.notesEnd - s.notes - 1, '', ...(body ? body.split('\n') : []), ...(s.notesEnd < lines.length ? [''] : []));
-  return `${lines.join('\n').replace(/\n*$/, '')}\n`;
-});
+export const saveProjectNotes = (path, notes, base = null) => savePart(path, 'Notes', notes, base, keepNotes);
 
 // ------------------------------------------------------------------ what is new joins the project in focus
 // A node that was just added (noteChange 'added') and that you made: it joins the project in focus. The check runs

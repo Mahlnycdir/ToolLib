@@ -12,7 +12,11 @@
 export function normDoi(s) {
   if (!s) return '';
   const m = String(s).trim().match(/10\.\d{4,9}\/[^\s"<>]+/i);
-  return m ? m[0].replace(/[.,;)\]]+$/, '').toLowerCase() : '';
+  if (!m) return '';
+  let d = m[0];
+  // a bracket at the end belongs to it only when it opened in it (0.56.0): 10.1000/a(1), but "(see 10.1000/a)"
+  while (/[.,;)\]]$/.test(d) && !(d.endsWith(')') && d.split('(').length >= d.split(')').length)) d = d.slice(0, -1);
+  return d.toLowerCase();
 }
 
 // arXiv ids without the version: 1810.04414, hep-th/9301001.
@@ -74,13 +78,14 @@ function jaccard(a, b) {
   return both / (A.size + B.size - both);
 }
 
+export const similar = jaccard;
 // Family names, for comparing authors across sources that write names differently ("S. Coleman", "Coleman S").
 function nameTokens(authors) {
   const out = new Set();
   for (const a of (authors || []).slice(0, 4)) for (const w of normText(a).split(' ')) if (w.length >= 3) out.add(w);
   return out;
 }
-function shareAuthor(a, b) {
+export function shareAuthor(a, b) {
   const A = nameTokens(a);
   for (const w of nameTokens(b)) if (A.has(w)) return true;
   return false;
@@ -90,6 +95,7 @@ function shareAuthor(a, b) {
 export function sameWork(a, b) {
   if (a.ids.arxiv && b.ids.arxiv && a.ids.arxiv !== b.ids.arxiv) return false;
   if (a.ids.pmid && b.ids.pmid && a.ids.pmid !== b.ids.pmid) return false;
+  if ((a.ids.nlab || '') !== (b.ids.nlab || '')) return false;   // a page of the nLab is no copy of a paper with its title
   const ta = titleTokens(a.title);
   const tb = titleTokens(b.title);
   if (ta.length < 2 || tb.length < 2) return false;
@@ -143,7 +149,7 @@ export function orderVersions(list) {
 
 // ------------------------------------------------------------------ merging
 const ID_KEYS = ['doi', 'arxiv', 'pmid', 'pmcid'];
-const TRUST = ['crossref', 'openalex', 'europepmc', 'doaj', 'doab', 's2', 'arxiv'];   // whose title and venue count
+const TRUST = ['crossref', 'openalex', 'inspire', 'europepmc', 'doaj', 'doab', 's2', 'arxiv'];   // whose title and venue count
 const trust = (s) => { const i = TRUST.indexOf(s); return i < 0 ? TRUST.length : i; };
 
 export function mergeRecords(records) {
@@ -187,7 +193,7 @@ function combine(group) {
   const versions = orderVersions(group.flatMap((r) => (r.versions || []).map((v) => ({ ...v, via: [r.source] }))));
   const type = pick((r) => (r.type && r.type !== 'other' && r.type !== 'preprint' ? r.type : null)) || pick((r) => r.type) || 'other';
   return {
-    key: ids.doi ? `doi:${ids.doi}` : ids.arxiv ? `arxiv:${ids.arxiv}` : ids.pmid ? `pmid:${ids.pmid}` : `t:${titleTokens(sorted[0].title).join('-')}`,
+    key: ids.doi ? `doi:${ids.doi}` : ids.arxiv ? `arxiv:${ids.arxiv}` : ids.pmid ? `pmid:${ids.pmid}` : ids.nlab ? `nlab:${ids.nlab}` : `t:${titleTokens(sorted[0].title).join('-')}`,
     title: pick((r) => r.title) || '',
     authors,
     year: published?.year || (years.length ? Math.min(...years) : null),

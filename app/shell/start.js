@@ -17,6 +17,7 @@
 // For Python readers: renderStart draws the fixed parts at once and the board from the last start it read (cache),
 // then reads start.md again and draws the board anew if something changed; every change to the board writes the file
 // and draws again (start-store.js onStartChange).
+import { follow, onKeyDown } from '../services/follow.js';
 import { forestStage } from './forest-scene.js';
 import { h, toast, savePref, loadPref, redrawInPlace } from '../services/ui.js';
 import { icon } from '../services/icons.js';
@@ -61,9 +62,9 @@ function greeting() {
 // 0.48.0.1 (ENTE 11.12.: "Bei der Einkaufsliste springe ich immer noch nach oben"): a widget that saves its own content
 // (checklist, note) has already drawn itself; the board then only takes note of it instead of drawing everything anew
 let ownSaveUntil = 0;
-const saveOwnContent = (id, text) => {
+const saveOwnContent = (id, text, base) => {
   ownSaveUntil = Date.now() + 1500;
-  return saveStartContent(id, text).finally(() => { ownSaveUntil = Date.now() + 600; });
+  return saveStartContent(id, text, base).finally(() => { ownSaveUntil = Date.now() + 600; });
 };
 const boardKey = (s, arranging) => JSON.stringify([s.widgets, s.size, s.pult, s.themes, arranging, [...s.blocks].map(([id, b]) => [id, b])]);
 
@@ -87,6 +88,7 @@ export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
     document.body.classList.toggle('arranging-now', on);
     draw(cachedStart() || { ...DEFAULT_START, pult: null, themes: DEFAULT_THEMES, blocks: new Map(), size: DEFAULT_START.size }, true);
   };
+  document.body.classList.remove('arranging-now');   // left while arranging
   arrange.addEventListener('click', () => setArranging(!arranging));
   // 0.48.1.1 (ENTE 15.12.): Heute stands on the forest: your focus rounds of the week grow in front, a sapling while one runs
   main.append(forestStage(h('header', { class: 'start-head' },
@@ -110,8 +112,7 @@ export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
   }
   if (cachedStart()) draw(cachedStart());
   loadStart().then((s) => { if (board.isConnected) { draw(s); tellNewOrder(s); addDeadlinesOnce(s); } });
-  const stop = onStartChange(() => {
-    if (!board.isConnected) { stop(); return; }
+  follow(onStartChange, board, () => {
     // while you type in a widget the board waits, so the field keeps its text and its focus
     if (Date.now() < ownSaveUntil && cachedStart()) { shown = boardKey(cachedStart(), arranging); return; }
     if (board.contains(document.activeElement) && document.activeElement.matches('input, textarea')) return;
@@ -119,10 +120,9 @@ export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
   });
   // Escape ends arranging (when no dialog is open)
   const esc = (e) => {
-    if (!board.isConnected) { document.removeEventListener('keydown', esc); document.body.classList.remove('arranging-now'); return; }
     if (e.key === 'Escape' && arranging && !document.querySelector('.modal-backdrop, .sheet-backdrop')) setArranging(false);
   };
-  document.addEventListener('keydown', esc);
+  follow(onKeyDown, board, esc);
 
   // ---------------------------------------------------------------- the bottom line: knowledge, sync, install
   const foot = h('footer', { class: 'start-foot muted small' });
@@ -216,7 +216,7 @@ function focusWidget({ go }) {
     host.replaceChildren(...(card ? [card, rest ? h('h2', { class: 'focus-rows-h', text: t('start.focus.others') }) : null, focusRows({ go, skipFirst: true, max: phone() ? 2 : 0 })].filter(Boolean) : [noFocus({ go })]));
   };
   draw();
-  const stop = onFocusChange(() => { if (!host.isConnected) { stop(); return; } draw(); });
+  follow(onFocusChange, host, () => { draw(); });
   return host;
 }
 
@@ -235,7 +235,7 @@ function startGrid(s, { go, ready, arranging, onArrange }) {
     render: (id) => {
       const block = s.blocks.get(id);
       if (block) {
-        const body = blockBody(block, { go, focus: focusProject(), saveContent: (text) => saveOwnContent(id, text) });
+        const body = blockBody(block, { go, focus: focusProject(), draftKey: `start.md#${id}`, saveContent: (text, base) => saveOwnContent(id, text, base) });
         return body && { kind: `block-${block.kind}`, title: blockTitle(block), icon: BLOCK_ICON[block.kind], body, editable: true, hasContent: blockHasContent(block) };
       }
       const body = OWN[id]?.({ go, ready, s });

@@ -3,6 +3,8 @@
 //
 //   mergeFile(path, base, ours, theirs) → the merged text, or null when there is no safe way (then sync keeps both:
 //                                         GitHub's version and a conflict copy of this device's)
+//   textChanges(old, now)               → the places where two texts differ, so an editor can take a merged text over
+//                                         without moving the cursor (0.49.1)
 //
 // base is the version both sides began with ('' when there was none), ours is this device, theirs is GitHub.
 //
@@ -26,6 +28,7 @@
 import { diff3Merge } from '../../vendor/git.js';
 
 const NODE = /^(research|clips|projects|notes)\/.*\.md$|^start\.md$/;
+const BOOK = /^libraries\/([^/]+)\/\1\.md$/;   // the file of a book: its chapters (0.56.0); its pages are merged line by line
 const CONFLICT = Symbol('conflict');
 const LINES = /^.*(\r?\n|$)/gm;
 const same = (x, y) => x === y || JSON.stringify(x) === JSON.stringify(y);
@@ -50,6 +53,7 @@ function mergeKind(path, o, a, b) {
   if (/\.canvas$/.test(path)) return mergeCanvas(o, a, b);
   if (/^data\/[^/]+\.json$/.test(path)) return mergeQuery(o, a, b);
   if (NODE.test(path)) return mergeNode(o, a, b);
+  if (BOOK.test(path)) return mergeBook(o, a, b);
   const text = mergeLines(o, a, b);
   // two changes that fit line by line can still leave a comma missing
   return text != null && /\.json$/.test(path) && parseJson(text) === undefined ? null : text;
@@ -64,11 +68,23 @@ export function mergeLines(o, a, b, join = false) {
   for (const part of diff3Merge(a.match(LINES), o.match(LINES), b.match(LINES))) {
     if (!part.conflict) { text += part.ok.join(''); continue; }
     if (!join) return null;
-    const { a: mine, b: other } = part.conflict;
+    const { a: mine, b: other, o: was } = part.conflict;
+    // one side changed a line, the other only wrote something before or after it: that is no clash (0.49.1)
+    const beside = was.length ? besideOf(was, mine, other) || besideOf(was, other, mine) : null;
+    if (beside) { text += beside.map((l) => (l ? eol(l) : l)).join(''); continue; }
     const seen = new Set(other.map((l) => l.trim()).filter(Boolean));
     text += [...other, ...mine.filter((l) => !l.trim() || !seen.has(l.trim()))].map((l) => (l ? eol(l) : l)).join('');
   }
   return text;
+}
+
+// `was` with lines added before or after it by one side (more) and changed by the other: both in their order, or null.
+function besideOf(was, changed, more) {
+  const same = (list, at) => was.every((l, i) => list[at + i]?.trimEnd() === l.trimEnd());
+  if (more.length <= was.length) return null;
+  if (same(more, 0)) return [...changed, ...more.slice(was.length)];
+  if (same(more, more.length - was.length)) return [...more.slice(0, -was.length), ...changed];
+  return null;
 }
 
 // ------------------------------------------------------------------ keys in an order
@@ -169,8 +185,49 @@ function fieldsOf(head) {
 const valueOf = (raw) => raw.slice(raw.indexOf(':') + 1).trim();
 const blockItems = (raw) => { const ls = raw.split('\n').slice(1, -1); return ls.length && /:\s*$/.test(raw.split('\n')[0]) && ls.every((l) => /^\s*- [^:{[]+$/.test(l)) ? ls : null; };
 
+// The chapters of a book (0.56.0), one JSON line each: { title, pages }. Two devices may each add a page, also in
+// neighbouring chapters, move one or rename a chapter. A chapter is known by its title, a renamed one by its pages; a page
+// stands in one chapter only: where the device that moved it put it.
+const chapterList = (raw) => {
+  if (!raw || /^chapters:\s*(\[\])?\s*$/.test(raw)) return [];
+  const ls = raw.split('\n');
+  if (ls.shift().trim() !== 'chapters:') return null;
+  const out = ls.filter((l) => l.trim()).map((l) => parseJson(l.replace(/^\s*- /, '')));
+  return out.every((c) => isObject(c) && typeof c.title === 'string' && Array.isArray(c.pages) && c.pages.every((p) => typeof p === 'string')) ? out : null;
+};
+function mergeChapters(o, a, b) {
+  const base = counted(o.map((c) => c.title)).map((key, i) => ({ key, c: o[i] }));
+  const named = (side) => {
+    const out = counted(side.map((c) => c.title)).map((key, i) => ({ key, c: side[i] }));
+    const free = base.filter((x) => !out.some((y) => y.key === x.key));
+    for (const x of out) {
+      if (base.some((y) => y.key === x.key) || !x.c.pages.length) continue;
+      const i = free.findIndex((y) => y.c.pages.filter((p) => x.c.pages.includes(p)).length * 2 > y.c.pages.length);
+      if (i >= 0) x.key = free.splice(i, 1)[0].key;   // renamed
+    }
+    return new Map(out.map((x) => [x.key, x.c]));
+  };
+  const [mo, ma, mb] = [new Map(base.map((x) => [x.key, x.c])), named(a), named(b)];
+  const homes = [mo, ma, mb].map((m) => { const h = new Map(); for (const [k, c] of m) for (const p of c.pages) if (!h.has(p)) h.set(p, k); return h; });
+  const [ho, ha, hb] = homes;
+  const stay = mergeKeys(...homes.map((h) => [...h.keys()]));
+  const home = new Map([...stay].map((p) => [p, !ha.has(p) ? hb.get(p) : !hb.has(p) ? ha.get(p) : pick(ho.get(p), ha.get(p), hb.get(p), (x, y) => y)]));
+  const used = new Set(home.values());
+  const keep = mergeKeys([...mo.keys()], [...ma.keys()], [...mb.keys()], (k) => used.has(k));
+  return mergeOrder([...mo.keys()], [...ma.keys()], [...mb.keys()], keep).map((k) => {
+    const [co, ca, cb] = [mo.get(k), ma.get(k), mb.get(k)];
+    const rest = ca && cb ? mergeObject(co, ca, cb) : { ...(ca || cb) };
+    const lists = [co, ca, cb].map((c) => [...new Set(c?.pages || [])]);
+    return { ...rest, pages: mergeOrder(...lists, new Set([...home].filter(([, at]) => at === k).map(([p]) => p))) };
+  });
+}
+
 // One field both sides changed.
 function mergeField(key, o, a, b) {
+  if (key === 'chapters') {
+    const [lo, la, lb] = [o, a, b].map(chapterList);
+    if (lo && la && lb) { const l = mergeChapters(lo, la, lb); return l.length ? `chapters:\n${l.map((c) => `  - ${JSON.stringify(c)}`).join('\n')}\n` : 'chapters: []\n'; }
+  }
   const multi = [a, b].some((x) => x.indexOf('\n') < x.length - 1);
   if (multi) { // a value over several lines: a plain list as a set, anything else line by line
     const [lo, la, lb] = [o, a, b].map((x) => (x ? blockItems(x) : []));
@@ -205,6 +262,15 @@ function mergeNode(o, a, b) {
   if (head == null) return null;
   const [bo, ba, bb] = [[o, mo], [a, ma], [b, mb]].map(([t, m]) => t.slice(m ? m[0].length : 0));
   return `${mb[1]}${head}${eol(mb[3])}${mergeBody(bo, ba, bb)}`;
+}
+
+// A book: the head field by field, its description line by line as before (a clash there stays a conflict).
+function mergeBook(o, a, b) {
+  const [mo, ma, mb] = [o, a, b].map((t) => FRONT.exec(t));
+  const head = ma && mb ? mergeHead(mo?.[2] || '', ma[2] || '', mb[2] || '') : null;
+  if (head == null) return mergeLines(o, a, b);
+  const body = mergeLines(...[[o, mo], [a, ma], [b, mb]].map(([t, m]) => t.slice(m ? m[0].length : 0)));
+  return body == null ? null : `${mb[1]}${head}${eol(mb[3])}${body}`;
 }
 
 const STEP = /^- \[([ xX!>])\] (.*)$/;
@@ -491,4 +557,60 @@ function mergeCanvas(o, a, b) {
     return id === e.id ? e : { ...e, id };
   });
   return `${JSON.stringify({ ...mergeObject(co, ca, cb), nodes, edges }, null, 1)}\n`;
+}
+
+// Two versions of a text you write (a note, a part of a project) that began from the same one: never a clash, where
+// both changed the same line both stay (0.49.1).
+export function mergeText(base, mine, theirs) {
+  if (mine === theirs || theirs === base) return mine;
+  if (mine === base) return theirs;
+  return mergeFile('notes/x.md', `${base}\n`, `${mine}\n`, `${theirs}\n`).trimEnd();
+}
+
+// ------------------------------------------------------------------ what differs, for an editor
+// [{ from, to, insert }] in positions of old, from top to bottom: replacing each gives now. Line by line (the longest
+// common lines stay, like difflib.SequenceMatcher), and inside a changed place only from the first to the last letter
+// that differs. Two very different long texts give one single place.
+export function textChanges(old, now) {
+  if (old === now) return [];
+  const a = old.match(LINES).filter(Boolean);
+  const b = now.match(LINES).filter(Boolean);
+  let top = 0;
+  while (top < a.length && top < b.length && a[top] === b[top]) top++;
+  let end = 0;
+  while (end < a.length - top && end < b.length - top && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  const n = a.length - top - end;
+  const m = b.length - top - end;
+  const pairs = [];   // lines that stay: [index in a, index in b]
+  if (n && m && n * m <= 4e6) {
+    const w = m + 1;
+    const len = new Uint32Array((n + 1) * w);
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) len[i * w + j] = a[top + i] === b[top + j] ? len[(i + 1) * w + j + 1] + 1 : Math.max(len[(i + 1) * w + j], len[i * w + j + 1]);
+    for (let i = 0, j = 0; i < n && j < m;) {
+      if (a[top + i] === b[top + j]) { pairs.push([top + i, top + j]); i++; j++; }
+      else if (len[(i + 1) * w + j] >= len[i * w + j + 1]) i++;
+      else j++;
+    }
+  }
+  pairs.push([a.length - end, b.length - end]);
+  const out = [];
+  const size = (list, i, j) => { let k = 0; for (let x = i; x < j; x++) k += list[x].length; return k; };
+  let i = top;
+  let j = top;
+  let at = size(a, 0, top);
+  for (const [x, y] of pairs) {
+    const was = a.slice(i, x).join('');
+    const is = b.slice(j, y).join('');
+    if (was !== is) {
+      let s = 0;
+      while (s < was.length && s < is.length && was[s] === is[s]) s++;
+      let e = 0;
+      while (e < was.length - s && e < is.length - s && was[was.length - 1 - e] === is[is.length - 1 - e]) e++;
+      out.push({ from: at + s, to: at + was.length - e, insert: is.slice(s, is.length - e) });
+    }
+    at += was.length + (a[x]?.length || 0);
+    i = x + 1;
+    j = y + 1;
+  }
+  return out;
 }

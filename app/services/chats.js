@@ -12,6 +12,8 @@
 // For Python readers: a small in-memory list of dicts, saved as JSON after every change (like json.dump to a file).
 import { loadPref } from './prefs.js';
 import { nodeByPath } from './search.js';
+import { toast } from './ui.js';
+import { t } from '../i18n/i18n.js';
 
 const KEY = 'loom.chats';
 const MAX_OPEN = 40;
@@ -22,6 +24,7 @@ const clean = (s, n = 80) => String(s || '').replace(/\s+/g, ' ').trim().slice(0
 const isTopic = (x) => x === '' || /^projects\/[\w.-]+\.md$/.test(String(x));
 
 let state = null;
+let full = false;   // said once that nothing can be stored
 const listeners = new Set();
 export function onChatsChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 function tell() { for (const f of [...listeners]) { try { f(); } catch (e) { console.warn('chats', e); } } }
@@ -73,22 +76,28 @@ function save(notify = true) {
   const arch = s.list.filter((c) => c.archived).sort((a, b) => b.at - a.at).slice(0, MAX_ARCHIVED);
   s.list = [...kept, ...arch];
   // the device's storage is small (about 5 MB for everything): when it is full, the archive is shortened, oldest first
-  // and if that is not enough, the oldest open chats keep only their last lines, then go (never the current one)
+  // and if that is not enough, the oldest open chats keep only their last lines, then go (never the current one nor the
+  // one you used last). 0.56.0: only what is stored gets shorter; until you close Loom every chat is still here.
+  const last = [...s.list].sort((a, b) => b.at - a.at)[0]?.id;
+  let list = s.list;
   for (let tries = 0; tries < 24; tries++) {
-    try { localStorage.setItem(`toollib.${KEY}`, JSON.stringify({ v: 1, current: s.current, list: s.list })); break; } catch (e) {
-      const old = s.list.filter((c) => c.archived);
-      const others = s.list.filter((c) => !c.archived && c.id !== s.current).sort((a, b) => a.at - b.at);
+    try { localStorage.setItem(`toollib.${KEY}`, JSON.stringify({ v: 1, current: s.current, list })); full = false; break; } catch (e) {
+      const old = list.filter((c) => c.archived);
+      const others = list.filter((c) => !c.archived && c.id !== s.current && c.id !== last).sort((a, b) => a.at - b.at);
       const long = others.find((c) => c.msgs.length > 10);
-      if (old.length) { const drop = new Set(old.slice(-Math.max(1, Math.ceil(old.length / 3))).map((c) => c.id)); s.list = s.list.filter((c) => !drop.has(c.id)); }
-      else if (long) long.msgs = long.msgs.slice(-10);
-      else if (others.length) { const drop = new Set(others.slice(0, Math.max(1, Math.ceil(others.length / 3))).map((c) => c.id)); s.list = s.list.filter((c) => !drop.has(c.id)); }
-      else { console.warn('chats: storage full', e); break; }
+      const less = (from, x) => { const drop = new Set(x.map((c) => c.id)); return from.filter((c) => !drop.has(c.id)); };
+      if (old.length) list = less(list, old.slice(-Math.max(1, Math.ceil(old.length / 3))));
+      else if (long) list = list.map((c) => (c === long ? { ...c, msgs: c.msgs.slice(-10) } : c));
+      else if (others.length) list = less(list, others.slice(0, Math.max(1, Math.ceil(others.length / 3))));
+      else { console.warn('chats: storage full', e); if (!full) toast(t('loom.chats.full'), 'error', 8000); full = true; break; }
     }
   }
   if (notify) tell();
 }
 // another window changed the chats: read again
 export function reloadChats() { state = null; load(); tell(); }
+// 0.53.0: by itself; before, two windows wrote over each other's chats
+if (typeof window !== 'undefined') window.addEventListener('storage', (e) => { if (e.key === `toollib.${KEY}`) reloadChats(); });
 
 // ------------------------------------------------------------------ reading
 export const allChats = () => load().list;
@@ -171,6 +180,7 @@ export function editMessage(msgId, patch) {
   }
   return false;
 }
+export const messageById = (id) => { for (const c of load().list) { const m = c.msgs.find((x) => x.id === id); if (m) return m; } return null; };
 export function renameChat(id, title) { const c = chatById(id); if (!c) return false; c.title = clean(title); save(); return true; }
 export function setWide(id, wide) { const c = chatById(id); if (!c) return false; c.wide = !!wide; save(); return true; }
 export function markSaved(id, path) { const c = chatById(id); if (!c) return false; c.saved = String(path || '').slice(0, 200); save(); return true; }
@@ -198,14 +208,16 @@ export function deleteChat(id) {
 // ------------------------------------------------------------------ a chat as text
 // Markdown of a conversation: who said what, Loom's sources as links ([[slug]]), what Loom made. For a note, a card
 // or a page (loom-talk.js saves it).
-export function chatMarkdown(c, { me = 'Ich', loom = 'Loom', slugOf = (p) => p.replace(/^.*\//, '').replace(/\.md$/, '') } = {}) {
+export function chatMarkdown(c, { me = 'Ich', loom = 'Loom', ai = 'KI', unsure = 'Unsicher:', memory = 'ungeprüft', slugOf = (p) => p.replace(/^.*\//, '').replace(/\.md$/, '') } = {}) {
   const lines = [];
   for (const m of c.msgs) {
-    const who = m.who === 'me' ? me : loom;
+    const who = m.who === 'me' ? me : m.ai ? `${m.by?.model || 'Claude'} (${ai})` : loom;   // 0.54: AI stays marked in what you save
     const text = String(m.text || '').trim();
     if (!text && !m.items?.length) continue;
     lines.push(`**${who}:** ${text}`);
     for (const it of m.items || []) lines.push(`- [[${slugOf(it.path)}]]${it.quote ? `: ${String(it.quote).replace(/\s+/g, ' ').slice(0, 220)}` : ''}`);
+    if (m.unsure) lines.push('', `*${unsure}* ${m.unsure}`);
+    for (const s of m.sources || []) lines.push(`- ${s.url ? `[${s.title.replace(/[[\]]/g, '')}](${s.url})` : s.title}${s.seen && s.url ? '' : ` (${memory})`}`);
     if (m.made?.href) { const p = decodeURIComponent(String(m.made.href).replace(/^#\/n\//, '')); lines.push(`- → [[${slugOf(p)}]]`); }
     lines.push('');
   }

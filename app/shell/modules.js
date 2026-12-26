@@ -41,6 +41,8 @@ export const MODULES = [
   // 0.40.5: focus with a garden (grow-ui.js): a time, a plant that grows, rewards
   { id: 'garden', icon: 'leaf', accent: 'green', types: [], keys: 'fokus focus timer pomodoro garten garden forest pflanze baum konzentration konzentrieren zeit' },
   { id: 'workshop', icon: 'hammer', accent: 'sky', types: ['build'], keys: 'werkstatt workshop bau bauen bau-rechner zuschnitt zuschnittliste stückliste einkaufszettel holz möbel regal gehäuse 3d-druck cut list' },   // handwritten notes (0.21.0); they are notes, so projects show them too
+  // 0.50.0: programs on the web, Tinkercad first (online-view.js)
+  { id: 'online', icon: 'external', accent: 'teal', types: [], keys: 'online tools werkzeuge tinkercad onshape printables wokwi easyeda cad 3d drucker web' },
   { id: 'workmode', icon: 'chalkboard', accent: 'violet', planned: true, types: ['card'] },
 ];
 export const READY = MODULES.filter((m) => !m.planned);

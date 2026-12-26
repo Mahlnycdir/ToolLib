@@ -2,17 +2,20 @@
 // are kept already, so they are there when it arrives:
 //   loom.suggest   'quiet' | 'more' | 'off'   how many suggestions (each one says why it comes)
 //   loom.attach    true | false               finds join the chapter you came from when you surface
-//   loom.model     'none'                     where Loom's sentences come from; 'none' = only your knowledge and your
-//                                             research, with sources. A model is one more value here later (decided 16.11.:
-//                                             first without a language model, easy to add afterwards).
+//   loom.model     'none' | 'claude'          who answers questions by itself: 'none' = your knowledge, with sources (Claude
+//                                             only when you tap "Claude fragen"); 'claude' = after that Claude too (0.54.0,
+//                                             through the Mac helper). Your own models are one more value here later.
+//   loom.claude.model  'auto' | 'haiku' | 'sonnet' | 'opus'   how big a job Claude gets by itself
+import { follow } from '../../services/follow.js';
 import { h } from '../../services/ui.js';
 import { t } from '../../i18n/i18n.js';
 import { loadPref, savePref } from '../../services/prefs.js';
 import { card, check } from './parts.js';
+import { MODELS, chosenSize, claudeReady } from '../../services/claude.js';
 import { SPEECH_LANGS, SPEECH_ENGINES, MODEL_NAMES, speechLang, setSpeechLang, speechEngine, setSpeechEngine, activeEngine, forgetHere, macState, hereState, loadHere, waiting, onWaitingChange, instantAvailable } from '../../services/speech.js';
 
 export const LOOM_SUGGEST = ['quiet', 'more', 'off'];
-export const LOOM_MODELS = ['none'];
+export const LOOM_MODELS = ['none', 'claude'];
 export const loomSuggest = () => { const v = loadPref('loom.suggest', 'quiet'); return LOOM_SUGGEST.includes(v) ? v : 'quiet'; };
 export const loomModel = () => { const v = loadPref('loom.model', 'none'); return LOOM_MODELS.includes(v) ? v : 'none'; };
 
@@ -39,7 +42,14 @@ export function loomModelCard() {
   const select = h('select', { class: 'field', id: 'loom-model', 'aria-label': t('settings.loom.model') },
     LOOM_MODELS.map((v) => h('option', { value: v, selected: loomModel() === v ? true : null, text: t(`settings.loom.model.${v}`) })));
   select.addEventListener('change', () => savePref('loom.model', select.value));
-  return card(t('settings.loom.model'), h('p', { class: 'muted', text: t('settings.loom.model.hint') }), select);
+  const size = h('select', { class: 'field', id: 'loom-claude-model', 'aria-label': t('claude.set.size') },
+    ['auto', ...MODELS].map((v) => h('option', { value: v, selected: chosenSize() === v ? true : null, text: v === 'auto' ? t('claude.set.size.auto') : `${t(`claude.model.${v}`)}: ${t(`claude.model.${v}.for`)}` })));
+  size.addEventListener('change', () => savePref('loom.claude.model', size.value));
+  const state = h('span', { class: 'chip muted', id: 'loom-claude-state', text: '…' });
+  claudeReady().then((why) => { state.textContent = t(why ? `claude.set.state.${why}` : 'claude.set.state.ok'); state.classList.toggle('ok', !why); }).catch(() => {});
+  return card(t('settings.loom.model'), h('p', { class: 'muted', text: t('settings.loom.model.hint') }), select,
+    row(t('claude.set.state'), t('claude.set.state.hint'), state),
+    h('label', { class: 'set-field' }, h('span', { class: 'field-label', text: t('claude.set.size') }), size, h('span', { class: 'field-hint', text: t('claude.set.size.hint') })));
 }
 
 // Speaking (0.33.4): who writes down what you say, the small model on this device, what waits for the Mac.
@@ -115,7 +125,7 @@ export function loomSpeechCard() {
     return h('div', { class: 'loom-row-actions small', id: 'instant-broken' }, h('span', { class: 'muted', text: t('settings.loom.speech.instant.broken', { reason: b.reason || '?' }) }),
       h('button', { type: 'button', class: 'btn small', text: t('settings.loom.speech.instant.retry'), onclick: (e) => { savePref('loom.instant.broken', null); e.currentTarget.parentElement.replaceChildren(h('span', { class: 'muted', text: t('settings.loom.speech.instant.again') })); } }));
   }
-  const off = onWaitingChange(() => { if (box.isConnected) draw(); else off(); });
+  follow(onWaitingChange, box, () => { draw(); });
   draw();
   return box;
 }

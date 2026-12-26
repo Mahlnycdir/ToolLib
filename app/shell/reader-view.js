@@ -8,13 +8,18 @@ import { renderMarkdown } from './markdown.js';
 import { outlineOf, planFor, readWork } from '../services/reader.js';
 import { clipFor, keepWork, loadClipDoc, saveClipDoc, saveHighlights } from '../services/research-store.js';
 import { hasFetcher, researchSettings } from '../services/research.js';
+import { filterBar } from './filter-bar.js';
 import { clipForEntry, createCard, knowledgeFor, linkCitations, madeFrom, referenceEntry, searchTermFor } from '../services/reader-cards.js';
 import { insertIntoPage } from '../services/library-store.js';
 import { nodeByPath } from '../services/search.js';
 import { cardDialog } from './card-dialog.js';
 import { nodeHref, typeLabel } from './node-view.js';
+import { dropDraft, offer, offered, readDraft, withdraw, writeDraft } from '../services/drafts.js';
+import { draftLine } from './draft-line.js';
 import { buildIndex, findQuote, selectionQuote, unwrap, wrapRange } from './reader-marks.js';
-import { clipByUrl } from '../services/crawl.js';
+import { clipByUrl, pageWork } from '../services/crawl.js';
+import { nlabTitle } from '../services/nlab.js';
+import { boxName, theoremBoxes } from '../services/reader-nlab.js';
 import { noteProgress } from '../services/shelf.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
@@ -50,7 +55,7 @@ export function errorKey(e) {
   return `reader.err.${known.includes(code) ? code : 'failed'}`;
 }
 
-// opts: { work, version, folderPath, query, onBack, onChange }
+// opts: { work, version, anchor, folderPath, query, onBack, onChange, onOpenPage }
 export function mountReader(host, opts) {
   const { work } = opts;
   const workKey = work.key || work.title;
@@ -160,6 +165,24 @@ export function mountReader(host, opts) {
       if (state.clipPath) {
         stored = await loadClipDoc(state.clipPath);
         state.highlights = stored.highlights.map(withId);
+        const d = readDraft(`${state.clipPath}#marks`);
+        if (Array.isArray(d?.text)) {
+          if (!d.own) offer(`${state.clipPath}#marks`, stored.highlights);
+          state.highlights = d.text.map(withId);
+          persist();
+        }
+        const back = offered(`${state.clipPath}#marks`);
+        if (back) state.draftTop = draftLine(() => {
+          withdraw(`${state.clipPath}#marks`);
+          state.draftTop = null;
+          for (const hl of state.highlights) removeMarks(hl);
+          state.highlights = back.filed.map(withId);
+          for (const el of root.querySelectorAll('.rd-hl')) unwrap([el]);
+          applyHighlights(textEl);
+          drawMarks();
+          drawTabs();
+          keepMarks();
+        });
       }
       if (stored?.markdown && !refetch) {
         state.doc = { title: stored.meta.title ? String(stored.meta.title) : work.title, markdown: stored.markdown, references: stored.references, via: stored.via || 'html', url: stored.url, finalUrl: stored.url, fetched: stored.fetched, warnings: [], abstract: '' };
@@ -169,8 +192,16 @@ export function mountReader(host, opts) {
         return;
       }
       const plan = planFor(work, opts.version);
-      const doc = await readWork(plan, { signal, onStatus: say });
+      const doc = await readWork(plan, { signal, onStatus: say, fresh: refetch });
       if (destroyed) return;
+      // 0.51.0: many names lead to one page of the nLab ("monoidal categories"): the work is the page it became, and
+      // when you kept that one already, yours opens
+      if (!state.clipPath && nlabTitle(doc.finalUrl)) {
+        const real = pageWork(doc.finalUrl);
+        Object.assign(work, { key: real.key, title: doc.title || real.title, versions: real.versions });
+        state.clipPath = clipFor(work)?.path || null;
+        if (state.clipPath) { await load(); return; }
+      }
       state.doc = doc;
       state.stored = false;
       say(null);
@@ -187,10 +218,20 @@ export function mountReader(host, opts) {
   const withId = (hl) => ({ ...hl, id: `h${++state.seq}`, els: [] });
 
   // Links to pages you went through (0.14.3) open them here, from your knowledge, also offline.
+  // 0.51.0: links to the nLab open here too, also pages you have not kept; a link inside the page goes to its place.
+  const here = () => nlabTitle(state.doc?.finalUrl || state.doc?.url);
   function markLocal(sec) {
+    for (const a of sec.querySelectorAll('a[href*="ncatlab.org/nlab/show/"]')) {
+      const title = nlabTitle(a.href);
+      const inside = title === here();
+      if (!title || (inside ? !new URL(a.href).hash : !opts.onOpenPage)) continue;
+      a.classList.add('rd-nlab');
+      a.removeAttribute('target');
+      if (!inside) a.title = t('nlab.openHere', { title });
+    }
     if (!opts.onOpenClip) return;
     for (const a of sec.querySelectorAll('a[href^="http"]')) {
-      const d = clipByUrl(a.href);
+      const d = nlabTitle(a.href) && nlabTitle(a.href) === here() ? null : clipByUrl(a.href);
       if (!d || d.path === state.clipPath) continue;
       a.classList.add('rd-local');
       a.dataset.clip = d.path;
@@ -199,11 +240,59 @@ export function mountReader(host, opts) {
     }
   }
   inner.addEventListener('click', (e) => {
+    const page = e.target.closest?.('a.rd-nlab:not(.rd-local)');
+    if (page && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault();
+      if (nlabTitle(page.href) === here()) goAnchor(new URL(page.href).hash, page.textContent);
+      else opts.onOpenPage(page.href);
+      return;
+    }
     const a = e.target.closest?.('a.rd-local');
     if (!a || !opts.onOpenClip || e.metaKey || e.ctrlKey) return;
     e.preventDefault();
     opts.onOpenClip(a.dataset.clip);
   });
+
+  // The place a link inside the page means: an equation by its number, a definition or theorem by its name, anything
+  // else by the words the link carries (reader-nlab.js) or by the name of the heading.
+  function goAnchor(hash, label = '') {
+    let id = String(hash || '').replace(/^#/, '');
+    let find = '';
+    try {
+      find = decodeURIComponent((id.match(/:~:text=(.*)$/) || [])[1] || '');
+      id = decodeURIComponent(id.replace(/:~:.*$/, ''));
+    } catch { /* as written */ }
+    const no = id.startsWith('eq:') && label.replace(/[()\s]/g, '');
+    if (no) { scrollToEl([...inner.querySelectorAll('.math-display[data-tex]')].find((x) => x.dataset.tex.endsWith(`\\tag{${no}}`))); return; }
+    const flat = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+    const boxes = [...inner.querySelectorAll('blockquote')].filter(boxName);
+    const el = (find && boxes.find((x) => boxName(x) === find))
+      || state.heads.find((x) => flat(x.textContent) === flat(find || id) || (!find && flat(x.textContent).replace(/^\d+/, '') === flat(id)));
+    if (el) { scrollToEl(el); return; }
+    const index = find && buildIndex(inner);
+    const at = index && findQuote(index, find);
+    const seg = at && index.segs.find((x) => x.type !== 'sep' && x.end > at.start);
+    if (seg) scrollToEl(seg.el || seg.node.parentElement);
+  }
+
+  // Definitions, theorems and proofs of the nLab: a button makes the card, nothing has to be selected (0.51.0).
+  function boxButtons() {
+    if (!here()) return;
+    const boxes = theoremBoxes(state.doc.markdown);
+    const shown = [...inner.querySelectorAll('.rd-sec > .md > blockquote')].filter(boxName);
+    shown.forEach((el, k) => {
+      const box = boxes[k];
+      if (!box || boxName(el) !== box.name) return;
+      const b = h('button', { type: 'button', class: 'btn small rd-box-card', title: t('nlab.card', { name: box.name }), 'aria-label': t('nlab.card', { name: box.name }) }, iconEl('plus'), h('span', { text: t('reader.card') }));
+      b.addEventListener('click', () => {
+        // "(Kelly 64)" behind the number says who proved it, a name with a formula is no title
+        const named = box.title && !/\$|\d{2,4}\)?$/.test(box.title);
+        makeCard({ text: named ? box.text.slice(box.head).trim() : box.text, section: box.name, kind: box.kind, title: named ? box.title : `${state.doc.title || work.title} (${box.name})`, lang: 'en' });
+      });
+      el.classList.add('rd-box');
+      el.prepend(b);
+    });
+  }
 
   // ---------------------------------------------------------------- showing the text
   async function show() {
@@ -222,7 +311,7 @@ export function mountReader(host, opts) {
     const onCopy = async (text) => { const ok = await copyText(text); toast(t(ok ? 'node.copied' : 'node.copyFailed'), ok ? 'ok' : 'error'); };
     for (let i = 0; i < chunks.length; i++) {
       if (token !== renderToken || destroyed) return;
-      const sec = h('section', { class: 'rd-sec' }, renderMarkdown(chunks[i], { onCopy }));
+      const sec = h('section', { class: 'rd-sec' }, renderMarkdown(chunks[i], { onCopy, refs: null }));
       if (doc.references?.length) linkCitations(sec, (n) => !!referenceEntry(doc.references, n));
       markLocal(sec);
       inner.append(sec);
@@ -231,15 +320,17 @@ export function mountReader(host, opts) {
       if (i % 2 === 1) await tick();
     }
     if (doc.references?.length) {
-      const refs = h('section', { class: 'rd-sec rd-refs' }, renderMarkdown(`### ${t('reader.references')}\n\n${doc.references.join('\n\n')}`, { onCopy }));
+      const refs = h('section', { class: 'rd-sec rd-refs' }, renderMarkdown(`### ${t('reader.references')}\n\n${doc.references.join('\n\n')}`, { onCopy, refs: null }));
       inner.append(refs);
       applyHighlights(refs);
     }
     state.rendering = false;
     state.heads = [...inner.querySelectorAll('h3, h4')];
+    boxButtons();
     applyHighlights(inner);
     drawMarks();
     restorePosition();
+    if (opts.anchor) { goAnchor(opts.anchor); opts.anchor = ''; }
     trackSection();
     notePlace();
   }
@@ -338,11 +429,16 @@ export function mountReader(host, opts) {
 
   // saved 0.7 s after the last change; closing the reader, leaving the page or the app going to the background saves
   // at once (0.31.0: a highlight made just before closing was lost)
+  // 0.49.1: with every key as a draft (drafts.js), a moment later in the clip
+  const marksNow = () => state.highlights.map(({ quote, section, note }) => ({ quote, section, note }));
+  const keepMarks = () => { if (state.clipPath) writeDraft(`${state.clipPath}#marks`, { text: marksNow() }); persist(); };
   const persist = debounce(async () => {
     if (destroyed) return;
     try {
       await ensureClip(false);
-      await saveHighlights(state.clipPath, state.highlights.map(({ quote, section, note }) => ({ quote, section, note })));
+      const sent = marksNow();
+      await saveHighlights(state.clipPath, sent);
+      if (JSON.stringify(sent) === JSON.stringify(marksNow())) dropDraft(`${state.clipPath}#marks`);
     } catch (e) {
       console.warn('Could not save highlights', e);
       toast(t('reader.saveFailed'), 'error', 5000);
@@ -380,7 +476,7 @@ export function mountReader(host, opts) {
     applyHighlights(inner);
     drawMarks();
     drawTabs();
-    persist();
+    keepMarks();
     if (withNote) {
       if (narrow()) setPane('marks');
       requestAnimationFrame(() => marksEl.querySelector(`[data-id="${hl.id}"] textarea`)?.focus());
@@ -392,14 +488,14 @@ export function mountReader(host, opts) {
     for (const hl of state.highlights) {
       const note = h('textarea', { class: 'field rd-note', rows: '2', placeholder: t('reader.notePlaceholder'), 'aria-label': t('reader.note') });
       note.value = hl.note || '';
-      note.addEventListener('input', () => { hl.note = note.value; persist(); });
+      note.addEventListener('input', () => { hl.note = note.value; keepMarks(); });
       const del = h('button', { type: 'button', class: 'icon-btn', title: t('reader.remove'), 'aria-label': t('reader.remove'), html: icon('trash') });
       del.addEventListener('click', () => {
         removeMarks(hl);
         state.highlights = state.highlights.filter((x) => x !== hl);
         drawMarks();
         drawTabs();
-        persist();
+        keepMarks();
       });
       const go = h('button', { type: 'button', class: 'rd-quote', title: t('reader.goto') }, h('span', { text: hl.quote.length > 240 ? `${hl.quote.slice(0, 237)}…` : hl.quote }));
       go.addEventListener('click', () => {
@@ -411,7 +507,7 @@ export function mountReader(host, opts) {
         h('div', { class: 'rd-mark-head' }, hl.section ? h('span', { class: 'rs-tag', text: hl.section.length > 40 ? `${hl.section.slice(0, 38)}…` : hl.section }) : null, !hl.els?.length && !state.rendering ? h('span', { class: 'rs-tag muted', text: t('reader.notFound') }) : null, del),
         go, note));
     }
-    marksHost.replaceChildren(state.highlights.length ? list : h('p', { class: 'muted small', text: t('reader.marks.none') }));
+    marksHost.replaceChildren(...(state.draftTop ? [state.draftTop] : []), state.highlights.length ? list : h('p', { class: 'muted small', text: t('reader.marks.none') }));
     drawSub();
   }
 
@@ -443,11 +539,12 @@ export function mountReader(host, opts) {
       h('span', { class: 'rd-know-title', text: nodeTitle(d) }),
       d.lead?.[getLang()] || d.lead?.en ? h('span', { class: 'rd-know-lead muted small', text: (d.lead[getLang()] || d.lead.en).slice(0, 110) }) : null));
   }
+  let knowBar = null;   // 0.52.0
   function drawKnowList() {
     const list = knowHost.querySelector('.rd-know-results');
     if (!list) return;
     const query = state.knowQuery || state.section || '';
-    const hits = knowledgeFor(query, { skip: state.clipPath || '', limit: 6 });
+    const hits = knowledgeFor(query, { skip: state.clipPath || '', limit: 6, find: knowBar.find });
     const made = madeFrom(work, state.clipPath || '');
     const madePaths = new Set(made.map((d) => d.path));
     const rest = hits.filter((d) => !madePaths.has(d.path));
@@ -456,18 +553,19 @@ export function mountReader(host, opts) {
       made.length ? h('ul', { class: 'rd-know-list' }, ...made.map(knowItem)) : null,
       h('h4', { text: state.knowQuery ? t('reader.know.search') : t('reader.know.here') }),
       !state.knowQuery && state.section ? h('p', { class: 'muted small rd-know-sec', text: state.section.slice(0, 80) }) : null,
-      rest.length ? h('ul', { class: 'rd-know-list' }, ...rest.map(knowItem)) : h('p', { class: 'muted small', text: t('reader.know.none') }),
+      rest.length ? h('ul', { class: 'rd-know-list' }, ...rest.map(knowItem)) : knowBar.none(t('reader.know.none')),
     ].filter(Boolean));
   }
   function drawKnow() {
     const input = h('input', { class: 'field', type: 'search', placeholder: t('reader.know.placeholder'), 'aria-label': t('reader.know.placeholder'), value: state.knowQuery });
     input.addEventListener('input', debounce(() => { state.knowQuery = input.value.trim(); drawKnowList(); }, 200));
-    knowHost.replaceChildren(input, h('div', { class: 'rd-know-results' }));
+    knowBar = filterBar({ place: 'know.read', onChange: () => drawKnowList() });
+    knowHost.replaceChildren(input, knowBar.el, h('div', { class: 'rd-know-results' }));
     drawKnowList();
   }
 
   // ---------------------------------------------------------------- cards and snippets from the selection
-  const workUrl = () => (work.ids?.doi ? `https://doi.org/${work.ids.doi}` : work.ids?.arxiv ? `https://arxiv.org/abs/${work.ids.arxiv}` : work.url || state.doc?.url || '');
+  const workUrl = () => (work.ids?.doi ? `https://doi.org/${work.ids.doi}` : work.ids?.arxiv ? `https://arxiv.org/abs/${work.ids.arxiv}` : work.url || (work.type === 'page' && work.versions?.[0]?.url) || state.doc?.url || '');
 
   function takeSelection() {
     const q = state.pending;
@@ -482,13 +580,16 @@ export function mountReader(host, opts) {
   async function newCard() {
     const got = takeSelection();
     if (!got) return;
-    const { q } = got;
-    const values = await cardDialog({ text: (q.markdown || q.text).slice(0, 4000), section: q.section || '', workTitle: work.title });
+    await makeCard({ text: (got.q.markdown || got.q.text).slice(0, 4000), section: got.q.section || '' });
+  }
+  // from: { text, section, kind, title, lang }: what the card window starts with
+  async function makeCard(from) {
+    const values = await cardDialog({ ...from, workTitle: work.title });
     if (!values) return;
     try {
       const clipPath = await ensureClip(false);
       const clipSlug = clipPath.slice(clipPath.lastIndexOf('/') + 1).replace(/\.md$/, '');
-      await createCard({ ...values, section: q.section || '', work: { title: work.title, url: workUrl() }, clipSlug });
+      await createCard({ ...values, section: from.section, work: { title: work.title, url: workUrl() }, clipSlug });
       if (values.topic) savePref('reader.topic', values.topic);
       toast(t('reader.card.made', { title: values.title }), 'ok');
       drawSub();

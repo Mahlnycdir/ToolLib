@@ -23,8 +23,14 @@ import { icon } from '../services/icons.js';
 import { suggestions } from '../services/loom-mind.js';
 import { loomSuggest } from './settings/loom.js';
 import { openTalk, sendToLoom, suggestRow } from './loom-talk.js';
+import { filedRow } from './claude-ui.js';
+import { listening, onListenChange } from '../services/listen-note.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
+
+// the fields of the Loom widget that say whether you think aloud; one listener for all, so an old page can go (0.56.0)
+const fields = new WeakMap();
+onListenChange(() => { for (const el of document.querySelectorAll('[data-listens]')) fields.get(el)?.(); });
 
 export function loomMark(size = 24) {
   const svg = document.createElementNS(SVG, 'svg');
@@ -131,9 +137,18 @@ export function loomWidget({ go, skipNext = false }) {
   draw();
   const field = h('input', { class: 'loom-ask', type: 'text', placeholder: t('loom.talk.placeholder'), 'aria-label': t('loom.talk.placeholder'), enterkeyhint: 'send' });
   field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && field.value.trim()) { e.preventDefault(); const v = field.value; field.value = ''; sendToLoom(v, { go }); } });
+  // 0.53.1: while you think aloud the field says so (what you type goes into the running note)
+  const drawField = () => { field.placeholder = t(listening() ? 'loom.talk.aloud' : 'loom.talk.placeholder'); };
+  field.dataset.listens = '';
+  fields.set(field, drawField);
+  drawField();
   const mic = h('button', { type: 'button', class: 'talk-mic small', 'aria-label': t('loom.mic'), title: t('loom.mic'), html: icon('mic') });
   mic.addEventListener('click', () => { const panel = openTalk({ go, focus: false }); panel.querySelector('.talk-mic')?.click(); });
-  card.append(host, h('div', { class: 'loom-ask-row' }, field, mic));
+  // 0.54.0: what a Claude chat proposed (loom.py propose) waits here for your yes
+  const filed = h('div', { class: 'loom-filed' });
+  const drawFiled = () => filedRow({ go, redraw: drawFiled }).then((x) => filed.replaceChildren(...(x ? [x] : [])));
+  drawFiled();
+  card.append(host, filed, h('div', { class: 'loom-ask-row' }, field, mic));
   card.querySelector('.loom-voice-state').textContent = t('loom.state.listen');
   return card;
 }

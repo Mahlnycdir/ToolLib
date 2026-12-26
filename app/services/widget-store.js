@@ -67,6 +67,8 @@ export function blocksOf(meta, text, ids) {
 export const widgetList = (v, known) => [...new Set(asList(v).filter((w) => known.includes(w) || isBlockId(w)))];
 export const wideList = (v) => [...new Set(asList(v).filter((w) => /^[a-z0-9]{2,16}$/.test(w)))];
 
+export const contentPart = (id) => partName(id);   // the name of the part that holds a block's content
+
 // Changes on the text of a board file (each returns the new text).
 export const withConfig = (text, id, cfg, after = ['widgets']) => setField(text, cfgKey(id), JSON.stringify(cleanConfig(cfg)), after);
 export const withContent = (text, id, body) => setPart(text, partName(id), keepInPart(body));

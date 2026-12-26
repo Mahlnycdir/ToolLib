@@ -2,7 +2,9 @@
 // An adapter builds the addresses for a search and reads the answers; research.js does the fetching.
 //   cors 'yes': the browser may read the answers directly; 'no': only through your fetcher (fetch-proxy/worker.js);
 //   'try': directly first, through the fetcher when the browser refuses.
+//   find(q, get, limit) instead of parse(): the source looks for itself (nLab).
 // All of them are free; OpenAlex wants a free key, Semantic Scholar works better with one. None gets your name.
+import { NLAB_ALL, nlabByTitle } from './nlab.js';
 import { arxivFromUrl, normArxiv, normDoi, normPmcid, normPmid, splitDoi } from './research-merge.js';
 
 const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -352,5 +354,59 @@ const doab = {
   parse: (data) => (Array.isArray(data) ? data : data?.items || []).map((it, i) => doabRecord(it, i)),
 };
 
-export const SOURCES = [openalex, crossref, arxiv, s2, europepmc, doaj, doab];
+// ------------------------------------------------------------------ nLab (0.51.0; the browser may not read it directly)
+// Its pages have no authors and no year; find() instead of parse(): the list of titles is on this device (nlab.js).
+const nlab = {
+  id: 'nlab', name: 'nLab', home: 'https://ncatlab.org', cors: 'no', gap: 2000, ttl: 86400, what: { en: 'definitions, theorems and proofs in mathematics and physics', de: 'Definitionen, Sätze und Beweise aus Mathematik und Physik' },
+  requests: (q) => (q.kind === 'text' ? [{ url: NLAB_ALL, as: 'text', once: true }] : []),
+  find: async (q, get, limit) => (await nlabByTitle(q.value, get, limit)).map((p, i) => ({
+    source: 'nlab', rank: i, title: p.title, authors: [], year: null, venue: 'nLab', type: 'page', abstract: '', cited: 0,
+    ids: { nlab: p.title }, versions: [{ kind: 'other', free: true, url: p.url, pdf: '', host: 'nLab', license: '' }],
+  })),
+};
+
+// ------------------------------------------------------------------ INSPIRE (0.56.0; API read and tried 26.12.2026)
+// High energy physics complete, with the journal reference; no key, the browser may read it, 15 requests in 5 seconds.
+const IN_FIELDS = 'titles,authors.full_name,dois,arxiv_eprints,publication_info,document_type,citation_count,abstracts,earliest_date,texkeys,isbns';
+function inspireRecord(hit, rank) {
+  const m = hit.metadata || {};
+  const doi = splitDoi((m.dois || [])[0]?.value).doi;
+  const arxivId = normArxiv((m.arxiv_eprints || [])[0]?.value);
+  const pub = (m.publication_info || []).find((x) => x.journal_title) || (m.publication_info || [])[0] || {};
+  const kinds = m.document_type || [];
+  const versions = [];
+  if (doi) versions.push({ kind: 'published', free: false, url: `https://doi.org/${doi}`, host: clean(pub.journal_title) });
+  if (arxivId) versions.push({ kind: 'preprint', free: true, url: `https://arxiv.org/abs/${arxivId}`, pdf: `https://arxiv.org/pdf/${arxivId}`, host: 'arXiv' });
+  const page = m.control_number || hit.id;
+  if (page) versions.push({ kind: 'other', free: false, url: `https://inspirehep.net/literature/${page}`, host: 'INSPIRE' });
+  return {
+    source: 'inspire', rank,
+    title: plainText((m.titles || [])[0]?.title),
+    authors: (m.authors || []).slice(0, 60).map((a) => clean(String(a.full_name || '').split(/\s*,\s*/).reverse().join(' '))).filter(Boolean),
+    year: year(pub.year) || year(m.earliest_date),
+    venue: clean([pub.journal_title && pub.journal_title.replace(/\.(?=[A-Z])/g, '. '), pub.journal_volume].filter(Boolean).join(' ')),
+    type: kinds.includes('book') ? 'book' : kinds.includes('book chapter') ? 'chapter' : kinds.includes('thesis') ? 'thesis' : doi || pub.journal_title ? 'article' : 'preprint',
+    abstract: plainText((m.abstracts || [])[0]?.value), cited: m.citation_count || 0,
+    ids: { doi, arxiv: arxivId, isbn: (m.isbns || []).map((x) => String(x.value || '').replace(/-/g, '')).filter(Boolean) },
+    versions,
+  };
+}
+const inspire = {
+  id: 'inspire', name: 'INSPIRE', home: 'https://inspirehep.net', cors: 'yes', gap: 400, what: { en: 'particle and high energy physics, with the journal reference', de: 'Teilchen- und Hochenergiephysik, mit der Stelle in der Zeitschrift' },
+  requests(q, _s, limit) {
+    const ask = (x) => [{ url: `https://inspirehep.net/api/literature?q=${enc(x)}&size=${limit}&fields=${IN_FIELDS}`, as: 'json' }];
+    if (q.kind === 'doi') return ask(`doi ${q.value}`);
+    if (q.kind === 'arxiv') return ask(`arxiv:${q.value}`);
+    if (q.kind !== 'text') return [];
+    const ws = words(q.value, 14);
+    return ws.length ? ask(ws.join(' ')) : [];
+  },
+  versionRequests(work) {
+    const q = work.ids.doi ? { kind: 'doi', value: work.ids.doi } : work.ids.arxiv ? { kind: 'arxiv', value: work.ids.arxiv } : null;
+    return q ? this.requests(q, null, 2) : [];
+  },
+  parse: (data) => (data?.hits?.hits || []).map((x, i) => inspireRecord(x, i)).filter((r) => r.title),
+};
+
+export const SOURCES = [openalex, crossref, arxiv, inspire, s2, europepmc, doaj, doab, nlab];
 export const sourceById = (id) => SOURCES.find((s) => s.id === id) || null;
