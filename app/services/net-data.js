@@ -103,6 +103,14 @@ onRelationsChange(dropCache);
 const OUTSIDE = new Set(['project', 'research', 'start', 'library', 'path']);   // they hold cards, they are not in a topic
 const key = (e) => `${e.from}>${e.to}>${e.kind}`;
 
+// The area of a node, for colours, filters and the groups (one rule for all since 0.55.1): its own `area:`, or one from its kind.
+export function areaOf(d) {
+  if (d.area?.length) return String(d.area[0]).toLowerCase();
+  if (d.type === 'snippet' || d.type === 'recipe') return 'programming';
+  if (d.type === 'path') return d.themes?.includes('programming') ? 'programming' : String(d.themes?.[0] || '');   // 0.30.0
+  return '';
+}
+
 function compute() {
   const g = graph();
   const n = netNow();
@@ -128,7 +136,6 @@ function compute() {
   const of = new Map();
   const make = (id, kind, extra = {}) => { if (!byId.has(id)) byId.set(id, { id, kind, title: '', title_de: '', slug: '', parent: null, children: [], cards: [], ...extra }); return byId.get(id); };
   const topicNodes = new Map(nodes.filter((d) => d.type === 'topic').map((d) => [d.slug, d]));
-  const areaOf = (d) => (d.area && d.area[0]) || '';
   const topicCluster = (slug, seen = new Set()) => {
     const id = `topic:${slug}`;
     if (byId.has(id)) return byId.get(id);

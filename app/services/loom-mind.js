@@ -11,11 +11,12 @@
 //
 // Nothing here draws or writes; shell/loom-talk.js acts on it. For Python readers: plain functions over the index,
 // like a small rule-based parser (regular expressions first, then a search with scoring).
-import { allNodes, nodeByPath, normalize, searchNodes, stem } from './search.js';
+import { allNodes, nodeByPath, nodeBySlug, normalize, searchNodes, stem } from './search.js';
 import { localize, readNodeText, parseNode } from './nodes.js';
 import { firstFormula } from './library-store.js';
 import { focusProject, projects } from './projects.js';
 import { inbox } from './notes.js';
+import { newTie } from './next-cards.js';
 import { pathsInProgress, doneCount, stepStates } from './paths.js';
 
 // ------------------------------------------------------------------ what you want
@@ -38,6 +39,18 @@ const VERBS = [
 ];
 const QUESTION = /\?\s*$|^(?:was|wer|wie|warum|wieso|weshalb|wo|wann|welche[rsnm]?|woher|wozu|womit|gibt es|erklär(?:e)?|erklaer(?:e)?|what|who|how|why|where|when|which|is|are|does|do|can|explain)\b/i;
 
+// "Kannst du notieren: …?" is a note, "Idee: …?" a thought, whatever stands at the end (0.55.1)
+const PLEASE_NOTE = /^(?:kannst|könntest|koenntest|würdest|wuerdest|can|could|would) (?:du|you) (?:(?:dir|mir|bitte|mal|das|kurz|please) )*(?:notieren|aufschreiben|merken|note(?: down)?|write down|remember)\s*[:,-]\s*(.+?)\s*\?*$/i;
+const THOUGHT = /^(?:idee|gedanke|einfall|todo|to-do|frage an mich|idea|thought)\s*[:–-]/i;
+// What Claude may be asked by itself: a question word at the start, "?" at the end, and nothing that looks like a note.
+// In doubt it stays here and the button "Claude fragen" is there. Stricter than understand on purpose.
+const ASKS = /^(?:was|wer|wen|wem|wie|warum|wieso|weshalb|wo|wann|welche[rsnm]?|woher|wohin|wozu|womit|wodurch|gibt es|what|who|how|why|where|when|which|is there|are there)\b[^:]*\?$/i;
+const NOTES = /notier|notiz|aufschreib|schreib\S* .*\bauf\b|\bmerk|erinner|note down|write down|remember|remind/i;
+export function plainQuestion(raw) {
+  const text = String(raw || '').replace(/\s+/g, ' ').trim();
+  return ASKS.test(text) && !NOTES.test(text) && understand(text).intent === 'ask';
+}
+
 export function understand(raw) {
   const text = String(raw || '').replace(/\s+/g, ' ').trim();
   if (!text) return { intent: 'none', arg: '' };
@@ -49,7 +62,9 @@ export function understand(raw) {
     if (intent === 'note') { const into = intoProject(arg); return { intent, arg: into.rest, target: into.project }; }
     return { intent, arg };
   }
-  if (QUESTION.test(text)) return { intent: 'ask', arg: text };
+  const please = text.match(PLEASE_NOTE);
+  if (please) { const into = intoProject(please[1]); return { intent: 'note', arg: into.rest, target: into.project }; }
+  if (!THOUGHT.test(text) && QUESTION.test(text)) return { intent: 'ask', arg: text };
   return { intent: 'say', arg: text };
 }
 
@@ -154,6 +169,12 @@ export function suggestions({ max = 1, dismissed = [], project = '', skipNext = 
   }
   const notes = (f ? f.links : []).map((slug) => allNodes().find((d) => d.slug === slug)).filter((d) => d?.type === 'note' && /\$|=/.test(d.lead?.en || d.title || ''));
   if (notes[0]) out.push({ key: `card:${notes[0].path}`, text: notes[0].title, why: 'card', chip: { label: 'card', act: 'card', arg: notes[0].path } });
+  // 0.55.1: two cards that say they belong together (one gives what the other needs) and are not linked yet
+  if (out.filter((x) => !dismissed.includes(x.key)).length < max) {
+    const held = (f ? f.links : []).map((slug) => nodeBySlug(slug)).filter((d) => d && !d.conflict && (d.needs || []).length);
+    const x = newTie(held.filter((d) => !dismissed.some((k) => k.startsWith(`tie:${d.slug}:`))));
+    if (x) out.push({ key: `tie:${x.from.slug}:${x.to.slug}`, text: `${x.from.title} · ${x.to.title}`, why: 'tie', whyArg: x.why, chip: { label: 'tie', act: 'tie', arg: [x.from.slug, x.to.slug] } });
+  }
   return out.filter((x) => !dismissed.includes(x.key)).slice(0, max);
 }
 

@@ -849,3 +849,36 @@ Plan (etappen-0712.md, dort „0.50“). Entscheidung: Der Aufruf läuft über d
 - „Projekt aus Datei“ und „Claude macht einen Schritt“ haben dieselbe Modellwahl.
 - Einstellungen: `loom.model` (`none` oder `claude`), `loom.claude.model`.
 - sw.js 0.54.0 mit claude.js, proposals.js, claude-ui.js. Tests V01 bis V12 in `loom-pruefung/tests/11-claude.mjs` (nachgebauter Helfer).
+
+## 0.54.1 Funde der Nachprüfung (24.12.)
+
+Bericht: `loom-pruefung/pruefer/bericht-0.53.1.md`. Ein Klick auf eine Formel in einem Suchtreffer öffnet den Treffer (`.cmd-row` in `TAKEN`, tex-copy.js). Laut denken schaut einmal je Minute und beim Zurückkommen nach, ob die drei Stunden um sind. Untertitel (`.page-head .lead`) dürfen zwei Zeilen haben. Tests H19 bis H21.
+
+## 0.54.2 Funde der Prüfung der Claude-Schicht (24.12.)
+
+Bericht: `loom-pruefung/pruefer/bericht-0.54.0.md`.
+
+- **Was vorher gesagt wurde** (`said`, `ownTo` in claude-ui.js): Notiertes, Aufträge, Fotos und Looms Antwort darauf gehen nie mit (`own` an der Nachricht). Von selbst fragt Claude nur bei einer Frage, wörtlich so, wie sie gestellt wurde. Titel von Notizen fehlen auch im Überblick des Projekts.
+- **Bilder von fremden Adressen** lädt Loom in KI-Texten nicht (`remote: false` in markdown.js, `noRemotePictures` in proposals.js): Die Adresse könnte Kartentext nach außen tragen. Quellen prüft Loom von selbst nur bei nLab, arXiv und Wikipedia, sonst auf Tipp.
+- Eine geänderte Frage steht im Gespräch; der Modellvorschlag folgt dem Tippen; nach „Annehmen“ bleibt die Stelle; „Rückgängig“ macht den Vorschlag wieder offen; Esc schließt das Blatt.
+- Tests V14 bis V17, V09 über den ganzen Auftrag.
+
+## 0.55.0 Netz „Nebel“ (24.12.)
+
+Entwurf A, gewählt am 10.12. Das alte Netz bleibt als „Linien“ (`renderLines` in net-view.js; `net.look`, Projekt-Slug und „Im Netz zeigen“ aus dem Archiv wählen es).
+
+- **Karte der Blasen** (`services/net-map.js`, ohne Oberfläche): `createMap(source)` legt Kreise in Kreise, und zwar erst, wenn man hineinsieht (`kidsOf`). Mehr als `PART` = 48 in einer Gruppe werden Teile („um …“), immer wieder; eine Million Karten kosten damit so viel wie die Handvoll, die man sieht (Test E08). `place` startet aus den Seeds und rechnet nur mit + − · / und `sqrt`, Startwerte gerundet: sonst sähe das Netz in Safari und Chrome verschieden aus. `knowledgeSource` gibt jeder Karte ein Zuhause (ihr erstes Thema).
+- **Ansicht** (`shell/fog-view.js`): Leinwand plus eine runde HTML-Karte. `FOG` = 90 px (Nebel hebt sich), `CLEAR` = 150 px (Inhalt steht), `KEEP` = 60 Inhalte im Speicher, `CLOUD` für Themen. `whichOpen`: im Flug nur das Ziel, sonst gewählt, dann worauf man zoomt (`aim`), dann Mitte. Flug nach van Wijk und Nuij. Kleine Karten sind fertige Bilder (`mistDot`), sonst ruckelt Safari ab 150 Stück.
+- **Inhalte** kommen aus den Dateien der Karten, die schon auf dem Gerät liegen, eine beim Aufgehen. Eine eigene Datei je Gruppe, wie im Plan, wäre eine Änderung am Wissen und lohnt erst, wenn nicht mehr alles auf das Gerät passt.
+- `window.__fog` ist nur für Tests. Merkt sich die Stelle in `net.fog`.
+- Tests E01 bis E11 in `loom-pruefung/tests/12-netz.mjs`. Die Maus des Test-WebKit trifft daneben, darum gemachte Ereignisse.
+
+## 0.55.1 Loom-Helfer, Teil 2 (24.12.)
+
+- **Davor und danach** (`services/next-cards.js`): `around(d)` aus `derived_from` und dem Vergleich von `needs` mit `gives`. Seltene Wörter zählen mehr; erst ab 60 % gemeinsamem Gewicht gilt es als passend, und was mehr als sechs Karten liefern, sagt nichts. `newTie` gibt den Vorschlag in `suggestions` (loom-mind.js).
+- **Gemeinsam durchgehen** (`services/together.js`; `learn.js` gibt es schon, das sind die Suchen der Recherche): die Runde steht in `loom.learn`, zwölf Stunden lang, je Gespräch. `learnReply` in loom-talk.js lässt Fragen und Aufträge durch. Überlegungen tragen `own` und gehen nur über „Mit Claude vergleichen“ hinaus.
+- **nLab** als Rückfall: `nlabFor`, nur auf Tipp, nur der Titelvergleich (`nlabPages`), nie die Volltextsuche.
+- **Bilder:** `smaller` (assets.js) verkleinert, `askSheet` sammelt, der Helfer schreibt sie nach `input/images/` und nimmt nur echte Bilder (Anfangsbytes). `/ai` meldet `can: ['images']`; ein älterer Helfer bekommt keine.
+- **Reste aus `bericht-0.54.2.md`:** Von selbst geht nur eine klare Frage an Claude (`plainQuestion` in loom-mind.js: Fragewort vorn, „?“ hinten, kein Doppelpunkt, nichts mit Notieren oder Merken); dasselbe gilt für „was vorher gesagt wurde“, außer du hast die Frage selbst geschickt (`own: false`). „Kannst du notieren: …?“ ist eine Notiz. Ungeprüfte Karten von Claude zeigen Bilder von fremden Adressen nur als Link (`remoteOk` in nodes.js, Kartenseite und Netz); `noRemotePictures` nimmt jedes „!“ und Umbrüche mit.
+- **Netz, Funde aus `bericht-0.55.0.md`:** `areaOf` steht nur noch in net-data.js, Snippets und Rezepte liegen damit unter „Programmieren“. Die Tasten hören am Dokument (`onKey`), Pfeile und Enter gehören im Kartentext dem Text. Am iPhone sitzt die Mitte 15 px höher, kleine Wolken schreiben ihren Namen in zwei Zeilen.
+- Tests E12, I01 bis I06 in `loom-pruefung/tests/13-teil2.mjs`.

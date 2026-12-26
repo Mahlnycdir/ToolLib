@@ -376,6 +376,8 @@ export async function loadAllNodes() {
   return out;
 }
 
+// A card Claude wrote and you have not checked yet: pictures from elsewhere stay links there (0.55.1, markdown.js `remote`)
+export const remoteOk = (node) => !(node?.meta?.ai && node.meta.verified !== true);
 export async function getNode(path) {
   if (!isNodeFile(path) || path.includes('..')) return null;
   try { return parseNode(await readText(`${KNOWLEDGE}/${path}`), path); } catch { return null; }

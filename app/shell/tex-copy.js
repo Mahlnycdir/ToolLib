@@ -7,7 +7,7 @@
 import { copyText, toast } from '../services/ui.js';
 import { t } from '../i18n/i18n.js';
 
-const TAKEN = 'a, button:not(.block-note-view), summary, label, mark, [contenteditable="true"], .cm-editor, .pc-card';
+const TAKEN = 'a, button:not(.block-note-view), summary, label, mark, [contenteditable="true"], .cm-editor, .pc-card, .cmd-row';
 const MOVED = 8;   // px: more than this between press and release is a drag
 
 export function wireTexCopy() {

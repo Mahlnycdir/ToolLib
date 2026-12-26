@@ -283,7 +283,8 @@ function image(alt, src, options) {
     img.dataset.asset = src;
     // 0.40.4: pictures of your knowledge show everywhere, also where the caller gives no onAsset (notes, cards)
     Promise.resolve((options.onAsset || assetUrl)(src)).then((url) => { if (url) img.src = url; else img.replaceWith(h('span', { class: 'md-img-missing small', text: `🖼 ${alt || src}` })); }).catch(() => {});
-  } else if (/^https:\/\//i.test(src)) img.src = src;
+  } else if (/^https:\/\//i.test(src) && options.remote === false) return h('a', { href: src, target: '_blank', rel: 'noopener noreferrer', text: `🖼 ${alt || src}` });
+  else if (/^https:\/\//i.test(src)) img.src = src;
   else return h('span', { class: 'md-img-missing small', text: `🖼 ${alt || src}` });
   return img;
 }

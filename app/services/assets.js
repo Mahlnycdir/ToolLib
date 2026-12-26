@@ -22,14 +22,9 @@ async function store(path, bytes) {
 }
 
 // A picture from the clipboard, a drop or the file picker → its path, e.g. "assets/img-20261112-tafel-k3x9q2.jpg".
-export async function saveImage(file) {
-  if (!(await exists(`${KNOWLEDGE}/.git`))) throw new Error('no-knowledge');
+// at most 1600 px, JPEG (or a small PNG): → { blob, png }
+export async function smaller(file) {
   const type = String(file.type || '');
-  if (type === 'image/gif' || type === 'image/svg+xml') {
-    const ext = type === 'image/gif' ? 'gif' : 'svg';
-    if (ext === 'svg') throw new Error('svg');   // an SVG can carry scripts: not stored
-    return store(`assets/img-${stamp()}-${safeName(file.name) || 'bild'}-${rand()}.${ext}`, new Uint8Array(await file.arrayBuffer()));
-  }
   const bmp = await createImageBitmap(file).catch(() => null);
   if (!bmp) throw new Error('unreadable');
   const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
@@ -46,7 +41,18 @@ export async function saveImage(file) {
   bmp.close?.();
   const blob = await new Promise((r) => canvas.toBlob(r, keepPng ? 'image/png' : 'image/jpeg', 0.85));
   if (!blob) throw new Error('unreadable');
-  return store(`assets/img-${stamp()}-${safeName(file.name) || 'bild'}-${rand()}.${keepPng ? 'png' : 'jpg'}`, new Uint8Array(await blob.arrayBuffer()));
+  return { blob, png: keepPng };
+}
+export async function saveImage(file) {
+  if (!(await exists(`${KNOWLEDGE}/.git`))) throw new Error('no-knowledge');
+  const type = String(file.type || '');
+  if (type === 'image/gif' || type === 'image/svg+xml') {
+    const ext = type === 'image/gif' ? 'gif' : 'svg';
+    if (ext === 'svg') throw new Error('svg');   // an SVG can carry scripts: not stored
+    return store(`assets/img-${stamp()}-${safeName(file.name) || 'bild'}-${rand()}.${ext}`, new Uint8Array(await file.arrayBuffer()));
+  }
+  const { blob, png } = await smaller(file);
+  return store(`assets/img-${stamp()}-${safeName(file.name) || 'bild'}-${rand()}.${png ? 'png' : 'jpg'}`, new Uint8Array(await blob.arrayBuffer()));
 }
 
 // A blob address for an asset (cached while the app runs), or null if it is not on this device.

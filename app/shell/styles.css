@@ -864,7 +864,7 @@ table.symbols td:first-child { white-space: nowrap; }
    the document from an element that does not look clickable. */
 [data-tex] { cursor: pointer; border-radius: 5px; -webkit-tap-highlight-color: transparent; }
 @media (hover: hover) { [data-tex] { cursor: copy; } }
-:is(a, button:not(.block-note-view), summary, label, mark, .cm-editor, .pc-card) [data-tex] { cursor: inherit; }
+:is(a, button:not(.block-note-view), summary, label, mark, .cm-editor, .pc-card, .cmd-row) [data-tex] { cursor: inherit; }
 .tex-copied { animation: tex-copied 0.9s ease-out; }
 @keyframes tex-copied { 0%, 35% { background-color: color-mix(in srgb, var(--accent) 22%, transparent); } }
 .rd-refs { margin-top: 2.5em; border-top: 1px solid var(--border); font-size: 0.9em; }
@@ -3793,7 +3793,7 @@ math[display="block"] { display: block; overflow-x: auto; max-width: 100%; }
 .page-head-text { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; }
 .page-kicker { font-size: var(--fs-small); color: var(--muted); }
 .page-head .view-title { margin: 2px 0 0; font-size: var(--fs-title); font-weight: 600; }
-.page-head .lead { margin: 4px 0 0; font-size: var(--fs-small); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-head .lead { margin: 4px 0 0; font-size: var(--fs-small); color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }   /* 0.54.1: two lines, so buttons beside it do not cut it off */
 .page-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .page-head .tile.big { display: none; }
 .shelf .module-head .lead { display: block; }
@@ -5372,6 +5372,11 @@ textarea.step-sub-input { min-height: 32px; padding: 6px 10px; font-size: var(--
 .cd-goes .icon { display: inline-flex; }
 .cd-goes .ic { width: 16px; height: 16px; }
 .cd-cards { display: grid; gap: 6px; }
+.cd-pics, .cd-photos { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cd-photo { position: relative; width: 64px; height: 64px; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: none; cursor: pointer; }
+.cd-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cd-photo .icon { position: absolute; top: 3px; right: 3px; padding: 2px; border-radius: 50%; background: var(--bg); color: var(--fg); display: grid; }
+.cd-photo .icon svg { width: 14px; height: 14px; }
 .cd-model { display: grid; gap: 6px; }
 .cd-models { width: fit-content; }
 .cd-model-why { margin: 0; }
@@ -5388,3 +5393,40 @@ textarea.step-sub-input { min-height: 32px; padding: 6px 10px; font-size: var(--
 .cd-filed small { color: var(--muted); }
 .cd-filed .icon { display: inline-flex; }
 .cl-claude { justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
+
+/* ------------------------------------------------------------------ the map of topics in mist (0.55.0, fog-view.js)
+   Everything is painted on the canvas but the open card: one round element laid exactly over its bubble. Its buttons
+   lie on the bubble itself, without a shadow (ENTE). */
+.fog-stage { overflow: hidden; }
+.fog-view .net-canvas { cursor: grab; }
+.fog-view .fog-look { margin-left: auto; }
+.fog-crumbs { position: absolute; z-index: 2; top: 70px; left: 16px; right: 16px; display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; pointer-events: none; }
+.fog-crumbs::-webkit-scrollbar { display: none; }
+.fog-crumb { pointer-events: auto; flex: none; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--f2); min-height: 32px; padding: 4px 8px; border-radius: 9px; cursor: pointer; }
+.fog-crumb:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 7%, transparent); }
+.fog-crumb[aria-current] { color: var(--fg); font-weight: 650; }
+.fog-sep { color: var(--muted); flex: none; }
+.fog-card { position: absolute; z-index: 1; left: 0; top: 0; box-sizing: border-box; border-radius: 50%; display: flex; flex-direction: column; align-items: center; padding: calc(var(--r) * 0.15) calc(var(--r) * 0.24) calc(var(--r) * 0.11); pointer-events: none; will-change: transform; background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--c) 9%, var(--net-bg1)), color-mix(in srgb, var(--c) 17%, var(--net-bg1))); border: 1.5px solid color-mix(in srgb, var(--c) 60%, transparent); color: var(--fg); }
+.fog-card[hidden] { display: none; }
+.fog-card.ready { pointer-events: auto; }
+.fog-kind { margin: 0; display: flex; gap: 8px; font-size: var(--f1); color: var(--muted); flex: none; }
+.fog-un { color: color-mix(in srgb, var(--light-wait) 42%, var(--ink-base)); }
+.fog-title { margin: 2px 0 6px; font-size: var(--f4); line-height: 1.22; text-align: center; max-width: 74%; flex: none; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.fog-body { flex: 1; min-height: 0; width: 100%; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; font-size: var(--f3); line-height: 1.5; padding: 2px 6px; box-sizing: border-box; outline: none; overflow-wrap: break-word; }
+.fog-body:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 10px; }
+.fog-body .md > :first-child { margin-top: 0; }
+.fog-body .md > :last-child { margin-bottom: 0; }
+.fog-acts { flex: none; display: flex; gap: 6px; margin-top: 6px; }
+.fog-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 11px; border-radius: 999px; border: 0; background: color-mix(in srgb, var(--c) 14%, transparent); box-shadow: none; color: var(--fg); font: inherit; font-size: var(--f2); text-decoration: none; cursor: pointer; }
+.fog-btn:hover { background: color-mix(in srgb, var(--c) 26%, transparent); }
+.fog-btn .ic { width: 16px; height: 16px; }
+.fog-list { list-style: none; margin: 0; padding: 0; }
+.fog-row { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 40px; padding: 4px 8px; box-sizing: border-box; border: 0; border-radius: 10px; background: transparent; color: var(--fg); font: inherit; font-size: var(--f2); text-align: left; text-decoration: none; cursor: pointer; }
+.fog-row:hover { background: color-mix(in srgb, var(--c) 16%, transparent); }
+.fog-row-t { flex: 1; min-width: 0; }
+.fog-row small { color: var(--muted); flex: none; }
+.fog-card.small { padding: calc(var(--r) * 0.13) calc(var(--r) * 0.22) calc(var(--r) * 0.09); }
+.fog-card.small .fog-title { font-size: var(--f3); margin-bottom: 3px; }
+.fog-card.small .fog-body { font-size: var(--f2); }
+.fog-card.small .fog-btn { padding: 4px 9px; font-size: var(--f1); }
+@media (max-width: 699px) { .fog-crumbs { top: 58px; left: 8px; right: 8px; } .fog-view .net-bar .fog-look { margin-left: 0; } }

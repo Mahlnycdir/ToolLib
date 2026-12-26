@@ -31,7 +31,10 @@ const ARTS = ['proof', 'derivation', 'solution', 'calc'];
 export const PROPOSALS_DIR = 'proposals';
 
 // ------------------------------------------------------------------ checking
-const str = (v, n) => String(v ?? '').replace(/\r\n?/g, '\n').trim().slice(0, n);
+// a picture from elsewhere becomes a link, also in a card you accept (0.54.2); every "!" goes and the words may run
+// over lines, as the renderer reads them (0.55.1)
+export const noRemotePictures = (s) => String(s).replace(/!+(?=\[[^\]]*\]\((?!assets\/))/g, '').replace(/(^|[^!])\[\](?=\(\s*<?https?:)/g, '$1[Link]');
+const str = (v, n) => noRemotePictures(String(v ?? '').replace(/\r\n?/g, '\n').trim().slice(0, n));
 const line = (v, n) => str(v, n * 2).replace(/\s+/g, ' ').slice(0, n);
 const lines = (v, max = 12, n = 200) => [...new Set((Array.isArray(v) ? v : []).map((x) => line(x, n)).filter(Boolean))].slice(0, max);
 export const safeUrl = (u) => { const v = str(u, 600); return /^https?:\/\/[^\s<>"]+$/i.test(v) ? v : ''; };

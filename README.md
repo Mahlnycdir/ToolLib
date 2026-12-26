@@ -598,6 +598,27 @@ Toollib heißt jetzt **Loom** und sieht aus wie der gewählte Entwurf (J5, „Wa
 
 Seit 0.53.1: Solange „Laut denken“ an ist, trägt der Loom-Knopf einen Punkt, auch bei geschlossenem Gespräch. Nach drei Stunden ohne neue Zeile geht es von selbst aus. Ein Foto bei „Notiz dazu“ hängt an der Karte.
 
+## Loom-Helfer, Teil 2 (0.55.1)
+
+Auf einer Karte stehen im Gespräch zwei neue Knöpfe. Beide gehen ohne Claude und offline.
+
+- **Davor und danach:** welche Karte liefert, was diese braucht, was aus ihr folgt und was dir noch fehlt. Loom liest das aus deinen Verknüpfungen und aus „Braucht“ und „Liefert“ der Karten. Was nur nach den Wörtern passt, steht als „passt vermutlich“ da; verknüpft wird erst, wenn du tippst.
+- **Gemeinsam durchgehen:** Loom nimmt die Karte und ihre Nachbarn und fragt, wie du herangehen würdest. Du schreibst oder sprichst deine Überlegung, dann steht die Karte daneben, mit deinen Notizen dazu. Es gibt keine Noten, auch die Karte kann falsch sein. Deine Überlegung kannst du als Notiz an die Karte hängen oder mit Claude vergleichen. „weiter“ nimmt die nächste Karte, „genug“ hört auf. Fragen und Aufträge gehen dazwischen wie immer.
+- **Nichts gefunden?** „Im nLab nachsehen“ sucht unter den Seitentiteln, deine Frage bleibt dabei auf dem Gerät. Dazu Recherche und Claude.
+- **Bilder an Claude:** „Bild dazu“ im Fenster „Claude fragen“, bis zu vier, verkleinert und nicht im Wissen abgelegt. Bilder auf den Karten gehen nur mit, wenn du es ankreuzt. Dafür den Mac-Helfer einmal neu installieren.
+- **Claude von selbst:** nur noch bei einer klaren Frage, mit Fragewort am Anfang und Fragezeichen am Ende. Bei allem anderen steht der Knopf „Claude fragen“ da.
+- **Vorschlag auf Heute:** Passen zwei Karten deines Fokus-Projekts zusammen und sind nicht verknüpft, sagt Loom es mit Grund.
+
+## Das Netz im Nebel (0.55.0)
+
+„Netz“ in der Leiste zeigt dein Wissen als Karte aus Blasen: Bereiche, darin Themen, darin Karten. Von weitem siehst du nur Namen.
+
+- **Hineingehen:** Tippe eine Wolke an oder zoome hinein (Mausrad, zwei Finger, +). Kommst du einer Karte nahe, löst sich der Nebel darin und der Inhalt steht da, mit Formeln, zum Scrollen. Offen ist immer nur eine: die gewählte, die, in die du hineinzoomst, oder die in der Mitte.
+- **Verbindungen:** zeigt, womit die Karte verknüpft ist. Ein Tipp fliegt hin. Verweise im Text tun dasselbe. „Öffnen“ oder ein Doppeltipp führt auf die Seite der Karte.
+- **Heraus:** über den Pfad oben links, −, das Viereck (alles) oder Esc. Ein Tipp neben eine Blase tut nichts.
+- **Anordnung:** Verknüpftes liegt nah beieinander. Sie ist auf allen Geräten gleich und bleibt, wenn Karten dazukommen. „Neu anordnen“ würfelt neu und schreibt das in `net/net.json`; Rückgängig geht.
+- **Linien:** Knopf oben rechts, das bisherige Netz in 3D mit allen Verbindungen, Ansichten und „Verknüpfen“. Für ein Projekt und aus dem Archiv öffnet es sich weiter so.
+
 ## Claude im Gespräch (0.54.0)
 
 Einmal im Terminal, damit der neue Helfer läuft: `cd ~/ToolLib/mac-helper && bash install.sh`. Claude läuft über Claude Code auf deinem Mac mit deiner eigenen Anmeldung; einen Schlüssel braucht es nicht.

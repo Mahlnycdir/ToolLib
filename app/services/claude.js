@@ -17,7 +17,7 @@ import { allNodes, nodeByPath, nodeBySlug } from './search.js';
 import { loadProject, projectNodes, sectionsOf, threadsOf } from './projects.js';
 import { readNodeText } from './nodes.js';
 import { relationsOf } from './relations.js';
-import { cleanProposals, cleanSources } from './proposals.js';
+import { cleanProposals, cleanSources, noRemotePictures } from './proposals.js';
 import { knownTopics } from './reader-cards.js';
 import { getLang, t } from '../i18n/i18n.js';
 
@@ -52,10 +52,10 @@ export async function contextOf({ place = {}, project = '', cards = [] } = {}) {
     project: p ? {
       slug: p.slug, title: p.title, goal: p.goal, steps: p.steps.map((s) => ({ text: s.text, status: s.status, subs: s.subs.map((x) => x.text) })),
       sections: sectionsOf(p).map((s) => ({ id: s.id, title: s.title || (['collect', 'keep', 'apply'].includes(s.id) ? t(`station.${s.id}`) : s.id), parent: s.parent || '' })),
-      threads: threadsOf(p).map((x) => ({ id: x.id, name: x.name, cards: x.cards, document: x.doc || '' })),
-      cards: projectNodes(p.links).slice(0, 200).map(name),
+      threads: threadsOf(p).map((x) => ({ id: x.id, name: x.name, cards: x.cards.filter((s) => nodeBySlug(s)?.type !== 'note'), document: x.doc || '' })),
+      cards: projectNodes(p.links).filter((d) => d.type !== 'note').slice(0, 200).map(name),
     } : null,
-    linked: [...new Map(cards.flatMap((d) => { const r = relationsOf(d.slug); return [...r.out, ...r.in].map((x) => x.d); }).filter((d) => d && !cards.includes(d)).map((d) => [d.slug, name(d)])).values()].slice(0, 60),
+    linked: [...new Map(cards.flatMap((d) => { const r = relationsOf(d.slug); return [...r.out, ...r.in].map((x) => x.d); }).filter((d) => d && d.type !== 'note' && !cards.includes(d)).map((d) => [d.slug, name(d)])).values()].slice(0, 60),
     topics: knownTopics().slice(0, 80), conventions: allNodes().filter((d) => d.type === 'convention' && !d.conflict).slice(0, 40).map(name),
   };
 }
@@ -72,7 +72,7 @@ const str = (v, n) => String(v ?? '').replace(/\r\n?/g, '\n').trim().slice(0, n)
 export function cleanTalk(raw, { project = '' } = {}) {
   const r = raw && typeof raw === 'object' ? raw : {};
   return {
-    text: str(r.text, 16000), unsure: str(r.unsure, 800),
+    text: noRemotePictures(str(r.text, 16000)), unsure: noRemotePictures(str(r.unsure, 800)),
     used: [...new Set((Array.isArray(r.used) ? r.used : []).map((s) => String(s).replace(/^\[\[|\]\]$/g, '')))].map((s) => nodeBySlug(s)).filter(Boolean).slice(0, 8).map((d) => d.path),
     sources: cleanSources(r.sources), proposals: cleanProposals(r.proposals, { project }),
   };
@@ -100,14 +100,15 @@ async function wait(id, project) {
     await new Promise((r) => { setTimeout(r, n < 20 ? 1200 : 3000); });
   }
 }
-async function voice({ question, cards = [], context = {}, before = '', model = '', web = false, want = [], project = '', onJob = null }) {
+async function voice({ question, cards = [], context = {}, before = '', model = '', web = false, want = [], images = [], project = '', onJob = null }) {
   const why = await claudeReady();
   if (why) return { error: why };
+  if (images.length && !(await aiState()).can?.includes('images')) return { error: 'old' };   // a helper before 0.55.1 would drop them silently
   const texts = [];
   for (const path of cards.slice(0, 20)) { try { texts.push({ slug: nodeByPath(path)?.slug || path, text: (await readNodeText(path)).slice(0, 30000) }); } catch { /* gone meanwhile */ } }
   let job;
   try {
-    job = (await (await helperFetch('/ai/start', { method: 'POST', json: { task: 'talk', question, before, cards: texts, context, model: MODELS.includes(model) ? model : modelFor({ question, want }), web: !!web, want, lang: getLang() } })).json()).job;
+    job = (await (await helperFetch('/ai/start', { method: 'POST', json: { task: 'talk', question, before, cards: texts, context, model: MODELS.includes(model) ? model : modelFor({ question, want }), web: !!web, want, images, lang: getLang() } })).json()).job;
   } catch (e) { console.warn('claude', e); return { error: 'helper' }; }
   onJob?.(job.id);
   return resumeTalk(job.id, { project });

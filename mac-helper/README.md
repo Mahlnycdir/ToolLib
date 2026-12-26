@@ -163,3 +163,5 @@ Karten, Quellen. Mit „Im Projektordner arbeiten“ darf Claude Dateien in eine
 „Claude fragen“ schickt deine Frage, die im Blatt aufgeführten Karten und Namen aus deinem Wissen (Themen, Gruppen, rote Fäden, verknüpfte Karten). Claude antwortet und macht Vorschläge; schreiben kann es nichts, das tut Loom, wenn du annimmst. Eine Frage dauert höchstens 7 Minuten und wartet nicht auf einen laufenden Schritt. Das Modell (Haiku, Sonnet, Opus) kommt aus Loom.
 
 Nach einer neuen Version von ToolLib: `cd ~/ToolLib/mac-helper && bash install.sh`, sonst läuft der alte Helfer weiter.
+
+**Bilder (Loom 0.55.1):** Bis zu vier Bilder können mitgehen, nur die, die du im Blatt siehst. Der Helfer legt sie im Ordner des Auftrags unter `input/images/` ab und nimmt nur echte Bilddateien an. Dafür den Helfer einmal neu installieren (`bash install.sh`); ein älterer bekommt keine Bilder, Loom sagt es dir dann.

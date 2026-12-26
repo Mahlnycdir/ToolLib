@@ -29,10 +29,15 @@ import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { nodeByPath, nodeBySlug, onIndexChange, searchNodes } from '../services/search.js';
 import { capture, loadNote, noteTitle } from '../services/notes.js';
-import { connect, neighbourhood, relationsOf } from '../services/relations.js';
+import { connect, disconnect, neighbourhood, relationsOf } from '../services/relations.js';
+import { around } from '../services/next-cards.js';
+import { endLearn, goLearn, learning, nextLearn, questionFor, startLearn } from '../services/together.js';
+import { localize, parseNode, readNodeText } from '../services/nodes.js';
+import { firstFormula } from '../services/library-store.js';
+import { hasFetcher, nlabPages } from '../services/research.js';
 import { addToProject, focusPath, loadProject, nextUp, placeItem, projects, projectsWith, sectionsOf } from '../services/projects.js';
 import { createCard } from '../services/reader-cards.js';
-import { nodeFor, suggestions } from '../services/loom-mind.js';
+import { nodeFor, plainQuestion, suggestions } from '../services/loom-mind.js';
 import { answersLater, ask } from '../services/loom-roles.js';
 import { askClaude, claudeThere, drawClaude, pickTask, pickUp } from './claude-ui.js';
 import { addLine, continueNote, fileRunning, heardAs, listening, newNote, onListenChange, runningNote, setListening } from '../services/listen-note.js';
@@ -291,7 +296,7 @@ async function answer(question, { lang, quiet = false, within = null, except = '
   const wide = within && outside ? [{ label: t('loom.chip.wide', { n: outside }), act: 'wide', arg: question }] : [];
   if (!found.length) {
     if (wide.length) return { text: t('loom.answer.noneHere'), chips: [...claude, ...wide, { label: t('loom.chip.note'), act: 'note', arg: question }] };
-    return { text: quiet ? t('loom.say.what') : t('loom.answer.none'), chips: [...claude, { label: t('loom.chip.research'), act: 'research', arg: query || question }, { label: t('loom.chip.note'), act: 'note', arg: question }] };
+    return { text: quiet ? t('loom.say.what') : t('loom.answer.none'), chips: [...claude, ...(hasFetcher() ? [{ label: t('loom.chip.nlab'), act: 'nlab', arg: query || question }] : []), { label: t('loom.chip.research'), act: 'research', arg: query || question }, { label: t('loom.chip.note'), act: 'note', arg: question }] };
   }
   // a voice that takes long comes afterwards as a message of its own (send)
   const voice = answersLater() ? null : await ask('voice', { question, found, lang, place });
@@ -334,6 +339,77 @@ function linkedWith(path) {
   return { text: t('loom.linked', { n: list.length, title: nodeTitle(d) }), items: itemsOf(list.slice(0, 6).map((x) => ({ d: x, quote: '' }))) };
 }
 
+// What comes before a card and after it, and what it needs that no card gives (0.55.1)
+function aroundOf(path) {
+  const d = nodeByPath(path);
+  if (!d) return null;
+  const { before, after, missing } = around(d);
+  const row = (key) => (x) => ({ d: x.d, quote: x.sure ? t(`around.${key}.sure`) : t(`around.${key}`, { why: x.why }) });
+  const list = [...before.slice(0, 3).map(row('before')), ...after.slice(0, 3).map(row('after'))];
+  const near = [...before.slice(0, 3).map((x) => [x, d.slug, x.d.slug]), ...after.slice(0, 3).map((x) => [x, x.d.slug, d.slug])].filter(([x]) => !x.sure);
+  const linked = new Set([...relationsOf(d.slug).out, ...relationsOf(d.slug).in].map((x) => x.d?.slug));
+  return {
+    text: [t(list.length ? 'around.text' : 'around.none', { title: nodeTitle(d) }), missing.length ? t('around.missing', { list: missing.slice(0, 4).join('; ') }) : ''].filter(Boolean).join('\n'),
+    items: itemsOf(list),
+    chips: [...near.filter(([x]) => !linked.has(x.d.slug)).slice(0, 2).map(([x, from, to]) => ({ label: t('loom.chip.tie', { title: nodeTitle(x.d) }), act: 'tie', arg: [from, to] })),
+      ...(missing.length ? [{ label: t('loom.chip.research'), act: 'research', arg: missing[0] }] : [])],
+  };
+}
+async function tie([from, to]) {
+  if (!nodeBySlug(from) || !nodeBySlug(to)) return { text: t('loom.attach.nothing') };
+  await connect(from, to);
+  toast(t('around.tied', { a: nodeTitle(nodeBySlug(from)), b: nodeTitle(nodeBySlug(to)) }), 'ok', 7000, { label: t('delete.undo'), run: () => disconnect(from, to) });
+  return null;
+}
+// The nLab, only on a tap: its titles are compared on this device; your question itself is not sent
+async function nlabFor(q) {
+  const known = searchNodes(q, { limit: 1 })[0];
+  const seen = new Map();
+  for (const x of new Set([q, known && known.title].filter(Boolean))) for (const p of await nlabPages(x, { limit: 5 })) { const v = p.versions?.[0]?.url || p.url; if (v) seen.set(v, { title: p.title, url: v }); }
+  const pages = [...seen.values()].slice(0, 5);
+  return { text: t(pages.length ? 'loom.nlab.found' : 'loom.nlab.none', { q }), pages, chips: [{ label: t('loom.chip.research'), act: 'research', arg: q }] };
+}
+
+// ------------------------------------------------------------------ going through a card together (0.55.1, together.js)
+const learnEnd = () => ({ label: t('learn.end'), act: 'learnEnd' });
+function learnAsk(slug, chat, { first = false } = {}) {
+  const d = nodeBySlug(slug);
+  if (!d) return null;
+  const s = learning(chat);
+  const q = questionFor(d, getLang());
+  const start = first && s ? `${t(s.route.length === 1 ? 'learn.start1' : 'learn.start', { n: s.route.length })}\n` : '';
+  return { text: `${start}${t('learn.at', { title: nodeTitle(d) })} ${t(q.key, q.args)}`, chips: [{ label: t('learn.show'), act: 'learnShow', arg: slug }, learnEnd()] };
+}
+// what the card says, beside what you said; Loom gives no marks
+async function learnShow(slug, chat, said = '') {
+  const d = nodeBySlug(slug);
+  if (!d) return null;
+  const lang = getLang();
+  let body = '';
+  try { body = localize(parseNode(await readNodeText(d.path), d.path).body, lang); } catch { /* the card is not on this device */ }
+  const lead = body.replace(/\$\$[\s\S]*?\$\$/g, ' ').replace(/^#+\s.*$/gm, '').split(/\n\s*\n/).map((x) => x.replace(/\s+/g, ' ').trim()).find((x) => x.length > 12) || d.lead?.[lang] || d.lead?.en || '';
+  const notes = relationsOf(d.slug).in.map((x) => x.d).filter((x) => x?.type === 'note').slice(0, 2);
+  const next = nextLearn(chat);
+  return {
+    text: [t(said ? 'learn.compare' : 'learn.card'), d.checked === 'no' ? t('learn.unchecked') : '', notes.length ? t('learn.notes') : ''].filter(Boolean).join(' '),
+    items: [...itemsOf([{ d, quote: lead, tex: firstFormula(body) || '' }]), ...itemsOf(notes.map((n) => ({ d: n, quote: n.lead?.[lang] || n.lead?.en || '' })))],
+    chips: [said ? { label: t('learn.keep'), act: 'learnKeep', arg: d.path, said } : null,
+      claudeThere() ? { label: t(said ? 'learn.claude' : 'claude.chip'), act: 'claude', arg: t(said ? 'learn.claude.say' : 'learn.claude.open', { title: nodeTitle(d), said }), found: [d.path], echo: true } : null,
+      next ? { label: t('learn.next', { title: nodeTitle(nodeBySlug(next)) }), act: 'learnGo', arg: next } : null, learnEnd()].filter(Boolean),
+  };
+}
+const learnStop = (chat) => { const n = endLearn(chat); return { text: t(n === 1 ? 'learn.done1' : 'learn.done', { n }) }; };
+// what you say while a round is on: a thought about the card. Orders and questions go on as always.
+async function learnReply(text, chat, other) {
+  const s = learning(chat);
+  const word = text.toLowerCase().replace(/[.!]+$/, '').trim();
+  if (/^(genug|stopp?|fertig|schluss|enough|stop|done)$/.test(word)) return learnStop(chat);
+  if (/^(weiter|nächste(?: karte)?|next(?: card)?|go on)$/.test(word)) { const next = nextLearn(chat); return next ? learnAsk(goLearn(chat, next), chat) : learnStop(chat); }
+  const u = await ask('guide', { text, place: placeHere() });
+  if (/\?\s*$/.test(text) || !['say', 'ask'].includes(u.intent)) return other();
+  return { ...(await learnShow(s.route[s.i], chat, text)), own: true };
+}
+
 // the project a page belongs to: the one in focus when it holds it too
 const heldBy = (path) => { const list = path ? projectsWith(slugOf(path)) : []; return (list.find((p) => p.path === focusPath()) || list[0])?.path || ''; };
 // Claude, from a chip, from the page you are on or from "Daten sammeln"
@@ -352,7 +428,7 @@ async function runChip(c, { go, chat = '' }) {
     if (c.act === 'open') { go(String(c.arg).startsWith('#') ? c.arg : nodeHref(c.arg)); peekTalk(); return; }
     if (c.act === 'research') { const { queueSearch } = await import('./research-view.js'); queueSearch(c.arg); go('#/m/scraper'); peekTalk(); return; }
     if (c.act === 'deeper') { const place = placeNow(); if (place.project) { diveInto(place.project, c.arg); go(nodeHref(place.project)); peekTalk(); } return; }
-    if (c.act === 'claude') { await claudeOn({ chat: chat || currentChat().id, question: c.arg, found: c.found, echo: false }); return; }
+    if (c.act === 'claude') { await claudeOn({ chat: chat || currentChat().id, question: c.arg, found: c.found, echo: !!c.echo }); return; }
     let reply = null;
     if (c.act === 'note') reply = await noteHere(c.arg, { go });
     else if (c.act === 'card') { const n = await loadNote(c.arg).catch(() => null); reply = await cardFrom(n?.text || '', { fromNote: c.arg }); }
@@ -360,6 +436,14 @@ async function runChip(c, { go, chat = '' }) {
     else if (c.act === 'wide') reply = await answer(c.arg, { lang: getLang() });
     else if (c.act === 'known') reply = await answer(c.arg, { lang: getLang(), except: placeHere().path });
     else if (c.act === 'linked') reply = linkedWith(c.arg);
+    else if (c.act === 'around') reply = aroundOf(c.arg);
+    else if (c.act === 'tie') reply = await tie(c.arg);
+    else if (c.act === 'nlab') { try { reply = await nlabFor(c.arg); } catch (e) { console.warn('nLab', e); reply = { text: t('loom.nlab.away'), chips: [{ label: t('loom.chip.research'), act: 'research', arg: c.arg }] }; } }
+    else if (c.act === 'learn') { const id = chat || currentChat().id; reply = learnAsk(startLearn(id, slugOf(c.arg)), id, { first: true }); }
+    else if (c.act === 'learnGo') { const id = chat || currentChat().id; reply = learnAsk(goLearn(id, c.arg), id); }
+    else if (c.act === 'learnShow') reply = await learnShow(c.arg, chat || currentChat().id);
+    else if (c.act === 'learnKeep') reply = await noteOnto(c.said, c.arg);
+    else if (c.act === 'learnEnd') reply = learnStop(chat || currentChat().id);
     if (reply) push({ who: 'loom', project: placeNow().project, ...reply }, chat);
   } catch (e) { console.warn('Loom', e); toast(t('create.failed'), 'error', 5000); }
 }
@@ -487,7 +571,7 @@ export function talkPanel({ go, onClose = null } = {}) {
   const chat = chatHere;
   const photo = photoButton({ cls: 'small', onPath: async (path) => {
     const c = chat().id;
-    push({ who: 'me', text: t('loom.photo.me'), project: placeNow().project }, c);
+    push({ who: 'me', text: t('loom.photo.me'), project: placeNow().project, own: true }, c);
     const text = `${imageLine(path)}\n\n${field.value.trim()}`.trim();
     field.value = '';
     fitField();
@@ -643,6 +727,7 @@ export function talkPanel({ go, onClose = null } = {}) {
         return a;
       })));
     }
+    if (m.pages?.length) box.append(h('ul', { class: 'cd-sources' }, m.pages.map((x) => h('li', {}, h('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer', text: x.title }), h('small', { text: ' · nLab' })))));
     if (m.made) box.append(h('a', { class: 'talk-made', href: m.made.href, text: `+ ${m.made.label}` }));
     if (m.chips?.length) box.append(h('div', { class: 'talk-chips' }, m.chips.map((c) => h('button', { type: 'button', class: 'loom-chip', text: c.label, onclick: () => runChip(c, { go, chat: chat().id }) }))));
     return box;
@@ -674,7 +759,8 @@ export function talkPanel({ go, onClose = null } = {}) {
     // the same talk drawn again (a proposal decided): you stay where you read; an answer longer than the panel starts at its top
     const last = c.msgs.at(-1);
     const now = `${c.id}|${last?.id || ''}|${last?.wait ? 1 : 0}`;
-    const at = now === shownKey && list.scrollHeight - list.scrollTop - list.clientHeight > 40 ? list.scrollTop : -1;
+    const same = now === shownKey;
+    const at = same && list.scrollHeight - list.scrollTop - list.clientHeight > 40 ? list.scrollTop : -1;
     shownKey = now;
     shownChat = c.id;
     pickUp(c.msgs);
@@ -685,7 +771,7 @@ export function talkPanel({ go, onClose = null } = {}) {
     const shown = c.msgs.slice(-40);
     list.replaceChildren(...(shown.length ? shown.map(drawMsg) : [h('div', { class: 'talk-empty' }, h('p', { class: 'talk-hello', text: t('loom.talk.empty') }), examples())]), ...[suggestBox()].filter(Boolean));
     list.scrollTop = at >= 0 ? at : list.scrollHeight;
-    const box = at < 0 && last?.ai && !last.wait ? [...list.querySelectorAll('.talk-msg')].at(-1) : null;
+    const box = !same && last?.ai && !last.wait ? [...list.querySelectorAll('.talk-msg')].at(-1) : null;
     if (box && box.offsetHeight > list.clientHeight) list.scrollTop += box.getBoundingClientRect().top - list.getBoundingClientRect().top;
   }
   el.redraw = redraw;
@@ -724,13 +810,16 @@ export function talkPanel({ go, onClose = null } = {}) {
     const on = ontoPath;
     let into = '';
     try {
-      const reply = on ? await noteOnto(text, on) : await respond(text, { go, within: scopeOf(c) });
+      const plain = () => respond(text, { go, within: scopeOf(c) });
+      const reply = on ? await noteOnto(text, on) : !listening() && learning(c.id) ? await learnReply(text, c.id, plain) : await plain();
       const { went, silent, note = '', ...rest } = reply;
-      const asked = answersLater() && rest.chips?.find((x) => x.act === 'claude');
+      // only a question, and only as you asked it: never a note, an order or a thought
+      const asked = !on && answersLater() && plainQuestion(text) && rest.chips?.find((x) => x.act === 'claude' && x.arg === text);
       into = note;
       if (on) setOnto('');
-      if (silent) editMsg(msg, { noted: note });
-      else push({ who: 'loom', project: reply.project ?? at, ...rest }, c.id);
+      const own = on || silent || note || rest.made || rest.own || !plainQuestion(text);   // yours: never along to Claude as "said before"
+      if (silent) editMsg(msg, { noted: note, own: true });
+      else { if (own) editMsg(msg, { own: true }); push({ who: 'loom', project: reply.project ?? at, ...(own ? { own: true } : {}), ...rest }, c.id); }
       if (went) peekTalk();
       // chosen in the settings: Claude answers questions by itself, after your own places
       if (asked) claudeOn({ chat: c.id, question: text, found: asked.found, echo: false, sheet: false }).catch((e) => console.warn('Claude', e));
@@ -1002,7 +1091,7 @@ export function talkPanel({ go, onClose = null } = {}) {
 
 // One suggestion: what, why, and one chip to act; "×" sets it aside.
 export function suggestRow(x, { go, redraw = () => {} }) {
-  const label = { go: t('loom.chip.go'), open: t('loom.chip.open'), card: t('loom.chip.card') }[x.chip.label] || x.chip.label;
+  const label = { go: t('loom.chip.go'), open: t('loom.chip.open'), card: t('loom.chip.card'), tie: t('loom.chip.link') }[x.chip.label] || x.chip.label;
   const text = x.why === 'inbox' ? t(x.text === '1' ? 'loom.sug.inbox1' : 'loom.sug.inbox', { n: x.text }) : x.text;
   const away = h('button', { type: 'button', class: 'icon-btn small sug-away', 'aria-label': t('loom.sug.away'), title: t('loom.sug.away'), html: icon('close') });
   away.addEventListener('click', () => { const list = loadPref('loom.dismissed', []); savePref('loom.dismissed', [...(Array.isArray(list) ? list : []), x.key].slice(-80)); redraw(); });

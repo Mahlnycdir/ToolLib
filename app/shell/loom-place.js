@@ -21,11 +21,14 @@ export function pageProject(hash = location.hash) {
   return nodeByPath(path)?.type === 'project' ? path : '';
 }
 
+// 0.55.1: a card that says what it needs, gives or follows from
+const ofKnowledge = (p) => { const d = nodeByPath(p.path); return !!d && !['library', 'research', 'clip', 'topic', 'path', 'proof'].includes(d.type) && !!(d.needs?.length || d.gives?.length || d.derived?.length || d.problems?.length); };
 const ACTIONS = {
   home: () => [{ id: 'next', act: 'say', arg: t('loom.place.next.say'), icon: 'arrowRight' }, { id: 'aloud', act: 'aloud', icon: 'wave' }],
   project: () => [{ id: 'next', act: 'say', arg: t('loom.place.next.say'), icon: 'arrowRight' }, { id: 'aloud', act: 'aloud', icon: 'wave' }],
   note: (p) => [{ id: 'continue', act: 'continue', arg: p.path, icon: 'mic' }, { id: 'card', act: 'card', arg: p.path, icon: 'blocks' }, { id: 'known', act: 'known', arg: p.title, icon: 'search' }],
-  card: (p) => [{ id: 'noteOn', act: 'noteOn', arg: p.path, icon: 'edit' }, degree(nodeByPath(p.path).slug) ? { id: 'linked', act: 'linked', arg: p.path, icon: 'link' } : null],
+  card: (p) => [{ id: 'noteOn', act: 'noteOn', arg: p.path, icon: 'edit' }, degree(nodeByPath(p.path).slug) ? { id: 'linked', act: 'linked', arg: p.path, icon: 'link' } : null,
+    ...(ofKnowledge(p) ? [{ id: 'around', act: 'around', arg: p.path, icon: 'route' }, { id: 'learn', act: 'learn', arg: p.path, icon: 'book' }] : [])],
   reader: (p) => [p.path ? { id: 'noteOn', act: 'noteOn', arg: p.path, icon: 'edit' } : null, { id: 'known', act: 'known', arg: p.title, icon: 'search' }],
   page: (p) => [{ id: 'noteOn', act: 'noteOn', arg: p.path, icon: 'edit' }, { id: 'known', act: 'known', arg: p.title, icon: 'search' }],
   kladde: (p) => [{ id: 'noteOn', act: 'noteOn', arg: p.path, icon: 'edit' }],

@@ -5,7 +5,7 @@ import { h, toast, copyText, confirmDialog } from '../services/ui.js';
 import { loadPref, savePref } from '../services/prefs.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { editNode, getNode, isOwn, languageName, localize, replaceBlock, runParts, setVerified, sourcesOf, summary, titleOf } from '../services/nodes.js';
+import { editNode, getNode, isOwn, languageName, localize, remoteOk, replaceBlock, runParts, setVerified, sourcesOf, summary, titleOf } from '../services/nodes.js';
 import { allNodes, indexState, nodeByPath, nodeBySlug, onIndexChange, refreshNode, rememberPick } from '../services/search.js';
 import { filterBar, whyLine } from './filter-bar.js';
 import { searchNote } from './search-note.js';
@@ -315,7 +315,7 @@ export async function renderNode(main, path, ctx) {
   // Body in the chosen language; the spots of an open convention show what you picked. A path (0.30.0) shows its
   // steps instead, each with its task and check (path-view.js).
   if (d.type === 'path' && !node.error) box.append(pathSection(node, { go }));
-  else box.append(renderMarkdown(localize(choices ? markSpots(node.body, choices.pick) : node.body, lang), { onCopy: (text) => copyWithToast(text), onNodeLink }));
+  else box.append(renderMarkdown(localize(choices ? markSpots(node.body, choices.pick) : node.body, lang), { onCopy: (text) => copyWithToast(text), onNodeLink, remote: remoteOk(node) }));
 
   // 0.36: a loop integral shows its diagram, with the TikZ code to copy
   const diagram = CARD_TYPES.has(d.type) ? diagramFor(d.slug, node.meta) : null;

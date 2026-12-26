@@ -15,29 +15,36 @@ import { t, getLang } from '../i18n/i18n.js';
 import { nodeByPath, nodeBySlug } from '../services/search.js';
 import { addMessage, chatById, editMessage, messageById } from '../services/chats.js';
 import { ask } from '../services/loom-roles.js';
+import { plainQuestion } from '../services/loom-mind.js';
 import { MODELS, cancelTalk, claudeReady, contextOf, gather, modelFor, resumeTalk } from '../services/claude.js';
 import { applyProposal, checkSource, fileProposals, nameOfProposal, problemsOf, settleFile, twinOf } from '../services/proposals.js';
 import { hasHelper } from '../services/research.js';
 import { loadProject, projects, sectionsOf, threadsOf } from '../services/projects.js';
 import { nodeHref, nodeTitle } from './node-view.js';
+import { isAsset, smaller } from '../services/assets.js';
+import { KNOWLEDGE, readBytes } from '../services/storage.js';
+import { readNodeText } from '../services/nodes.js';
 import { renderMarkdown, inline } from './markdown.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 export const claudeThere = () => hasHelper();
 const onNodeLink = (slug) => { const d = nodeBySlug(slug); return d ? { href: nodeHref(d.path), label: nodeTitle(d) } : null; };
-const md = (text) => renderMarkdown(text, { onNodeLink });
+// remote: false (0.54.2): a picture from elsewhere is only a link in what Claude wrote. Loading it would call an address
+// that a foreign page may have made Claude write, with words of your cards in it.
+const md = (text) => renderMarkdown(text, { onNodeLink, remote: false });
 
 // ------------------------------------------------------------------ which model
 export function modelPicker(value, best = '') {
   let now = MODELS.includes(value) ? value : 'sonnet';
+  let own = false;
   const why = h('p', { class: 'muted small cd-model-why' });
   const seg = h('div', { class: 'segmented small cd-models', role: 'group', 'aria-label': t('claude.model') });
   const draw = () => {
-    seg.replaceChildren(...MODELS.map((m) => h('button', { type: 'button', class: m === now ? 'on' : '', 'aria-pressed': String(m === now), dataset: { model: m }, text: t(`claude.model.${m}`), onclick: () => { now = m; draw(); } })));
+    seg.replaceChildren(...MODELS.map((m) => h('button', { type: 'button', class: m === now ? 'on' : '', 'aria-pressed': String(m === now), dataset: { model: m }, text: t(`claude.model.${m}`), onclick: () => { own = true; now = m; draw(); } })));
     why.textContent = `${t(`claude.model.${now}.for`)}${best === now ? ` · ${t('claude.model.best')}` : ''}`;
   };
   draw();
-  return { el: h('div', { class: 'cd-model' }, h('span', { class: 'field-label', text: t('claude.model') }), seg, why), get value() { return now; } };
+  return { el: h('div', { class: 'cd-model' }, h('span', { class: 'field-label', text: t('claude.model') }), seg, why), get value() { return now; }, suggest(m) { best = m; if (!own) now = m; draw(); } };
 }
 
 // ------------------------------------------------------------------ what Claude can do here
@@ -63,7 +70,30 @@ export async function pickTask(place) {
 }
 
 // ------------------------------------------------------------------ before anything leaves
-export async function askSheet({ question = '', cards = [], project = '', want = [], before = 0, here = '' } = {}) {
+const MAX_PICS = 4;
+// the pictures on the cards: Map path -> ['assets/…']
+async function picturesOn(cards) {
+  const out = new Map();
+  for (const d of cards) {
+    try {
+      const list = [...new Set([...(await readNodeText(d.path)).matchAll(/!\[[^\]]*\]\((assets\/[^)\s]+\.(?:png|jpe?g|webp|gif))\)/gi)].map((m) => m[1]).filter(isAsset))];
+      if (list.length) out.set(d.path, list);
+    } catch { /* not on this device */ }
+  }
+  return out;
+}
+const packed = async (list) => {
+  const out = [];
+  for (const x of list) {
+    try {
+      const bytes = x instanceof Blob ? new Uint8Array(await x.arrayBuffer()) : await readBytes(`${KNOWLEDGE}/${x}`);
+      let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      out.push(btoa(s));
+    } catch (e) { console.warn('picture', e); }
+  }
+  return out;
+};
+export async function askSheet({ question = '', cards = [], project = '', want = [], before = 0, here = '', pictures = new Map() } = {}) {
   const q = h('textarea', { class: 'field cd-q', rows: '3', placeholder: t('claude.ask.ph'), 'aria-label': t('claude.ask.q') });
   q.value = question;
   // your own notes are named but not ticked (unless you ask on the note itself): private things leave only when you say so
@@ -75,27 +105,59 @@ export async function askSheet({ question = '', cards = [], project = '', want =
   }));
   const sel = h('select', { class: 'field cd-project', 'aria-label': t('claude.ask.project') }, h('option', { value: '', text: t('claude.ask.noProject') }),
     ...projects().filter((p) => p.state !== 'done' || p.path === project).map((p) => h('option', { value: p.path, text: p.title, selected: p.path === project ? true : null })));
+  // 0.55.1: pictures: your own for this question (not kept in your knowledge), and those on the cards when you say so
+  const photos = [];
+  const thumbs = h('div', { class: 'cd-photos' });
+  const file = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, class: 'cd-photo-input' });
+  const drawPhotos = () => thumbs.replaceChildren(...photos.map((x, i) => h('button', { type: 'button', class: 'cd-photo', title: t('claude.ask.photo.off'), 'aria-label': t('claude.ask.photo.off'), onclick: () => { URL.revokeObjectURL(x.url); photos.splice(i, 1); drawPhotos(); } }, h('img', { src: x.url, alt: '' }), iconEl('close'))));
+  file.addEventListener('change', async () => {
+    for (const f of [...file.files].slice(0, MAX_PICS - photos.length)) { try { const { blob } = await smaller(f); photos.push({ blob, url: URL.createObjectURL(blob) }); } catch { toast(t('photo.failed'), 'error', 5000); } }
+    file.value = '';
+    drawPhotos();
+  });
+  const onCards = [...pictures.values()].flat().length;
+  const withCards = h('input', { type: 'checkbox', class: 'cd-cardpics' });
+  const pics = h('div', { class: 'cd-pics' }, h('button', { type: 'button', class: 'loom-chip', onclick: () => file.click() }, t('claude.ask.photo')), file, thumbs,
+    onCards ? h('label', { class: 'set-check' }, withCards, h('span', { text: t(onCards === 1 ? 'claude.ask.cardpics1' : 'claude.ask.cardpics', { n: onCards }) })) : null);
   const talk = h('input', { type: 'checkbox', checked: before ? true : null });
   const web = h('input', { type: 'checkbox', class: 'cd-web', checked: want.includes('query') ? true : null });
   const best = modelFor({ question, want });
   const model = modelPicker(best, best);
+  q.addEventListener('input', () => model.suggest(modelFor({ question: q.value.trim(), want })));
   const body = h('div', { class: 'cd-ask' }, q,
     h('p', { class: 'cd-goes' }, iconEl('upload'), h('span', { text: t('claude.ask.goes') })),
     picks.length ? list : h('p', { class: 'muted small', text: t('claude.ask.noCards') }),
+    pics,
     before ? h('label', { class: 'set-check' }, talk, h('span', { text: t(before === 1 ? 'claude.ask.before1' : 'claude.ask.before', { n: before }) })) : null,
     h('label', { class: 'set-field' }, h('span', { class: 'field-label', text: t('claude.ask.project') }), sel, h('span', { class: 'field-hint', text: t('claude.ask.project.hint') })),
     h('label', { class: 'set-check' }, web, h('span', {}, h('b', { text: t('claude.ask.web') }), h('span', { class: 'field-hint', text: t('claude.ask.web.hint') }))),
     model.el);
   const v = await modal({ title: t('claude.ask.title'), body, wide: true, actions: [{ label: t('action.cancel'), value: null }, { label: t('claude.ask.go'), kind: 'primary', value: () => (q.value.trim() ? 'go' : (q.focus(), undefined)) }],
-    onOpen: () => { if (!question && window.matchMedia('(hover: hover) and (pointer: fine)').matches) q.focus(); } });
+    onOpen: (content, close) => {
+      // Esc: a changed question first leaves the field, a second Esc closes
+      content.addEventListener('keydown', (e) => { if (e.key !== 'Escape' || e.isComposing) return; e.preventDefault(); e.stopPropagation(); if (document.activeElement === q && q.value !== question) q.blur(); else close(null); });
+      if (!question && window.matchMedia('(hover: hover) and (pointer: fine)').matches) q.focus(); } });
+  photos.forEach((x) => URL.revokeObjectURL(x.url));
   if (v !== 'go') return null;
-  return { question: q.value.trim(), cards: picks.filter((x) => x.on).map((x) => x.d), project: sel.value, web: web.checked, model: model.value, talk: before > 0 && talk.checked };
+  const mine = photos.map((x) => x.blob);
+  const theirs = withCards.checked ? picks.filter((x) => x.on).flatMap((x) => pictures.get(x.d.path) || []) : [];
+  return { question: q.value.trim(), cards: picks.filter((x) => x.on).map((x) => x.d), project: sel.value, web: web.checked, model: model.value, talk: before > 0 && talk.checked, images: await packed([...mine, ...theirs].slice(0, MAX_PICS)) };
 }
 
 // ------------------------------------------------------------------ asking
 const ERR = ['no-helper', 'away', 'old', 'no-claude', 'helper', 'timeout', 'not-logged-in', 'no-answer', 'cancelled', 'gone', 'helper-restarted'];
 const code = (e) => (e === 'claude-not-installed' ? 'no-claude' : ERR.includes(e) ? e : 'other');
-const said = (c, upTo) => { const i = c.msgs.findIndex((m) => m.id === upTo); return (i >= 0 ? c.msgs.slice(0, i) : c.msgs).filter((m) => m.text && !m.wait).slice(-6); };
+const said = (c, upTo) => { const i = c.msgs.findIndex((m) => m.id === upTo); return (i >= 0 ? c.msgs.slice(0, i) : c.msgs).filter((m) => m.text && !m.wait && !m.err && !ownTo(c, m)).slice(-6); };
+// What you noted, ordered or made, and Loom's word on it, is yours: it never goes along as "what was said before"
+// (0.54.2). `own` is set when it is said (loom-talk.js); older messages are judged by what they are.
+const isOwn = (m) => m.own || !!m.noted || !!m.made || !!m.spoken?.startsWith?.('wait') || (m.who === 'me' && m.own !== false && !plainQuestion(m.text));
+function ownTo(c, m) {
+  if (m.ai || m.own === false) return false;   // own: false = you sent it to Claude yourself
+  const i = c.msgs.indexOf(m);
+  if (m.who === 'me') { const next = c.msgs[i + 1]; return isOwn(m) || !!(next && next.who !== 'me' && !next.ai && isOwn(next)); }
+  const said = c.msgs.slice(0, i).findLast((x) => x.who === 'me');
+  return isOwn(m) || (!!said && isOwn(said) && !c.msgs.slice(c.msgs.indexOf(said), i).some((x) => x.ai));
+}
 const beforeText = (list) => list.map((m) => `${m.who === 'me' ? 'Frage' : m.ai ? 'Claude' : 'Loom'}: ${m.text.slice(0, 1500)}`).join('\n\n').slice(-6000);
 
 function settle(id, r) {
@@ -115,15 +177,19 @@ export async function askClaude({ chat, mine = '', question = '', found = [], pl
   if (!sheet && await claudeReady()) return false;   // by itself only when it can; the chip stays
   const older = said(c, mine);
   let go = { question, cards: gather({ found, place, project }), project, web: false, model: modelFor({ question, want }), talk: older.length > 0 };
-  if (sheet) go = await askSheet({ question, cards: go.cards, project, want, before: older.length, here: place.path || '' });
+  if (sheet) go = await askSheet({ question, cards: go.cards, project, want, before: older.length, here: place.path || '', pictures: await picturesOn(go.cards) });
   else go.cards = go.cards.filter((d) => d.type !== 'note');   // by itself: never a note
   if (!go) return false;
-  if (echo) addMessage(chat, { who: 'me', text: go.question, project: go.project });
-  const sent = { cards: go.cards.map((d) => ({ path: d.path, title: nodeTitle(d) })), project: nodeByPath(go.project)?.title || '', before: go.talk ? older.length : 0, web: go.web };
+  // 0.54.2: the question as it was sent stands in the talk, also when you changed it in the sheet
+  if (echo || go.question !== question) addMessage(chat, { who: 'me', text: go.question, project: go.project, own: false });
+  else if (sheet) { const asked = c.msgs.findLast((m) => m.who === 'me' && m.text === question); if (asked && !asked.noted) editMessage(asked.id, { own: false }); }
+  const sent = { cards: go.cards.map((d) => ({ path: d.path, title: nodeTitle(d) })), project: nodeByPath(go.project)?.title || '', before: go.talk ? older.length : 0, web: go.web, pics: go.images?.length || 0 };
   const id = addMessage(chat, { who: 'loom', ai: true, want, text: '', wait: 'start', by: { provider: 'claude', model: t(`claude.model.${go.model}`) }, sent, project: go.project });
   picked.add(id);
-  const context = await contextOf({ place, project: go.project, cards: go.cards });
-  const r = await ask('voice', { question: go.question, cards: go.cards.map((d) => d.path), context, before: go.talk ? beforeText(older) : '', model: go.model, web: go.web, want, project: go.project, onJob: (job) => editMessage(id, { wait: job }) }, 'claude');
+  // the title of a note you are on goes along only with the note
+  const quiet = nodeByPath(place.path)?.type === 'note' && !go.cards.some((d) => d.path === place.path);
+  const context = await contextOf({ place: quiet ? { ...place, title: '' } : place, project: go.project, cards: go.cards });
+  const r = await ask('voice', { question: go.question, cards: go.cards.map((d) => d.path), context, before: go.talk ? beforeText(older) : '', model: go.model, web: go.web, want, images: go.images || [], project: go.project, onJob: (job) => editMessage(id, { wait: job }) }, 'claude');
   settle(id, r);
   return true;
 }
@@ -151,14 +217,16 @@ export function drawClaude(m, { go }) {
   if (m.text) box.append(h('div', { class: 'talk-bubble cd-text' }, md(m.text)));
   if (m.unsure) box.append(h('p', { class: 'cd-unsure' }, h('b', { text: `${t('claude.unsure')} ` }), inline(m.unsure, { onNodeLink })));
   if (m.sources?.length) box.append(h('ul', { class: 'cd-sources' }, ...m.sources.map((s) => sourceRow(s))));
-  (m.props || []).forEach((p, i) => box.append(propRow(p, { go, onState: (patch) => editMessage(m.id, { props: m.props.map((x, j) => (j === i ? { ...x, ...patch } : x)) }) })));
+  (m.props || []).forEach((p, i) => box.append(propRow(p, { go, onState: (patch) => editMessage(m.id, { props: (messageById(m.id)?.props || m.props).map((x, j) => (j === i ? { ...x, ...patch } : x)) }) })));
   if (m.sent) box.append(sentLine(m.sent));
   return box;
 }
 function sentLine(s) {
   const parts = [t('claude.sent.question')];
   if (s.before) parts.push(t(s.before === 1 ? 'claude.ask.before1' : 'claude.ask.before', { n: s.before }));
+  if (s.pics) parts.push(t(s.pics === 1 ? 'claude.sent.pics1' : 'claude.sent.pics', { n: s.pics }));
   if (s.project) parts.push(t('claude.sent.project', { title: s.project }));
+  parts.push(t('claude.sent.names'));
   return h('details', { class: 'cd-sent' }, h('summary', { text: t(s.cards.length === 1 ? 'claude.sent1' : 'claude.sent', { n: s.cards.length }) }),
     h('p', { text: parts.join(' · ') }), s.cards.length ? h('ul', {}, ...s.cards.map((c) => h('li', {}, h('a', { href: nodeHref(c.path), text: c.title })))) : null, s.web ? h('p', { text: t('claude.sent.web') }) : null);
 }
@@ -186,20 +254,20 @@ export function propRow(p, { go, onState }) {
     if (r === 'drop') { await onState({ state: 'dropped' }); return; }
     if (r) {
       // the full text now lives in your knowledge; the chat keeps what it was called and where it is
-      try { await onState({ text: '', text_de: '', title: headline(r.p), title_de: '', state: 'made', href: await accept(r.p, { go }) }); } catch (e) { console.warn('proposal', e); toast(t('create.failed'), 'error', 5000); }
+      try { await onState({ text: '', text_de: '', title: headline(r.p), title_de: '', state: 'made', href: await accept(r.p, { go, onUndo: () => onState({ ...r.p, state: '', href: '' }) }) }); } catch (e) { console.warn('proposal', e); toast(t('create.failed'), 'error', 5000); }
     }
   } }));
   return el;
 }
 // does it, says so, offers Undo; → where it is
-async function accept(p, { go }) {
+async function accept(p, { go, onUndo = null }) {
   const r = await applyProposal(p);
   if (r.query) {
     const { queueTask } = await import('./research-view.js');
     queueTask('collect', { query: r.query });
     if (location.hash === r.href) window.dispatchEvent(new HashChangeEvent('hashchange')); else go?.(r.href);
   }
-  toast(t('claude.done', { what: what(p), title: r.label }), 'ok', 7000, r.undo ? { label: t('delete.undo'), run: async () => { toast(t(await r.undo() ? 'delete.undone' : 'claude.undo.late'), 'info', 5000); } } : null);
+  toast(t('claude.done', { what: what(p), title: r.label }), 'ok', 7000, r.undo ? { label: t('delete.undo'), run: async () => { const back = await r.undo(); if (back) await onUndo?.(); toast(t(back ? 'delete.undone' : 'claude.undo.late'), 'info', 5000); } } : null);
   return r.href;
 }
 
@@ -254,8 +322,11 @@ export async function review(p0) {
   }
   if (p.sources?.length) {
     body.append(h('section', { class: 'cd-sec' }, h('span', { class: 'field-label', text: t('ai.r.sources') }), h('ul', { class: 'cd-sources' }, ...p.sources.map((s) => {
-      const st = h('small', { class: 'cd-check', text: s.url ? t('claude.src.checking') : '' });
-      if (s.url) checkSource(s).then((r) => { st.textContent = t(`claude.src.${r}`); st.classList.add(r); });
+      // by itself only on the four sites Claude may open as well; every other address on your tap (0.54.2)
+      const st = h('small', { class: 'cd-check' });
+      const look = () => { st.textContent = t('claude.src.checking'); checkSource(s).then((r) => { st.textContent = t(`claude.src.${r}`); st.classList.add(r); }); };
+      if (s.url && /^https:\/\/(?:[\w-]+\.)?(?:ncatlab|arxiv|wikipedia)\.org\//i.test(s.url)) look();
+      else if (s.url) st.append(h('button', { type: 'button', class: 'loom-chip', text: t('claude.src.check'), onclick: look }));
       return sourceRow(s, st);
     }))));
   }

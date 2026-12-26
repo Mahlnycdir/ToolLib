@@ -21,6 +21,8 @@ import { connect, disconnect, graph, neighbourhood, onRelationsChange, KINDS } f
 import { nodeHref, nodeTitle, typeLabel, typeTile } from './node-view.js';
 import { areaColour, colourVar, typeColour } from './colors.js';
 import { createNetCanvas } from './net-canvas.js';
+import { inFog, renderFog } from './fog-view.js';
+import { areaOf } from '../services/net-data.js';
 import { linkFrom, pickNode, relationsPanel } from './link-ui.js';
 import { loadArchive, collectionsOfNode, nameOf as colName } from '../services/archive.js';
 import { loadViews, saveView, deleteView } from '../services/net-views.js';
@@ -53,13 +55,7 @@ export const maxDepth = () => clampInt(loadPref('net.maxDepth', 4), ...LIMITS.de
 export const maxNodes = () => clampInt(loadPref('net.maxNodes', 400), ...LIMITS.nodes);
 function clampInt(v, lo, hi) { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo; }
 
-// The area of a node, for colours and filters: its own `area:`, or one from its kind.
-export function areaOf(d) {
-  if (d.area?.length) return String(d.area[0]).toLowerCase();
-  if (d.type === 'snippet' || d.type === 'recipe') return 'programming';
-  if (d.type === 'path') return d.themes?.includes('programming') ? 'programming' : String(d.themes?.[0] || '');   // 0.30.0
-  return '';
-}
+export { areaOf };
 
 // ------------------------------------------------------------------ what to draw
 // A pure function: from the relations and the state to { list, links, focus, total }.
@@ -217,7 +213,32 @@ function present() {
 }
 
 // ------------------------------------------------------------------ the view
+// 0.55.0: two pictures of the same knowledge. "Nebel" (fog-view.js) is the map of topics and cards you read in;
+// "Linien" (below) shows every connection in 3D, around a node or a project. The choice is kept (prefs "net.look").
+let linesOnce = false;   // the archive asks for the picture of lines, without changing your choice
 export function renderNet(main, { slug = '' } = {}) {
+  const lines = linesOnce || loadPref('net.look', 'fog') === 'lines' || (slug && nodeBySlug(slug) && !inFog(slug));
+  linesOnce = false;
+  if (lines) return renderLines(main, { slug });
+  main.dataset.view = 'net';
+  const view = loadState();
+  renderFog(main, { slug, view, areaOf, onFilter: (done) => fogFilter(view, done), onLook: () => { savePref('net.look', 'lines'); main.cleanup?.(); main.replaceChildren(); renderLines(main, { slug: '' }); } });
+}
+// types and areas, the same choice as in the picture of lines
+function fogFilter(view, done) {
+  const p = present();
+  const check = (label, list, value, colour) => {
+    const input = h('input', { type: 'checkbox', checked: view[list].includes(value) ? null : true });
+    input.addEventListener('change', () => { view[list] = input.checked ? view[list].filter((x) => x !== value) : [...view[list], value]; savePref('net.view', view); done(); });
+    const dot = h('span', { class: 'net-dot' }); dot.style.setProperty('--c', colourVar(colour));
+    return h('label', { class: 'net-check' }, input, dot, h('span', { text: label }));
+  };
+  const group = (title, rows) => h('fieldset', { class: 'net-fs' }, h('legend', { text: title }), h('div', { class: 'net-checks' }, ...rows));
+  const none = ['project', 'research', 'library', 'path', 'start'];   // never on the map
+  openSheet(t('net.filter'), h('div', { class: 'net-filter-body' }, group(t('net.types'), p.types.filter(([ty]) => !none.includes(ty)).map(([ty, n]) => check(`${typeLabel(ty)} (${n})`, 'hideTypes', ty, typeColour(ty)))),
+    group(t('net.areas'), p.areas.map(([a, n]) => check(`${areaLabel(a)} (${n})`, 'hideAreas', a, a === '-' ? 'slate' : areaColour(a))))));
+}
+export function renderLines(main, { slug = '' } = {}) {
   main.dataset.view = 'net';
   const state = loadState();
   if (slug && nodeBySlug(slug)) { state.mode = 'focus'; state.focus = slug; }
@@ -325,7 +346,9 @@ export function renderNet(main, { slug = '' } = {}) {
     spinBtn);
   const moreBtn = h('button', { type: 'button', class: 'icon-btn net-more', 'aria-label': t('net.more'), title: t('net.more'), html: icon('more') });
   moreBtn.addEventListener('click', openMore);
-  bar.append(h('h1', { class: 'net-title', text: t('net.title') }), centreBtn, allBtn, depth, planesBtn, filterBtn, colourBtn, linkBtn, h('span', { class: 'net-gap' }), moreBtn, viewsRow);   // 0.39.1: the views as a row of their own under the buttons
+  const fogBtn = h('button', { type: 'button', class: 'btn fog-look', title: t('fog.map.hint'), 'aria-label': t('fog.map') }, iconEl('blocks'), h('span', { text: t('fog.map') }));
+  fogBtn.addEventListener('click', () => { savePref('net.look', 'fog'); replaceHash(''); main.cleanup?.(); main.replaceChildren(); renderNet(main, { slug: '' }); });
+  bar.append(h('h1', { class: 'net-title', text: t('net.title') }), centreBtn, allBtn, depth, planesBtn, filterBtn, colourBtn, linkBtn, h('span', { class: 'net-gap' }), fogBtn, moreBtn, viewsRow);   // 0.39.1: the views as a row of their own under the buttons
   stage.append(zoom);   // zoom, show all, from the front: floating at the edge of the picture
 
   function paintBar() {
@@ -521,6 +544,7 @@ export function renderNet(main, { slug = '' } = {}) {
 
 // 0.39.1: open the network showing the archive: coloured and in planes by collection; with only: just that collection
 export function showArchiveInNet(only = '', allIds = []) {
+  linesOnce = true;
   const s = { ...DEFAULT, ...loadPref('net.view', {}) };
   Object.assign(s, { mode: 'all', focus: '', colourBy: 'collection', planes: only ? 'auto' : 'collection', hideCols: only ? [...allIds.filter((id) => id !== only), '-'] : [], hideTypes: ['research', 'clip'], project: '', lonely: !!only });
   savePref('net.view', s);

@@ -29,6 +29,14 @@ if (typeof window !== 'undefined') window.addEventListener('storage', (e) => { i
 
 // 0.53.1: after three quiet hours it is off by itself, so a question tomorrow is not written into yesterday's list
 export const listening = () => loadPref('loom.aloud', false) === true && Date.now() - Math.max(Number(loadPref(KEY, null)?.at) || 0, Number(loadPref('loom.aloud.at', 0)) || 0) < QUIET_MS;
+// 0.54.1: it runs out by time alone, so somebody has to look: the dot on the Loom button and the field on Heute follow
+let wasOn = listening();
+if (typeof window !== 'undefined') {
+  const look = () => { const on = listening(); if (on !== wasOn) { wasOn = on; tell(); } };
+  listeners.add(() => { wasOn = listening(); });
+  setInterval(look, 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
+}
 export function setListening(on) {
   savePref('loom.aloud', !!on);
   savePref('loom.aloud.at', on ? Date.now() : 0);

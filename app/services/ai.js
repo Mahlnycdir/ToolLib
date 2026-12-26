@@ -31,7 +31,7 @@ export async function aiState() {
   if (!(await helperReady(undefined, { fresh: true }).catch(() => false))) return { reachable: false, helper: true };
   try {
     const r = await (await helperFetch('/ai')).json();
-    return { reachable: true, helper: true, installed: !!r.installed, version: r.version || '', busy: !!r.busy, tasks: Array.isArray(r.tasks) ? r.tasks : [] };
+    return { reachable: true, helper: true, installed: !!r.installed, version: r.version || '', busy: !!r.busy, tasks: Array.isArray(r.tasks) ? r.tasks : [], can: Array.isArray(r.can) ? r.can : [] };
   } catch {
     return { reachable: true, helper: true, installed: false, old: true };   // a helper before 0.41 has no /ai
   }
