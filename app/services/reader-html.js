@@ -212,6 +212,32 @@ const JUNK = 'script, style, noscript, iframe, form, button, svg, canvas, sup.re
   // 0.35.0: arXiv HTML (LaTeXML): its table of contents (the reader has its own outline), page chrome, addresses
   + ', nav.ltx_TOC, .ltx_TOC, .ltx_page_logo, .ltx_page_footer, .ltx_role_affiliation, .ltx_role_address, .ltx_contact, .ltx_role_email, .ltx_author_notes, .ar5iv-footer, #mw-toc-heading, .toc, #toc';
 
+// 0.56.1: a page with tens of thousands of paragraphs stopped the window for seconds. From BIG characters on Loom lets
+// the window breathe between the steps, takes the text the page itself marks as its main part instead of searching for
+// it, and writes the Markdown in pieces. For Python readers: like `await asyncio.sleep(0)` between two chunks.
+const BIG = 400000;
+const PIECE = 60000;
+const BLOCK = /^(P|DIV|SECTION|ARTICLE|H[1-6]|UL|OL|DL|TABLE|PRE|BLOCKQUOTE|FIGURE|HR)$/;
+const breathe = () => new Promise((r) => { setTimeout(r, 0); });
+const BOX = /^(DIV|SECTION|ARTICLE|MAIN)$/;
+function pieces(html) {
+  const out = [];
+  let now = '';
+  const flush = () => { if (now.trim()) out.push(now); now = ''; };
+  const walk = (box) => {
+    for (const n of box.childNodes) {
+      const text = n.nodeType === 1 ? n.outerHTML : n.nodeType === 3 ? n.data.replace(/&/g, '&amp;').replace(/</g, '&lt;') : '';
+      // one box around everything is no piece: go into it (its own pieces, apart from what stands before and after)
+      if (text.length > PIECE && BOX.test(n.nodeName)) { flush(); walk(n); flush(); continue; }
+      if (now.length > PIECE && BLOCK.test(n.nodeName)) flush();
+      now += text;
+    }
+  };
+  walk(new DOMParser().parseFromString(html, 'text/html').body);
+  flush();
+  return out;
+}
+
 export async function htmlToDoc(html, url) {
   const { Readability, TurndownService, gfm } = await load();
   const parse = () => {
@@ -221,20 +247,27 @@ export async function htmlToDoc(html, url) {
     doc.head.prepend(base);
     return doc;
   };
+  const big = html.length > BIG;
+  const rest = async () => { if (big) await breathe(); };
   const doc = parse();
+  await rest();
   const siteTitle = doc.querySelector('meta[property="og:site_name"]')?.getAttribute('content') || '';
   const maths = [];
   const nlab = nlabTitle(url) ? prepareNlab(doc, url) : null;
   takeEquationTables(doc, maths);
   takeMath(doc, maths);
+  await rest();
   takeTextMath(doc, maths);
+  await rest();
   if (!nlab) takeInlineTex(doc, maths);
+  await rest();
   for (const el of doc.querySelectorAll(JUNK)) el.remove();
   // permalink marks behind headings (Sphinx "#", MkDocs "¶", GitHub's anchor): no part of the text
   for (const el of doc.querySelectorAll('a.headerlink, a.anchor, a.anchorjs-link, a.header-anchor, a.heading-anchor, a.hash-link, a[title^="Link to this"], a[title^="Permalink"], a[aria-label^="Permalink"], a[aria-label^="Link to this"]')) el.remove();
 
   let article = null;
-  if (!nlab) try { article = new Readability(doc.cloneNode(true), { charThreshold: 150, keepClasses: false }).parse(); } catch { article = null; }
+  const known = big && doc.querySelectorAll('main, article, [role="main"]').length === 1;
+  if (!nlab && !known) try { article = new Readability(doc.cloneNode(true), { charThreshold: 150, keepClasses: false }).parse(); } catch { article = null; }
   let contentHtml = nlab ? nlab.root.innerHTML : article?.content || '';
   let title = (nlab?.title || article?.title || doc.title || '').trim();
   if (nlab) { /* the text is known: nothing to look for */ } else if (!article || (article.textContent || '').trim().length < 300) {
@@ -301,7 +334,8 @@ export async function htmlToDoc(html, url) {
       return `\n\n**${text}**\n\n`;
     },
   });
-  let md = td.turndown(contentHtml || '');
+  let md = '';
+  if (big) { const parts = []; for (const p of pieces(contentHtml)) { await breathe(); parts.push(td.turndown(p)); } md = parts.join('\n\n'); await breathe(); } else md = td.turndown(contentHtml || '');
 
   // formulas back, as LaTeX
   md = md.replace(new RegExp(`${MATH_OPEN}(\\d+)${MATH_CLOSE}`, 'g'), (all, k, at, whole) => {

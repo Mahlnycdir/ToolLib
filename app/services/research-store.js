@@ -8,7 +8,7 @@ import { createNode, deleteNode, editNode, parseNode, readNodeText, setField, sl
 import { allNodes, forgetNode, nodeByPath, nodeBySlug, refreshNode } from './search.js';
 import { noteChange, noteChanges } from './sync.js';
 import { announce } from './channel.js';
-import { normArxiv, normDoi, orderVersions } from './research-merge.js';
+import { normArxiv, normDoi, normText, orderVersions } from './research-merge.js';
 import { composeBody, parseBody } from './reader.js';
 import { addToProject, projectsWith, removeFromProject } from './projects.js';
 import { capture } from './notes.js';
@@ -21,13 +21,24 @@ export const folders = () => allNodes().filter((d) => d.type === 'research' && !
 export const clipsIn = (folder) => (folder?.clips || []).map((slug) => nodeBySlug(slug)).filter((d) => d && d.type === 'clip');
 export const foldersWith = (slug) => folders().filter((f) => f.clips.includes(slug));
 
-// The clip you already kept for a work (same DOI or arXiv id), or null.
+// ISBN-10 and ISBN-13 of a book as one number, without the check digit
+const isbnKey = (x) => { const s = String(x).replace(/[^\dXx]/g, ''); return s.length === 10 ? s.slice(0, 9) : s.length === 13 ? s.slice(3, 12) : ''; };
+// The clip you already kept for a work, or null: by its DOI or arXiv number, else (0.56.1) by its number in PubMed or
+// OpenAlex, for a book by its ISBN (a chapter carries that of its book), else by address and title.
 export function clipFor(work) {
-  const doi = work.ids?.doi;
-  const arxiv = work.ids?.arxiv;
-  // a single page (0.14.3) has neither: the same address is the same clip
-  const url = !doi && !arxiv && work.type === 'page' ? work.versions?.[0]?.url : '';
-  return allNodes().find((d) => d.type === 'clip' && !d.conflict && ((doi && d.doi === doi) || (arxiv && d.arxiv === arxiv) || (url && d.url === url))) || null;
+  const ids = work.ids || {};
+  const { doi, arxiv } = ids;
+  const isbns = work.type === 'book' ? new Set((ids.isbn || []).map(isbnKey).filter(Boolean)) : new Set();
+  const page = work.type === 'page';
+  // a page (0.14.3) has no number: the same address is the same clip; a work without one also has to have the same title
+  const urls = doi || arxiv ? [] : page ? [work.versions?.[0]?.url] : (work.versions || []).map((v) => v.url || v.pdf);
+  const title = normText(work.title);
+  const other = (d) => (doi && d.doi && d.doi !== doi) || (arxiv && d.arxiv && d.arxiv !== arxiv);
+  const all = allNodes().filter((d) => d.type === 'clip' && !d.conflict);
+  return all.find((d) => (doi && d.doi === doi) || (arxiv && d.arxiv === arxiv))
+    || all.find((d) => !other(d) && ((ids.pmid && d.pmid === ids.pmid) || (ids.pmcid && d.pmcid === ids.pmcid) || (ids.openalex && d.openalex === ids.openalex)
+      || (isbns.size && d.kind === 'book' && d.isbn.some((x) => isbns.has(isbnKey(x))))
+      || (d.url && urls.includes(d.url) && (page || (title && normText(d.title) === title))))) || null;
 }
 
 async function freePath(dir, base) {
@@ -170,6 +181,8 @@ export function clipText(work, { query = '', problem = '', bibkey = '', date = t
     work.authors.length ? `authors: ${yamlValue(work.authors.slice(0, 30))}` : null,
     work.year ? `year: ${Number(work.year)}` : null,
     work.venue ? `venue: ${q(work.venue)}` : null,
+    work.volume ? `volume: ${q(work.volume)}` : null,   // 0.56.1: where in the journal, for the reference list
+    work.pages ? `pages: ${q(work.pages)}` : null,
     ids.doi ? `doi: ${q(ids.doi)}` : null,
     ids.arxiv ? `arxiv: ${q(ids.arxiv)}` : null,
     ids.pmid ? `pmid: ${q(ids.pmid)}` : null,
@@ -195,8 +208,15 @@ export function clipText(work, { query = '', problem = '', bibkey = '', date = t
 }
 
 // Keeps a work: writes its clip (or takes the one you have) and puts it into the folder.
-// Returns { clipPath, slug, existed }.
-export async function keepWork(work, { folderPath, query = '', problem = '', bibkey = '' } = {}) {
+// Returns { clipPath, slug, existed }. One after the other (0.56.1): tapped three times quickly, the second and third
+// find the clip of the first instead of writing one more each.
+let keeping = Promise.resolve();
+export function keepWork(work, options = {}) {
+  const job = keeping.then(() => keepOne(work, options));
+  keeping = job.catch(() => {});
+  return job;
+}
+async function keepOne(work, { folderPath, query = '', problem = '', bibkey = '' } = {}) {
   let clip = clipFor(work);
   let existed = !!clip;
   let clipPath = clip?.path;
@@ -234,7 +254,7 @@ export async function workFromClip(path) {
   const ids = { doi: normDoi(m.doi), arxiv: normArxiv(m.arxiv), pmid: m.pmid ? String(m.pmid) : '', pmcid: m.pmcid ? String(m.pmcid) : '', openalex: m.openalex ? String(m.openalex) : '', isbn: asList(m.isbn) };
   return {
     key: ids.doi ? `doi:${ids.doi}` : ids.arxiv ? `arxiv:${ids.arxiv}` : `clip:${node.slug}`,
-    title: String(m.title || node.slug), authors: asList(m.authors), year: Number(m.year) || null, venue: String(m.venue || ''),
+    title: String(m.title || node.slug), authors: asList(m.authors), year: Number(m.year) || null, venue: String(m.venue || ''), volume: String(m.volume || ''), pages: String(m.pages || ''),
     type: ['book', 'chapter', 'thesis', 'page', 'document'].includes(m.kind) ? String(m.kind) : 'article',
     abstract: abstractOf(node.body, m.kind), cited: 0, ids, versions: orderVersions(versions), free: versions.some((v) => v.free),
     sources: asList(m.found_in), ranks: {}, clip: { path, slug: node.slug, fetched: String(m.fetched || ''), verified: m.verified === true },

@@ -133,7 +133,7 @@ export async function pdfToDoc(bytes, { onProgress, signal, maxPages = MAX_PAGES
   const chars = pages.reduce((s, p) => s + p.lines.reduce((t, l) => t + l.chars, 0), 0);
   const warnings = [];
   if (chars < 200 * Math.min(total, 3)) warnings.push('no-text');
-  if (total > limit) warnings.push('truncated');
+  if (total > limit) warnings.push(`truncated:${limit}:${total}`);   // how many of how many (0.56.1)
 
   // body size: the size most characters have
   const bySize = new Map();

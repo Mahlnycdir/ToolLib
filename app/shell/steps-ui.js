@@ -107,6 +107,16 @@ export function stepField(attrs) {
   return area;
 }
 
+// What you began to type in a field that is drawn again with every change of the project (0.56.1: ticking a step emptied
+// "Schritt ergänzen" and the thought above). Kept for this session, by field; done() when it is written.
+const typed = new Map();
+export function keepTyped(field, key) {
+  field.value = typed.get(key) || '';
+  field.addEventListener('input', () => { if (field.value) typed.set(key, field.value); else typed.delete(key); });
+  return { done: () => { typed.delete(key); field.value = ''; }, back: (v) => { typed.set(key, v); field.value = v; } };
+}
+export const hasTyped = (key) => typed.has(key);
+
 export function editInPlace(el, value, save) {
   const area = stepField({ class: 'field step-edit', 'aria-label': t('steps.edit') });
   area.value = value;
@@ -259,7 +269,7 @@ function subList(p, i, { path, redraw }) {
       else if (pick === 'up' || pick === 'down') { if (await moveSubStep(path, i, j, pick === 'up' ? -1 : 1)) redraw(); }
       else if (pick === 'remove') {
         await removeSubStep(path, i, j); redraw();
-        toast(t('steps.removed', { step: x.text.slice(0, 60) }), 'ok', 8000, { label: t('delete.undo'), run: async () => { await addSubStep(path, i, x.text); for (let k = subs.length - 1; k > j; k--) await moveSubStep(path, i, k, -1); if (x.status !== 'open') await setSubStepStatus(path, i, j, x.status); redraw(); } });
+        toast(t('steps.removed', { step: x.text.slice(0, 60) }), 'ok', 8000, { label: t('delete.undo'), run: async () => { await addSubStep(path, i, x.due ? `${x.text} 📅 ${x.due}` : x.text); for (let k = subs.length - 1; k > j; k--) await moveSubStep(path, i, k, -1); if (x.status !== 'open') await setSubStepStatus(path, i, j, x.status); redraw(); } });
       }
     });
     const li = h('li', { class: `step-sub s-${x.status}${x.status === 'done' ? ' done' : ''}` }, dot, h('label', { class: 'step-check' }, box),
@@ -274,12 +284,13 @@ function subList(p, i, { path, redraw }) {
     ul.append(li);
   });
   const input = stepField({ class: 'field step-sub-input', placeholder: t('steps.sub.add'), 'aria-label': t('steps.sub.addTo', { step: s.text }) });
+  const kept = keepTyped(input, `sub:${foldKey(path, s)}`);
   input.addEventListener('keydown', async (e) => {
-    if (e.key === 'Escape') { adding.delete(foldKey(path, s)); const box = input.closest('.steps-sub-add'); box?.setAttribute('hidden', ''); const wrap = box?.closest('.steps-sub-wrap'); if (wrap && !subs.length) wrap.hidden = true; return; }
+    if (e.key === 'Escape') { kept.done(); fitStepField(input); adding.delete(foldKey(path, s)); const box = input.closest('.steps-sub-add'); box?.setAttribute('hidden', ''); const wrap = box?.closest('.steps-sub-wrap'); if (wrap && !subs.length) wrap.hidden = true; return; }
     if (e.key !== 'Enter' || e.isComposing || !input.value.trim()) return;
     e.preventDefault();
     const v = input.value;
-    input.value = ''; fitStepField(input);
+    kept.done(); fitStepField(input);
     adding.add(foldKey(path, s));
     await addSubStep(path, i, v);
     unfolded.add(foldKey(path, s)); folded.delete(foldKey(path, s));
@@ -392,7 +403,7 @@ export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {}
       });
       list.append(row);
       const { ul, input: subInput } = subList(p, i, { path, redraw });
-      const isAdding = adding.has(foldKey(path, s));
+      const isAdding = adding.has(foldKey(path, s)) || hasTyped(`sub:${foldKey(path, s)}`);
       const addBox = h('div', { class: 'steps-sub-add', hidden: isAdding ? null : true }, subInput);
       // 0.47.1: shown or not is decided here, not by a :has() rule (Safari did not show the field: ENTE 10.12.)
       wrap.hidden = !((subs.length && !fold) || isAdding);
@@ -414,10 +425,14 @@ export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {}
   };
   draw();
   const input = stepField({ class: 'field step-input', placeholder: t('project.step.add'), 'aria-label': t('project.step.add') });
+  const kept = keepTyped(input, `step:${path}`);
+  if (input.value) requestAnimationFrame(() => { if (input.isConnected) fitStepField(input); });
   input.addEventListener('keydown', async (e) => {
-    if (e.key !== 'Enter' || !input.value.trim()) return;
+    if (e.key !== 'Enter' || e.isComposing || !input.value.trim()) return;
     e.preventDefault();
-    await addStep(path, input.value);
+    const v = input.value;
+    kept.done(); fitStepField(input);
+    try { await addStep(path, v); } catch (err) { kept.back(v); console.warn('step', err); toast(t('create.failed'), 'error', 5000); return; }
     refocus.set('step');
     redraw();
   });

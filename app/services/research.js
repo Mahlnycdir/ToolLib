@@ -49,17 +49,26 @@ export class ResearchError extends Error {
 }
 
 // Requests to the same site keep a distance (arXiv asks for three seconds).
-const nextAt = new Map();
+// 0.56.1: a search you broke off gives its place back. Before, eight searches typed quickly made the last one wait for the
+// other seven.
+const turns = new Map();   // site → { last: when the last one went out, waiting: Set of { at } }
 async function wait(src, signal) {
+  if (signal?.aborted) throw new ResearchError('aborted');
   const gap = src.gap || 150;
+  if (!turns.has(src.id)) turns.set(src.id, { last: -Infinity, waiting: new Set() });
+  const turn = turns.get(src.id);
   const now = Date.now();
-  const at = Math.max(now, nextAt.get(src.id) || 0);
-  nextAt.set(src.id, at + gap);
-  if (at > now) await sleep(at - now, signal);
+  const me = { at: Math.max(now, turn.last + gap, ...[...turn.waiting].map((x) => x.at + gap)) };
+  turn.waiting.add(me);
+  try {
+    if (me.at > now) await sleep(me.at - now, signal);
+    turn.last = Math.max(turn.last, me.at);
+  } finally { turn.waiting.delete(me); }
 }
 const sleep = (ms, signal) => new Promise((resolve, reject) => {
-  const id = setTimeout(resolve, ms);
-  signal?.addEventListener('abort', () => { clearTimeout(id); reject(new ResearchError('aborted')); }, { once: true });
+  const stop = () => { clearTimeout(id); reject(new ResearchError('aborted')); };
+  const id = setTimeout(() => { signal?.removeEventListener('abort', stop); resolve(); }, ms);
+  signal?.addEventListener('abort', stop, { once: true });
 });
 
 // One signal for "you stopped it" and "it took too long".
@@ -145,6 +154,8 @@ async function ownError(res, via) {
   if (res.status === 403) return new ResearchError('blocked', { status: 403, detail: err });
   if (err === 'not-html') return new ResearchError('type', { status: res.status });
   if (err === 'no-render') return new ResearchError('no-render');
+  // the helper is there, only the site did not answer it (0.56.1: one such page ended a whole run as "helper away")
+  if (via === 'helper' && err === 'unreachable') return new ResearchError('network', { status: res.status });
   if (via === 'helper' && res.status === 404) return new ResearchError('not-found', { status: 404, detail: err });
   if (via === 'helper' && res.status === 504) return new ResearchError('timeout', { status: 504 });
   return new ResearchError(via, { status: res.status, detail: err });
@@ -231,6 +242,11 @@ export async function getFor(src, req, { settings = researchSettings(), signal, 
   } finally {
     t.done();
   }
+}
+
+// What a source says in an answer. One that does not read is not kept, so the next search asks again (0.56.1).
+function readRecords(src, data, req) {
+  try { return src.parse(data, req); } catch (e) { cache.delete(req.url); console.warn(src.id, e); throw new ResearchError('parse'); }
 }
 
 // ------------------------------------------------------------------ pages and files for the reader
@@ -424,6 +440,9 @@ export function startSearch(raw, { onUpdate, only } = {}) {
   const query = parseQuery(raw);
   const settings = researchSettings();
   const ctrl = new AbortController();
+  // 0.56.1: a source that does not answer held the whole search for 75 seconds; enough() goes on without it
+  const late = new AbortController();
+  ctrl.signal.addEventListener('abort', () => late.abort(), { once: true });
   const records = [];
   const status = {};
   let works = [];
@@ -440,12 +459,12 @@ export function startSearch(raw, { onUpdate, only } = {}) {
     try {
       let n = 0;
       if (src.find) {
-        const found = await src.find(query, (req) => getFor(src, req, { settings, signal: ctrl.signal }), LIMIT);
+        const found = await src.find(query, (req) => getFor(src, req, { settings, signal: late.signal }), LIMIT);
         n = found.length;
         records.push(...found);
       } else for (const req of reqs) {
-        const data = await getFor(src, req, { settings, signal: ctrl.signal });
-        const found = src.parse(data, req);
+        const data = await getFor(src, req, { settings, signal: late.signal });
+        const found = readRecords(src, data, req);
         n += found.length;
         records.push(...found);
       }
@@ -454,6 +473,7 @@ export function startSearch(raw, { onUpdate, only } = {}) {
     } catch (e) {
       if (ctrl.signal.aborted) return;
       if (e instanceof ResearchError && e.code === 'blocked') blocked.add(src.id);
+      if (late.signal.aborted) { status[src.id] = { state: 'error', n: 0, error: 'timeout', status: 0 }; emit(); return; }
       status[src.id] = { state: 'error', n: 0, error: e instanceof ResearchError ? e.code : 'network', status: e.status || 0 };
     }
     emit();
@@ -480,7 +500,7 @@ export function startSearch(raw, { onUpdate, only } = {}) {
     emit();
     return { query, works, status };
   })();
-  return { query, cancel: () => ctrl.abort(), done };
+  return { query, cancel: () => ctrl.abort(), enough: () => late.abort(), done };
 }
 
 // Looks for more versions of one work by its title (an arXiv preprint of a paid article, the published version of
@@ -495,7 +515,7 @@ export async function findVersions(work, { onUpdate, signal, settings = research
     for (const req of src.versionRequests(current, settings)) {
       try {
         const data = await getFor(src, req, { settings, signal });
-        const r = absorb(current, src.parse(data, req));
+        const r = absorb(current, readRecords(src, data, req));
         if (r.added || r.work !== current) {
           current = r.work;
           added += r.added;

@@ -82,11 +82,15 @@ async function picturesOn(cards) {
   }
   return out;
 }
+// 0.56.1: those on the cards made small too (a GIF of 7 MB was dropped by the helper without a word); one that does not
+// open takes no place from the others
 const packed = async (list) => {
   const out = [];
   for (const x of list) {
+    if (out.length >= MAX_PICS) break;
     try {
-      const bytes = x instanceof Blob ? new Uint8Array(await x.arrayBuffer()) : await readBytes(`${KNOWLEDGE}/${x}`);
+      const blob = x instanceof Blob ? x : (await smaller(new Blob([await readBytes(`${KNOWLEDGE}/${x}`)], { type: /\.png$/i.test(x) ? 'image/png' : '' }))).blob;
+      const bytes = new Uint8Array(await blob.arrayBuffer());
       let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
       out.push(btoa(s));
     } catch (e) { console.warn('picture', e); }
@@ -100,7 +104,7 @@ export async function askSheet({ question = '', cards = [], project = '', want =
   const picks = cards.map((d) => ({ d, on: d.type !== 'note' || d.path === here }));
   const list = h('div', { class: 'cd-cards' }, ...picks.map((x) => {
     const box = h('input', { type: 'checkbox', checked: x.on ? true : null });
-    box.addEventListener('change', () => { x.on = box.checked; });
+    box.addEventListener('change', () => { x.on = box.checked; sayPics(); });
     return h('label', { class: 'set-check' }, box, h('span', { text: x.d.type === 'note' ? `${t('type.note')}: ${nodeTitle(x.d)}` : nodeTitle(x.d) }));
   }));
   const sel = h('select', { class: 'field cd-project', 'aria-label': t('claude.ask.project') }, h('option', { value: '', text: t('claude.ask.noProject') }),
@@ -109,16 +113,31 @@ export async function askSheet({ question = '', cards = [], project = '', want =
   const photos = [];
   const thumbs = h('div', { class: 'cd-photos' });
   const file = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, class: 'cd-photo-input' });
-  const drawPhotos = () => thumbs.replaceChildren(...photos.map((x, i) => h('button', { type: 'button', class: 'cd-photo', title: t('claude.ask.photo.off'), 'aria-label': t('claude.ask.photo.off'), onclick: () => { URL.revokeObjectURL(x.url); photos.splice(i, 1); drawPhotos(); } }, h('img', { src: x.url, alt: '' }), iconEl('close'))));
+  const drawPhotos = () => { sayPics(); thumbs.replaceChildren(...photos.map((x, i) => h('button', { type: 'button', class: 'cd-photo', title: t('claude.ask.photo.off'), 'aria-label': t('claude.ask.photo.off'), onclick: () => { URL.revokeObjectURL(x.url); photos.splice(i, 1); drawPhotos(); } }, h('img', { src: x.url, alt: '' }), iconEl('close')))); };
   file.addEventListener('change', async () => {
-    for (const f of [...file.files].slice(0, MAX_PICS - photos.length)) { try { const { blob } = await smaller(f); photos.push({ blob, url: URL.createObjectURL(blob) }); } catch { toast(t('photo.failed'), 'error', 5000); } }
+    let left = 0;
+    for (const f of [...file.files]) {
+      if (photos.length >= MAX_PICS) { left += 1; continue; }
+      try { const { blob } = await smaller(f); photos.push({ blob, url: URL.createObjectURL(blob) }); } catch { toast(t('photo.failed'), 'error', 5000); }
+    }
+    if (left) toast(t('claude.ask.maxpics', { max: MAX_PICS }), 'error', 5000);
     file.value = '';
     drawPhotos();
   });
+  // how many pictures of the ticked cards go along, beside your own
   const onCards = [...pictures.values()].flat().length;
+  const cardPics = h('span');
+  function sayPics() {
+    if (!onCards) return;
+    const n = picks.filter((x) => x.on).flatMap((x) => pictures.get(x.d.path) || []).length;
+    const go = Math.min(n, MAX_PICS - photos.length);
+    withCards.disabled = !go;
+    cardPics.textContent = go < n ? t('claude.ask.cardpicsOf', { n: go, all: n }) : t(n === 1 ? 'claude.ask.cardpics1' : 'claude.ask.cardpics', { n });
+  }
   const withCards = h('input', { type: 'checkbox', class: 'cd-cardpics' });
   const pics = h('div', { class: 'cd-pics' }, h('button', { type: 'button', class: 'loom-chip', onclick: () => file.click() }, t('claude.ask.photo')), file, thumbs,
-    onCards ? h('label', { class: 'set-check' }, withCards, h('span', { text: t(onCards === 1 ? 'claude.ask.cardpics1' : 'claude.ask.cardpics', { n: onCards }) })) : null);
+    onCards ? h('label', { class: 'set-check' }, withCards, cardPics) : null);
+  sayPics();
   const talk = h('input', { type: 'checkbox', checked: before ? true : null });
   const web = h('input', { type: 'checkbox', class: 'cd-web', checked: want.includes('query') ? true : null });
   const best = modelFor({ question, want });
@@ -140,12 +159,12 @@ export async function askSheet({ question = '', cards = [], project = '', want =
   photos.forEach((x) => URL.revokeObjectURL(x.url));
   if (v !== 'go') return null;
   const mine = photos.map((x) => x.blob);
-  const theirs = withCards.checked ? picks.filter((x) => x.on).flatMap((x) => pictures.get(x.d.path) || []) : [];
-  return { question: q.value.trim(), cards: picks.filter((x) => x.on).map((x) => x.d), project: sel.value, web: web.checked, model: model.value, talk: before > 0 && talk.checked, images: await packed([...mine, ...theirs].slice(0, MAX_PICS)) };
+  const theirs = withCards.checked && !withCards.disabled ? picks.filter((x) => x.on).flatMap((x) => pictures.get(x.d.path) || []) : [];
+  return { question: q.value.trim(), cards: picks.filter((x) => x.on).map((x) => x.d), project: sel.value, web: web.checked, model: model.value, talk: before > 0 && talk.checked, images: await packed([...mine, ...theirs]) };
 }
 
 // ------------------------------------------------------------------ asking
-const ERR = ['no-helper', 'away', 'old', 'no-claude', 'helper', 'timeout', 'not-logged-in', 'no-answer', 'cancelled', 'gone', 'helper-restarted'];
+const ERR = ['too-big', 'no-helper', 'away', 'old', 'no-claude', 'helper', 'timeout', 'not-logged-in', 'no-answer', 'cancelled', 'gone', 'helper-restarted'];
 const code = (e) => (e === 'claude-not-installed' ? 'no-claude' : ERR.includes(e) ? e : 'other');
 const said = (c, upTo) => { const i = c.msgs.findIndex((m) => m.id === upTo); return (i >= 0 ? c.msgs.slice(0, i) : c.msgs).filter((m) => m.text && !m.wait && !m.err && !ownTo(c, m)).slice(-6); };
 // What you noted, ordered or made, and Loom's word on it, is yours: it never goes along as "what was said before"

@@ -9,9 +9,9 @@ import { sourceById } from './research-sources.js';
 import { clipFor, keepWork } from './research-store.js';
 import { addToProject } from './projects.js';
 import { allNodes } from './search.js';
-import { arxivFromUrl, mergeRecords, normArxiv, normText, shareAuthor, similar, splitDoi, titleTokens, webUrl } from './research-merge.js';
+import { arxivFromUrl, mergeRecords, normArxiv, normDoi, normText, shareAuthor, similar, splitDoi, titleTokens, webUrl } from './research-merge.js';
 
-const MAX = 2000;
+export const MAX = 2000;
 const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 // ------------------------------------------------------------------ TeX in names and titles
@@ -49,13 +49,12 @@ function namesOf(s) {
 
 // ------------------------------------------------------------------ identifiers
 const DOI = /\b10\.\d{4,9}\/[^\s"<>{}|\\^`]+/i;
+const notYet = (y) => Number(y) > new Date().getFullYear() + 1;   // "Phys. Rev. D 11, 2088" has no year (0.56.1)
+const yearIn = (s) => [...s.matchAll(/\b(?:1[5-9]\d\d|20\d\d)\b/g)].map((m) => m[0]).find((y) => !notYet(y)) || '';
 export function idsIn(text) {
   const s = String(text);
   const url = webUrl(s.match(/https?:\/\/[^\s"<>{}]+/i)?.[0]?.replace(/[.,;)\]]+$/, ''));
-  let raw = s.match(DOI)?.[0] || '';
-  // a bracket at the end belongs to the DOI only when it opened in it: 10.1016/0370-2693(92)91531-D
-  while (/[.,;:)\]]$/.test(raw) && !(raw.endsWith(')') && (raw.match(/\(/g) || []).length >= (raw.match(/\)/g) || []).length)) raw = raw.slice(0, -1);
-  const d = splitDoi(raw);
+  const d = splitDoi(normDoi(s.replace(/[{}|\\^`]/g, ' ')).replace(/:$/, ''));   // 0.56.1: also out of an address, see normDoi
   const bare = s.match(/arxiv\s*:?\s*\[?((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?)/i)?.[1] || s.match(/(?:^|[\s[(])((?:hep-(?:th|ph|lat|ex)|cond-mat|math-ph|gr-qc|quant-ph|astro-ph|nucl-(?:th|ex)|math|physics)(?:\.[a-z]{2})?\/\d{7})/i)?.[1] || s.trim().match(/^(\d{4}\.\d{4,5})(?:v\d+)?$/)?.[1];
   const isbn = s.match(/isbn(?:-1[03])?:?\s*((?:97[89][\s-]?)?\d[\d\s-]{7,14}[\dx])/i)?.[1]?.replace(/[\s-]/g, '') || '';
   return { doi: d.doi, arxiv: d.arxiv || arxivFromUrl(url) || normArxiv(bare), isbn: /^(\d{9}[\dx]|\d{13})$/i.test(isbn) ? isbn.toUpperCase() : '', url };
@@ -136,7 +135,7 @@ function fromFields(type, key, f, raw) {
   return {
     raw: raw.slice(0, 4000), key: /^[\w:.+/-]{1,80}$/.test(key) ? key : '', title: t('subtitle') && title ? `${title}: ${t('subtitle')}` : title,
     authors: namesOf(f.author || f.editor || ''), year: (`${f.year || ''} ${f.date || ''}`.match(/\b(1[5-9]|20)\d\d\b/) || [''])[0],
-    venue: /^arxiv/i.test(venue) ? '' : venue, type: TYPES[type] || 'article', doi: ids.doi, arxiv: eprint || ids.arxiv || (/^arxiv/i.test(venue) ? idsIn(venue).arxiv : ''), isbn: idsIn(`isbn ${f.isbn || ''}`).isbn, url: ids.url, given: !!title,
+    venue: /^arxiv/i.test(venue) ? '' : venue, volume: t('volume'), pages: t('pages').replace(/\s*[-–—]+\s*/g, '-'), type: TYPES[type] || 'article', doi: ids.doi, arxiv: eprint || ids.arxiv || (/^arxiv/i.test(venue) ? idsIn(venue).arxiv : ''), isbn: idsIn(`isbn ${f.isbn || ''}`).isbn, url: ids.url, given: !!title,
   };
 }
 
@@ -145,8 +144,15 @@ const line = (raw, key = '') => {
   const text = clean(raw.replace(/^\s*(?:\[[^\]\s]{1,12}\]|\(?\d{1,3}[.)]|[-*•–])\s+/, ''));
   if (!/\p{L}{2}|\d{4}/u.test(text)) return null;
   const ids = idsIn(text);
-  return { raw: text.slice(0, 1200), key: /^[\w:.+/-]{1,80}$/.test(key) ? key : '', title: '', authors: [], year: (text.replace(DOI, ' ').match(/\((1[5-9]\d\d|20\d\d)[a-z]?\)/) || text.replace(DOI, ' ').replace(/https?:\S+/g, ' ').match(/\b(19\d\d|20\d\d)\b/) || ['', ''])[1], venue: '', type: 'article', ...ids, given: false };
+  return { raw: text.slice(0, 1200), key: /^[\w:.+/-]{1,80}$/.test(key) ? key : '', title: '', authors: [], year: [...text.replace(DOI, ' ').matchAll(/\((1[5-9]\d\d|20\d\d)[a-z]?\)/g)].map((m) => m[1]).find((y) => !notYet(y)) || yearIn(text.replace(DOI, ' ').replace(/https?:\S+/g, ' ').replace(/\b1[5-8]\d\d\b/g, ' ')), venue: '', type: 'article', ...ids, given: false };
 };
+// several numbers in one line and nothing else ("10.1103/…, 10.1103/…") are several works (0.56.1)
+function apart(l) {
+  const words = l.replace(/^\s*(?:\[[^\]\s]{1,12}\]|\(?\d{1,3}[.)]|[-*•–])\s+/, '').replace(/[,;](?=(?:https?:|doi:|arxiv:|10\.\d{4,9}\/))/gi, ' ').split(/[\s,;]+(?=\S)/).filter((w) => w && !/^(?:doi:?|arxiv:?|and|und|&|,|;)$/i.test(w));
+  const ids = words.map((w) => idsIn(/^\d{4}\.\d{4,5}(v\d+)?[.,;]?$/.test(w) ? w.replace(/[.,;]$/, '') : w));
+  const many = (k) => new Set(ids.map((x) => x[k]).filter(Boolean)).size > 1;
+  return words.length > 1 && ids.every((x) => x.doi || x.arxiv) && (many('doi') || many('arxiv')) ? words : [l];
+}
 const NUMBERED = /^\s*(?:\[[^\]\s]{1,12}\]|\(?\d{1,3}[.)]|[-*•–])\s+\S/;
 function parseLines(text) {
   const all = String(text).split('\n');
@@ -159,11 +165,11 @@ function parseLines(text) {
     // paragraphs with a blank line between them are one source each, unless every line names one by itself
     const paras = String(text).split(/\n\s*\n/).map((p) => p.split('\n').filter((l) => l.trim())).filter((p) => p.length);
     const own = (l) => { const x = idsIn(l); return !!(x.doi || x.arxiv || x.url); };
-    const alone = (l) => own(l) || /\b(1[5-9]\d\d|20\d\d)\b/.test(l);   // has a year: a whole reference by itself
+    const alone = (l) => own(l) || !!yearIn(l);   // has a year: a whole reference by itself
     if (paras.length > 1 && paras.some((p) => p.length > 1)) for (const p of paras) { if (p.filter(alone).length > 1) groups.push(...p); else groups.push(p.join(' ')); }
     else for (const l of some) { if (/^\s{2,}\S/.test(l) && groups.length && !own(l)) groups[groups.length - 1] += ` ${l.trim()}`; else groups.push(l); }
   }
-  return groups.map((g) => line(g)).filter(Boolean);
+  return groups.flatMap(apart).map((g) => line(g)).filter(Boolean);
 }
 function parseBibitems(text) {
   const parts = text.split(/\\bibitem\s*(?:\[(?:[^[\]]|\{[^}]*\})*\])?\s*\{([^}]*)\}/).slice(1);
@@ -171,19 +177,20 @@ function parseBibitems(text) {
   for (let i = 0; i < parts.length; i += 2) { const e = line(decodeTex(parts[i + 1].replace(/\\end\{thebibliography\}[\s\S]*$/, '').replace(/(^|[^\\])%.*$/gm, '$1').replace(/\\(?:href|url)\s*\{([^}]*)\}/g, ' $1 ')), parts[i].trim()); if (e) out.push(e); }
   return out;
 }
-const nameOfEntry = (e) => (e.doi ? `d:${e.doi}` : e.arxiv ? `a:${e.arxiv}` : `t:${normText(e.title || e.raw)}`);
+const nameOfEntry = (e) => (e.doi ? `d:${e.doi}` : e.arxiv ? `a:${e.arxiv}` : `t:${normText(e.title || e.raw)}|${normText(e.authors[0] || '').split(' ').pop()}|${e.year}`);   // two "Editorial" are two works (0.56.1)
 export function parseSources(text) {
   const s = String(text ?? '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').slice(0, 2e6);
   const list = /^\s*@\s*[a-zA-Z]+\s*[{(]/m.test(s) ? parseBibtex(s) : /\\bibitem/.test(s) ? parseBibitems(s) : parseLines(s);
   const seen = new Set();
-  return list.filter((e) => { const k = nameOfEntry(e); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, MAX);
+  const all = list.filter((e) => { const k = nameOfEntry(e); if (seen.has(k)) return false; seen.add(k); return true; });
+  return Object.assign(all.slice(0, MAX), { over: Math.max(0, all.length - MAX) });   // over: how many did not fit (0.56.1)
 }
 // what Claude or a program names with fields → an entry (checked like everything from elsewhere)
 export function entryOf(x) {
   const str = (v, n = 300) => clean(typeof v === 'string' || typeof v === 'number' ? v : '').slice(0, n);
   const ids = idsIn(`doi:${str(x?.doi)} ${/^https?:/i.test(str(x?.url)) ? str(x.url) : ''}`);
   const e = { raw: str(x?.title) || str(x?.doi) || str(x?.arxiv), key: /^[\w:.+/-]{1,80}$/.test(str(x?.bibkey)) ? str(x.bibkey) : '', title: str(x?.title), authors: (Array.isArray(x?.authors) ? x.authors : []).map((a) => flipName(str(a, 120))).filter(Boolean).slice(0, 60),
-    year: (str(x?.year).match(/^(1[5-9]|20)\d\d/) || [''])[0], venue: str(x?.venue), type: TYPES[str(x?.type)] || 'article', doi: ids.doi, arxiv: normArxiv(str(x?.arxiv)) || ids.arxiv, isbn: '', url: ids.url, given: !!str(x?.title) };
+    year: (str(x?.year).match(/^(1[5-9]|20)\d\d/) || [''])[0], venue: str(x?.venue), volume: str(x?.volume, 40), pages: str(x?.pages, 40), type: TYPES[str(x?.type)] || 'article', doi: ids.doi, arxiv: normArxiv(str(x?.arxiv)) || ids.arxiv, isbn: '', url: ids.url, given: !!str(x?.title) };
   return e.title || e.doi || e.arxiv ? e : null;
 }
 
@@ -194,13 +201,15 @@ export function ownWork(e) {
   if (e.doi) versions.push({ kind: 'published', free: false, url: `https://doi.org/${e.doi}`, host: e.venue });
   if (e.arxiv) versions.push({ kind: 'preprint', free: true, url: `https://arxiv.org/abs/${e.arxiv}`, pdf: `https://arxiv.org/pdf/${e.arxiv}`, host: 'arXiv' });
   if (e.url && !/doi\.org|arxiv\.org/i.test(e.url)) versions.push({ kind: 'other', free: true, url: e.url, host: '' });
-  return { title: e.title || e.raw, authors: e.authors, year: Number(e.year) || null, venue: e.venue, type: e.type === 'page' ? 'article' : e.type, abstract: '', cited: 0, ids: { doi: e.doi, arxiv: e.arxiv, isbn: e.isbn ? [e.isbn] : [] }, versions, sources: [] };
+  return { title: e.title || e.raw, authors: e.authors, year: Number(e.year) || null, venue: e.venue, volume: e.volume || '', pages: e.pages || '', type: e.type === 'page' ? 'article' : e.type, abstract: '', cited: 0, ids: { doi: e.doi, arxiv: e.arxiv, isbn: e.isbn ? [e.isbn] : [] }, versions, sources: [] };
 }
 // "Gauge Invariance and Mass" is not "Gauge Invariance and Mass. II"
 const partsOf = (s) => normText(s).split(' ').filter((x) => /^(i{1,3}|iv|vi{0,3}|ix|x|\d{1,2})$/.test(x)).join(' ');
 // 'sure' (the same identifier, or title and author agree), 'maybe', 'no'
 export function judge(e, w) {
-  const byId = (e.doi && w.ids.doi === e.doi) || (e.arxiv && w.ids.arxiv === e.arxiv) || (e.isbn && (w.ids.isbn || []).includes(e.isbn));
+  // every chapter carries the ISBN of its book (0.56.1): only the book itself is sure by it
+  const sameBook = !!e.isbn && (w.ids.isbn || []).includes(e.isbn);
+  const byId = (e.doi && w.ids.doi === e.doi) || (e.arxiv && w.ids.arxiv === e.arxiv) || (sameBook && w.type === 'book');
   const mine = titleTokens(e.title);
   const theirs = titleTokens(w.title);
   if (byId) return mine.length > 1 && theirs.length > 1 && similar(mine, theirs) < 0.25 ? 'maybe' : 'sure';   // a wrong number in the list shows
@@ -217,6 +226,7 @@ export function judge(e, w) {
   // the part right behind the title: "… and Mass. II, Phys. Rev."; a number there could be a volume, so only Roman ones
   const said0 = normText(e.raw); const at = said0.indexOf(normText(w.title));
   const more = at >= 0 && /^ (i{2,3}|iv|vi{0,3}|ix)( |$)/.test(said0.slice(at + normText(w.title).length));
+  if (sameBook) return 'maybe';
   if (theirs.length > 2 && inLine >= 0.95 && who && years <= 2 && !more) return 'sure';
   return (inLine >= 0.5 && theirs.length > 1) || (who && years === 0 && e.year) ? 'maybe' : 'no';
 }
@@ -243,7 +253,9 @@ export async function lookUp(e, { signal } = {}) {
   for (const [kind, value] of ids) { if (!records.length) await ask({ kind, value, text: value }); }
   const words = clean((e.title ? `${e.title} ${e.authors[0] || ''}` : e.raw.replace(/https?:\S+/g, ' ').replace(DOI, ' ').replace(/arxiv\s*:?\s*\S+/gi, ' ')).replace(/\$/g, ' ')).slice(0, 300);
   if (!records.length && normText(words).length > 5) await ask({ kind: 'text', value: words, text: words });
-  const hits = mergeRecords(records).map((work) => ({ work, how: judge(e, work) })).filter((x) => x.how !== 'no').sort((a, b) => (a.how === b.how ? 0 : a.how === 'sure' ? -1 : 1)).slice(0, 4).map((x) => ({ work: x.work, sure: x.how === 'sure' }));
+  const hits = mergeRecords(records).map((work) => ({ work, how: judge(e, work) })).filter((x) => x.how !== 'no').sort((a, b) => (a.how === b.how ? 0 : a.how === 'sure' ? -1 : 1)).slice(0, 4)
+    // what your list says and nobody else: the volume and the pages
+    .map((x) => ({ work: x.how === 'sure' && e.volume && !x.work.volume ? { ...x.work, volume: e.volume, pages: x.work.pages || e.pages } : x.work, sure: x.how === 'sure' }));
   return { state: hits.length ? 'found' : asked && !answered ? 'away' : 'none', hits };
 }
 

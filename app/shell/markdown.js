@@ -287,7 +287,8 @@ function anchor(label, options) {
   options.named.add(label);
   return h('span', { class: `md-anchor${again ? ' dup' : ''}`, dataset: again ? { label, dup: t('ref.dup', { label }) } : { label }, title: again ? t('ref.dup', { label }) : null });
 }
-const anchors = (s, options) => [...String(s).matchAll(/\\label\{([^{}\n]+)\}/g)].map((m) => anchor(m[1].trim(), options));
+const labelNames = (s) => [...String(s).matchAll(/\\label\{([^{}\n]+)\}/g)].map((m) => m[1].trim());
+const anchors = (s, options) => labelNames(s).map((l) => anchor(l, options));
 function figure(kind, caption, text, options) {
   const labels = text.replace(/`[^`]+`/g, '');
   const names = [...labels.matchAll(/\\label\{([^{}\n]+)\}/g)].map((m) => m[1].trim());
@@ -419,7 +420,13 @@ export function inline(text, options = {}) {
     else if (m[16] != null) {
       if (!options.refs) frag.append(m[0]);
       else frag.append(m[16] === 'label' ? anchor(m[17].trim(), options) : reference(m[16], m[17], options));
-    } else if (m[15] != null) frag.append(typeset(h('span', { class: 'math-inline', title: unmarkTex(m[15]) }), m[15].trim(), false));
+    } else if (m[15] != null) {
+      // 0.56.1: with its references, and its number behind it (KaTeX sets one only on a line of its own)
+      const names = options.refs ? labelNames(m[15]) : [];
+      const num = names.map((l) => options.refs.get(l)?.num).find(Boolean);
+      const el = typeset(h('span', { class: 'math-inline', title: unmarkTex(m[15]) }), mathWithRefs(m[15].trim(), options.refs, false).tex, false, m[15].trim());
+      frag.append(...(names.length ? names.map((l) => anchor(l, options)) : []), el, num ? ` (${num})` : '');
+    }
   }
   frag.append(text.slice(last));
   return frag;

@@ -7,7 +7,7 @@
 import { h, toast, loadPref, savePref, actionSheet } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { projects, setStepDue, setStepStatus } from '../services/projects.js';
+import { projects, setStepDue, setStepStatus, setSubStepStatus } from '../services/projects.js';
 import { nodeHref } from './node-view.js';
 import { paintProject } from './projects-view.js';
 import { daysTo, editProjectDue } from './steps-ui.js';
@@ -26,7 +26,12 @@ export function collectDeadlines(only = null) {
   for (const p of projects()) {
     if (p.state === 'done' || (only && p.path !== only)) continue;
     if (p.due) out.push({ kind: 'project', p, date: p.due, text: p.dueWhat || t('dl.project') });
-    (p.steps?.list || []).forEach((s, i) => { if (s.due && s.status !== 'done') out.push({ kind: 'step', p, i, date: s.due, text: s.text, status: s.status }); });
+    // 0.56.1: sub-steps too (j), unless their step is done
+    (p.steps?.list || []).forEach((s, i) => {
+      if (s.status === 'done') return;
+      if (s.due) out.push({ kind: 'step', p, i, j: null, date: s.due, text: s.text, status: s.status });
+      s.subs.forEach((x, j) => { if (x.due && x.status !== 'done') out.push({ kind: 'step', p, i, j, date: x.due, text: x.text, status: x.status }); });
+    });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date) || (a.kind === 'project' ? -1 : 1));
 }
@@ -122,14 +127,15 @@ function row(x, { go, refresh, showProject = true, compact = false }) {
       b.addEventListener('click', run);
       return b;
     };
-    const undoDue = (was) => ({ label: t('delete.undo'), run: async () => { await setStepDue(x.p.path, x.i, null, was); refresh(); } });
+    const undoDue = (was) => ({ label: t('delete.undo'), run: async () => { await setStepDue(x.p.path, x.i, x.j, was); refresh(); } });
+    const light = (st) => (x.j == null ? setStepStatus(x.p.path, x.i, st) : setSubStepStatus(x.p.path, x.i, x.j, st));
     const done = async () => {
-      await setStepStatus(x.p.path, x.i, 'done');
-      toast(t('dl.doneToast', { step: x.text }), 'ok', 5000, { label: t('delete.undo'), run: async () => { await setStepStatus(x.p.path, x.i, x.status || 'open'); refresh(); } });
+      await light('done');
+      toast(t('dl.doneToast', { step: x.text }), 'ok', 5000, { label: t('delete.undo'), run: async () => { await light(x.status || 'open'); refresh(); } });
       refresh();
     };
     // later counts from today for what is overdue
-    const later = async (n) => { await setStepDue(x.p.path, x.i, null, addDays(x.date < iso(day0()) ? iso(day0()) : x.date, n)); toast(t('dl.moved'), 'ok', 5000, undoDue(x.date)); refresh(); };
+    const later = async (n) => { await setStepDue(x.p.path, x.i, x.j, addDays(x.date < iso(day0()) ? iso(day0()) : x.date, n)); toast(t('dl.moved'), 'ok', 5000, undoDue(x.date)); refresh(); };
     // on the phone the three sit behind one button, so the row keeps its text
     const more = h('button', { type: 'button', class: 'dl-act dl-more-btn', title: t('dl.more'), 'aria-label': `${t('dl.more')}: ${x.text}`, html: icon('more') });
     more.addEventListener('click', async () => {

@@ -169,9 +169,9 @@ export function citesOf(node) {
   const prose = String(node.body).split(/^```/m).filter((_, i) => i % 2 === 0).join('\n');
   for (const m of prose.matchAll(/\[@([^\]\n]+)\]/g)) {
     for (const part of m[1].split(';')) {
-      // 0.37.3: the whole part is a name (as in parseCite) or an address kept whole; "[@https://…]" counted "https"
-      // as a cited work and stood as "named, not in your knowledge" beside the page
-      const x = part.trim().match(/^@?(https?:\/\/[^\s,]+|[\w.-]+)\s*(?:,\s*.+)?$/);
+      // the whole part is a name; an address ("[@https://…]") is no source in the text and the PDF, so not here either
+      // (0.56.1: the list of sources counted it as number 1)
+      const x = part.trim().match(/^@?([\w.-]+)\s*(?:,\s*.+)?$/);
       if (x) out.add(x[1]);
     }
   }
@@ -180,7 +180,7 @@ export function citesOf(node) {
 
 // The steps of a project: the "- [ ] …" lines under "## Next", with their lights (0.28.0: "[!]" next, "[>]" handed
 // in / waiting, "[x]" done). { open (not done), done, wait, red, next (the first red one, else the first open one),
-// list: [{ text, status }] }, so Start can show every project's steps without reading its file.
+// list: [{ text, status, due, subs }] }, so Start can show every project's steps without reading its file.
 const STEP_STATUS_OF = { ' ': 'open', '!': 'next', '>': 'wait', x: 'done', X: 'done' };
 // 0.48.0.1 (ENTE 11.12.: "das Projekt bekommt eine Deadline, sowie die Steps … jede Deadline nach Setzen editieren"): a
 // step's deadline stands at the end of its line as "📅 2026-12-20" (as Obsidian's tasks write it); the text shows without it
@@ -188,10 +188,16 @@ const DUE_TAIL = /\s*📅\s*(\d{4}-\d{2}-\d{2})\s*$/;
 export const splitDue = (line) => { const m = String(line ?? '').match(DUE_TAIL); return m ? [String(line).slice(0, m.index).trim(), m[1]] : [String(line ?? '').trim(), '']; };
 export function projectSteps(body) {
   const part = String(body).split(/^## /m).find((x) => /^Next\b/.test(x)) || '';
-  const items = [...part.matchAll(/^- \[([ xX!>])\] (.*)$/gm)].map((x) => { const [text, due] = splitDue(x[2]); return { status: STEP_STATUS_OF[x[1]], text, due }; });
+  const items = [];
+  // 0.56.1: with their sub-steps, whose deadlines count too
+  for (const x of part.matchAll(/^(?:(\t|[ \t]{2})[ \t]*)?- \[([ xX!>])\] (.*)$/gm)) {
+    const [text, due] = splitDue(x[3]);
+    const one = { status: STEP_STATUS_OF[x[2]], text, due };
+    if (!x[1]) items.push({ ...one, subs: [] }); else items.at(-1)?.subs.push(one);
+  }
   const count = (st) => items.filter((x) => x.status === st).length;
   const next = items.find((x) => x.status === 'next') || items.find((x) => x.status === 'open');
-  return { open: items.length - count('done'), done: count('done'), wait: count('wait'), red: count('next'), next: next?.text || '', nextStatus: next?.status || '', nextDue: next?.due || '', list: items.slice(0, 40) };
+  return { open: items.length - count('done'), done: count('done'), wait: count('wait'), red: count('next'), next: next?.text || '', nextStatus: next?.status || '', nextDue: next?.due || '', list: items };
 }
 
 // Plain text of all languages for the search: prose, code and formulas.
@@ -294,6 +300,11 @@ export function summary(node) {
     // research (0.14.0): a clip names its work, a research folder lists its clips
     doi: m.doi ? String(m.doi).toLowerCase() : '',
     arxiv: m.arxiv ? String(m.arxiv).toLowerCase() : '',
+    // 0.56.1: a work without DOI and arXiv number is known by one of these (research-store.js clipFor)
+    pmid: m.type === 'clip' && m.pmid ? String(m.pmid) : '',
+    pmcid: m.type === 'clip' && m.pmcid ? String(m.pmcid).toUpperCase() : '',
+    openalex: m.type === 'clip' && m.openalex ? String(m.openalex) : '',
+    isbn: m.type === 'clip' ? asList(m.isbn) : [],
     url: m.url ? String(m.url) : '',
     // the library to browse (0.29.0): who wrote a work and when, the website a page comes from
     authors: m.type === 'clip' ? asList(m.authors).slice(0, 3) : [],

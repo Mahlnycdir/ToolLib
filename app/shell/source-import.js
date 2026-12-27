@@ -5,13 +5,13 @@
 import { h, modal, toast, pickFiles } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { parseSources, lookUp, ownWork, haveWork } from '../services/bib-in.js';
+import { MAX, parseSources, lookUp, ownWork, haveWork } from '../services/bib-in.js';
 import { formatRef, workOf } from '../services/cite.js';
 import { nodeByPath } from '../services/search.js';
 import { nodeHref } from './node-view.js';
 
 const iconEl = (name) => h('span', { class: 'icon', html: icon(name) });
-const say = (w) => formatRef(workOf({ title: w.title, authors: w.authors, year: w.year, venue: w.venue, doi: w.ids.doi, arxiv: w.ids.arxiv, url: w.versions?.[0]?.url }), 'physics', { lang: getLang() });
+const say = (w) => formatRef(workOf({ title: w.title, authors: w.authors, year: w.year, venue: w.venue, volume: w.volume, pages: w.pages, doi: w.ids.doi, arxiv: w.ids.arxiv, url: w.versions?.[0]?.url }), 'physics', { lang: getLang() });
 
 export async function openSourceImport({ text = '', entries = null, project = '', claude = false, why = '' } = {}) {
   const stop = new AbortController();
@@ -29,7 +29,8 @@ export async function openSourceImport({ text = '', entries = null, project = ''
   const list = h('div', { class: 'si-list' });
   const all = h('button', { type: 'button', class: 'loom-chip si-all' });
   const status = h('div', { class: 'si-status' }, seen, all);
-  const read = h('div', { class: 'si-read' }, h('p', { class: 'muted small', text: t('srcin.what') }), area, h('div', { class: 'btn-row' }, file));
+  const over = h('p', { class: 'warn small si-over', hidden: true, 'aria-live': 'polite' });
+  const read = h('div', { class: 'si-read' }, h('p', { class: 'muted small', text: t('srcin.what') }), area, over, h('div', { class: 'btn-row' }, file));
   const leaves = h('p', { class: 'cd-goes' }, iconEl('upload'), h('span', { text: t('srcin.goes') }));
   const body = h('div', { class: 'si' }, claude ? h('p', { class: 'ai-badge' }, iconEl('sparkle'), h('span', { text: t('claude.review.badge') })) : null, why ? h('p', { class: 'muted', text: why }) : null, read, leaves, status, list);
 
@@ -37,7 +38,9 @@ export async function openSourceImport({ text = '', entries = null, project = ''
   // what the button does now, and how far it is
   function label() {
     if (!go) return;
-    const n = step === 'read' ? parseSources(area.value).length : ticked().length;
+    const found = step === 'read' ? parseSources(area.value) : null;
+    const n = found ? found.length : ticked().length;
+    if (found) { over.hidden = !found.over; over.textContent = found.over ? t(found.over === 1 ? 'srcin.over1' : 'srcin.over', { n: found.over, max: MAX }) : ''; }
     go.disabled = !n;
     go.textContent = step === 'read' ? (n ? t(n === 1 ? 'srcin.find1' : 'srcin.find', { n }) : t('srcin.find0')) : n ? t(n === 1 ? 'srcin.make1' : 'srcin.make', { n }) : t('srcin.make0');
     read.hidden = step !== 'read'; status.hidden = list.hidden = step === 'read';

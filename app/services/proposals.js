@@ -71,7 +71,7 @@ function clean(x, project) {
   if (kind === 'merge') { p.threads = lines(x.threads, 12, 60); return p.threads.length > 1 && p.project ? p : null; }
   if (kind === 'link') { const d = nodeBySlug(bare(x.target)); p.target = d && !d.conflict ? d.path : ''; p.links = slugs(x.links).filter((s) => s !== d?.slug); return p.target && p.links.length ? p : null; }
   // named with fields, or as a list the way you would paste it
-  if (kind === 'works') { p.works = (Array.isArray(x.works) ? x.works.map(entryOf).filter(Boolean) : parseSources(str(x.text, 200000))).slice(0, 100).map((w) => ({ ...w, raw: w.raw.slice(0, 400) })); return p.works.length ? p : null; }
+  if (kind === 'works') { p.works = (Array.isArray(x.works) ? x.works.map(entryOf).filter(Boolean) : parseSources(str(x.text, 200000))).slice(0, 2000).map((w) => ({ ...w, raw: w.raw.slice(0, 400) })); return p.works.length ? p : null; }
   const q = x.query || {};
   // a pattern the browser cannot read would find nothing: then the name of the variable is searched
   const vars = (Array.isArray(q.vars) ? q.vars : []).map((v) => { const expr = str(v?.expr, 300).replace(/^\(\?[a-z]+\)/, ''); try { RegExp(expr); return { ...v, expr }; } catch { return { ...v, expr: '' }; } });

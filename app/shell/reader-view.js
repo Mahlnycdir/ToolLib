@@ -341,7 +341,7 @@ export function mountReader(host, opts) {
       if (w.startsWith('fallback:')) out.push(['warn', t('reader.warn.fallback', { why: t(`reader.err.${w.slice(9)}`) })]);
       else if (w === 'thin') out.push(['warn', t('reader.warn.thin')]);
       else if (w === 'no-text') out.push(['warn', t('reader.warn.noText')]);
-      else if (w === 'truncated') out.push(['info', t('reader.warn.truncated')]);
+      else if (String(w).startsWith('truncated')) { const [, n, all] = w.split(':'); out.push(['info', n ? t('reader.warn.truncatedN', { n, all }) : t('reader.warn.truncated')]); }
       else if (w === 'pdf-only') out.push(['info', t('reader.warn.pdfOnly')]);
     }
     if (doc.via === 'pdf') out.push(['info', t('reader.warn.pdfFormulas')]);

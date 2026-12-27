@@ -318,7 +318,11 @@ def body_arg(v):
     try:
         p = Path(v).expanduser()
         if p.exists():
-            return p.read_text('utf-8')
+            raw = p.read_bytes()
+            try:
+                return raw.decode('utf-8-sig')
+            except UnicodeDecodeError:
+                return raw.decode('cp1252', 'replace')   # 0.56.1: an old .bib file (Latin-1)
     except (OSError, RuntimeError):
         pass   # 0.54: too long for a file name, so it is the text
     return v   # the text itself

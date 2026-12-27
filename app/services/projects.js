@@ -27,7 +27,8 @@ const q = (v) => JSON.stringify(String(v));
 export const STEP_STATUS = ['open', 'next', 'wait', 'done'];
 const STEP_LINE = /^- \[([ xX!>])\] (.*)$/;
 // 0.40.4: sub-steps sit indented under their step ("  - [ ] …"), like nested tasks in Obsidian
-const SUB_LINE = /^[ \t]{2,}- \[([ xX!>])\] (.*)$/;
+// 0.56.1: a single tab is enough, that is how Obsidian indents
+const SUB_LINE = /^(?:\t|[ \t]{2})[ \t]*- \[([ xX!>])\] (.*)$/;
 const STATUS_OF = { ' ': 'open', '!': 'next', '>': 'wait', x: 'done', X: 'done' };
 const MARK_OF = { open: ' ', next: '!', wait: '>', done: 'x' };
 // 0.48.0.1: a step's deadline at the end of its line (nodes.js splitDue)
@@ -72,18 +73,20 @@ export function focusList() {
   return out;
 }
 export const focusRank = (path) => focusList().findIndex((d) => d.path === path) + 1;   // 0 = not in focus
+let saving = 0;   // 0.56.1: while your order is being written, start.md still says the old one: it must not win
 function storeOrder(list, { write = true } = {}) {
   const next = [...new Set(list.filter((p) => /^projects\/[\w.-]+\.md$/.test(p)))];
   if (order && next.join('|') === order.join('|')) return;
   order = next;
   savePref('focus.order', order);
-  if (write && saveOrder) saveOrder(order).catch?.((e) => console.warn('focus order', e));
+  if (write && saveOrder) { saving += 1; Promise.resolve(saveOrder(order)).catch((e) => console.warn('focus order', e)).finally(() => { saving -= 1; }); }
   tellFocus();
 }
 // start.md was read (here, from another window or a sync): its list wins. Without one the list is made once on this
 // device from the old focus and the projects of the control panel; nothing is written then (reading never writes,
 // so a fresh device can still clone), the file gets the list with your first change.
 export function adoptFocusOrder(list, seed = []) {
+  if (saving) return;
   if (Array.isArray(list)) { storeOrder(list, { write: false }); return; }
   if (order) return;
   const old = loadPref('focus', '');
@@ -647,6 +650,20 @@ export const orderByThread = (path, ids = []) => changeProject(path, (text, p) =
   }
   return next;
 });
+// Back to the order before that (was: section → its cards, as p.board had it). 0.56.1: a section nobody had ordered by
+// hand gets its own order back too, by losing the line "Ausrichten" wrote for it.
+export const restoreBoard = (path, was) => changeProject(path, (text, p) => {
+  let next = text;
+  for (const sec of sectionsOf(p)) {
+    const now = p.board?.[sec.id];
+    if (!now) continue;
+    const before = was[sec.id];
+    if (!before) { next = removeField(next, `board_${sec.id}`); continue; }
+    const list = [...before.filter((x) => now.includes(x)), ...now.filter((x) => !before.includes(x))];
+    if (list.join('\n') !== now.join('\n')) next = setBoard(next, sec.id, list);
+  }
+  return next === text ? null : next;
+});
 export const setRead = toggleIn('read');
 export const setPinned = toggleIn('pins');
 export const setDue = (path, date, what = '') => changeProject(path, (text) => {
@@ -757,18 +774,19 @@ function stepLine(s, index) {
   for (let i = s.next + 1; i < s.nextEnd; i++) if (STEP_LINE.test(s.lines[i]) && ++n === index) return i;
   return -1;
 }
-// how many lines step i takes with its sub-steps
-function blockLength(s, i) {
-  let n = 1;
-  while (i + n < s.nextEnd && SUB_LINE.test(s.lines[i + n])) n++;
-  return n;
+// the lines of the sub-steps of the step at line i, as loadProject reads them: all up to the next step, also behind a
+// blank line or a remark (0.56.1: those showed, but ticking and renaming did nothing)
+function subLines(s, i) {
+  const out = [];
+  for (let k = i + 1; k < s.nextEnd && !STEP_LINE.test(s.lines[k]); k++) if (SUB_LINE.test(s.lines[k])) out.push(k);
+  return out;
 }
+// how many lines step i takes with its sub-steps
+const blockLength = (s, i) => (subLines(s, i).at(-1) ?? i) - i + 1;
 // the line of sub-step j of step index
 function subLine(s, index, j) {
   const i = stepLine(s, index);
-  if (i < 0) return -1;
-  const n = blockLength(s, i);
-  return j >= 0 && j < n - 1 ? i + 1 + j : -1;
+  return i < 0 ? -1 : subLines(s, i)[j] ?? -1;
 }
 // 0.40.4: sub-steps: add (at the end of the step's list), tick, light, rename, remove
 export const addSubStep = (path, index, step) => change(path, (text) => {
@@ -901,8 +919,7 @@ export const clearDoneSteps = (path) => change(path, (text) => {
     if (m) { dropSubs = STATUS_OF[m[1]] === 'done'; if (!dropSubs) out.push(l); continue; }
     const sub = l.match(SUB_LINE);
     if (sub) { if (!dropSubs && STATUS_OF[sub[1]] !== 'done') out.push(l); continue; }
-    dropSubs = false;
-    out.push(l);
+    out.push(l);   // blank lines and remarks stay; sub-steps behind them still belong to the ticked step
   }
   if (out.length === before.length) return null;
   const lines = [...s.lines];
@@ -998,7 +1015,8 @@ export const relocateStep = (path, from, to) => change(path, (text) => {
     const m = s.lines[k].match(STEP_LINE);
     if (m) { items.push({ mark: m[1], text: m[2], subs: [] }); continue; }
     const sub = s.lines[k].match(SUB_LINE);
-    if (items.length) items.at(-1).subs.push({ mark: sub[1], text: sub[2] });
+    if (!items.length) return null;   // a sub-step above the first step: nothing here may drop it
+    items.at(-1).subs.push({ mark: sub[1], text: sub[2] });
   }
   const src = items[from.i];
   const dst = items[to.i];

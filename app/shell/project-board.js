@@ -24,7 +24,7 @@ import {
   removeFromProject, removeLink, removeSection, saveCalc, saveProjectNotes, sectionsOf, setFocus, setPinned, setRead,
   setWidgets, updateSection, widgetsOf, SECTION_COLOURS, focusProject, projectNodes, nextUp,
   addProjectBlock, saveProjectBlock, saveProjectBlockContent, removeProjectWidget,
-  sectionTree, depthOfSection, setSectionParent, setProjectLayout, projectSnapshot, restoreProjectWidget, orderByThread,
+  sectionTree, depthOfSection, setSectionParent, setProjectLayout, projectSnapshot, restoreProjectWidget, orderByThread, restoreBoard,
   pinNew, pinNext, routeNextTo,
 } from '../services/projects.js';
 import { openThread } from './thread-sheet.js';
@@ -32,7 +32,7 @@ import { activeThread, shownThreads, threadBar, threadCss, threadDocument, threa
 import { threadsOf } from '../services/projects.js';
 import { newBlockId } from '../services/widget-store.js';
 import { BLOCK_ICON, blockBody, blockChoices, blockHasContent, blockTitle, editBlock } from './widget-blocks.js';
-import { stepsEditor, editProjectDue } from './steps-ui.js';
+import { stepsEditor, editProjectDue, keepTyped } from './steps-ui.js';
 import { capture } from '../services/notes.js';
 import { nodeHref, nodeLead, nodeTitle, typeLabel, typeTile } from './node-view.js';
 import { newCard, newCrawl, newNote, newSnippet } from './create.js';
@@ -70,10 +70,14 @@ export function projectBody(p, ctx) {
 
   // actions: what you can add, and a thought caught in one line
   const quick = h('input', { class: 'field quick-note', type: 'text', placeholder: t('project.quick'), 'aria-label': t('project.quick'), enterkeyhint: 'done' });
+  const kept = keepTyped(quick, `quick:${path}`);   // 0.56.1
   quick.addEventListener('keydown', async (e) => {
     if (e.key !== 'Enter' || !quick.value.trim()) return;
+    if (e.isComposing) return;
     e.preventDefault();
-    try { await capture(quick.value, { project: path }); toast(t('note.kept'), 'ok'); ctx.refocus.set('quick'); redraw(); } catch { toast(t('create.failed'), 'error', 5000); }
+    const v = quick.value;
+    kept.done();
+    try { await capture(v, { project: path }); toast(t('note.kept'), 'ok'); ctx.refocus.set('quick'); redraw(); } catch { kept.back(v); toast(t('create.failed'), 'error', 5000); }
   });
   // 0.36.1 (Ordnung): one line: the thought, a photo, and "Add" with the seven ways (before: seven buttons in a row)
   const ADD = [
@@ -96,7 +100,7 @@ export function projectBody(p, ctx) {
 
   // 0.33.0: a photo goes into a quick note of the project (P33)
   const photo = photoButton({ cls: 'small', onPath: async (img) => {
-    try { await capture(`${imageLine(img)}\n\n${quick.value.trim()}`.trim(), { project: path }); quick.value = ''; toast(t('note.kept'), 'ok'); redraw(); } catch { toast(t('create.failed'), 'error', 5000); }
+    try { await capture(`${imageLine(img)}\n\n${quick.value.trim()}`.trim(), { project: path }); kept.done(); toast(t('note.kept'), 'ok'); redraw(); } catch { toast(t('create.failed'), 'error', 5000); }
   } });
   const quickRow = h('div', { class: 'project-quick' });
   quick.before(quickRow);
@@ -258,7 +262,7 @@ function cardList(p, members, ctx) {
   let dir = 1;
   const field = h('input', { class: 'field cl-search', type: 'search', placeholder: t('cardlist.search', { n: members.length }), 'aria-label': t('cardlist.search', { n: members.length }) });
   const kindSel = h('select', { class: 'field cl-kind', 'aria-label': t('cardlist.kind') }, h('option', { value: '', text: t('cardlist.allKinds') }), ...kinds.map((k) => h('option', { value: k, text: typeLabel(k) })));
-  const table = h('table', { class: 'cl-table' });
+  const table = h('table', { class: 'cardlist-table' });
   const date = (n) => n.at || n.updated || n.created || '';
   const cols = [['title', t('cardlist.col.title')], ['type', t('cardlist.col.kind')], ['sec', t('cardlist.col.section')], ['date', t('cardlist.col.date')]];
   const val = { title: (n) => nodeTitle(n, lang).toLowerCase(), type: (n) => typeLabel(n.type), sec: (n) => secOf.get(n.slug) || '', date };
@@ -596,11 +600,7 @@ async function alignBoard(p, ctx, ids = []) {
   const was = Object.fromEntries(Object.entries(p.board || {}).map(([k, v]) => [k, [...v]]));
   if (!(await orderByThread(path, ids))) { toast(t('board.align.same'), 'info'); return; }
   toast(t('board.aligned'), 'ok', 6000, { label: t('delete.undo'), run: async () => {
-    for (const sec of sectionsOf(p)) {
-      const list = was[sec.id];
-      if (!list) continue;
-      for (let i = 0; i < list.length; i++) await placeItem(path, list[i], sec.id, i);
-    }
+    await restoreBoard(path, was);
     redraw();
   } });
   redraw();

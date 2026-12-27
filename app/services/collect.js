@@ -24,6 +24,7 @@
 // and kept to, and requests to one site keep a distance (fetchPage keeps one per host, this file one more second).
 // For Python readers: runQuery is a loop over pages with re.finditer per variable; the formulas are compiled once
 // (plot.js compile, like the scratch pad) and called with the numbers of each row.
+import { escapeRe, exprOf, findValues, hasOwnExpr, lookIn, nameRegex, nearName, spellings, toNumber, VALUE } from './collect-match.js';
 import { KNOWLEDGE, editFile, exists, listTree, readText, removeFile } from './storage.js';
 import { noteChange } from './sync.js';
 import { canWebSearch, fetchPage, webSearch } from './research.js';
@@ -75,6 +76,7 @@ function cleanResult(r) {
     rows: (Array.isArray(r.rows) ? r.rows : []).slice(-HISTORY_MAX).map((x) => ({
       page: str(x?.page, 600), title: str(x?.title, 200), n: num(x?.n, 0, 999, 0), ok: x?.ok === true,
       ...(x?.at ? { at: str(x.at, 40) } : {}),
+      ...(x?.from ? { from: str(x.from, 600) } : {}),   // 0.56.1: the list of offers it was read from, when page is the offer
       values: Object.fromEntries(Object.entries(x?.values || {}).slice(0, 40).map(([k, v]) => [str(k, 40), v == null ? null : typeof v === 'number' ? v : str(String(v), 300)])),
     })),
     pages: num(r.pages, 0, 999, 0),
@@ -141,66 +143,32 @@ export function forgetQueries() { cache = null; tell(); }
 
 // ------------------------------------------------------------------ finding values in a page
 export const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
-const VALUE = {
-  number: '([-+±]?\\d+(?:[.,]\\d+)?)',
-  // 0.37.4: "549,00 €", "1.199,00 €", "€ 523,36" (price comparisons write the sign first), "€749.00 EUR", "$ 99"
-  price: '(?:(?:€|EUR|\\$|USD)\\s?(\\d{1,3}(?:[.\\s\\u202f]\\d{3})+(?:[.,]\\d{1,2})?|\\d{1,6}(?:[.,]\\d{1,2})?)(?![\\d])|\\b(\\d{1,3}(?:[.\\s\\u202f]\\d{3})+(?:[.,]\\d{1,2})?|\\d{1,6}(?:[.,]\\d{1,2})?)\\s?(?:€|EUR|\\$|USD))',
-  link: '(https?:\\/\\/[^\\s)\\]]+)',
-  text: '([^\\n|]{1,80})',
-};
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// 0.40.4: the spellings of a name: "ESP32-S3" also finds "esp32 s3", "ESP32S3"; "Größe" also "Groesse", "GROSSE";
-// "A | B" are alternatives. With regex signs (\ [ ] ( ) ? * + { } ^ $) it is taken as a regular expression as it is.
-const LOOKS_RE = /[\\[\](){}?*+^$]/;
-const UMLAUT = { ä: '(?:ä|ae)', ö: '(?:ö|oe)', ü: '(?:ü|ue)', ß: '(?:ß|ss)', Ä: '(?:Ä|Ae)', Ö: '(?:Ö|Oe)', Ü: '(?:Ü|Ue)' };
-export function spellings(text) {
-  const src = String(text || '').trim();
-  if (!src) return '';
-  if (LOOKS_RE.test(src)) return src;
-  return src.split('|').map((alt) => alt.trim()).filter(Boolean).map((alt) => {
-    // tokens: letter runs and digit runs; between them any of nothing, space, hyphen, underscore, dot, slash
-    const parts = alt.normalize('NFC').match(/[A-Za-zÀ-ÖØ-öø-ÿß]+|\d+(?:[.,]\d+)?|[^\sA-Za-zÀ-ÖØ-öø-ÿß\d_\-./]+/g) || [];
-    return parts.map((p) => [...p].map((c) => UMLAUT[c] || escapeRe(c)).join('')).join('[\\s\\-_./]*');
-  }).join('|');
+// 0.56.1: a number whole: groups of three ("1.234.567", "1'234.5"), a typographic minus, a power of ten ("1.6e-27", "9.1×10−31")
+// The expressions themselves are in collect-match.js; findIn runs your own ones in a worker with a time limit.
+export { exprOf, findValues, lookIn, nameRegex, nearName, spellings, toNumber };
+let finder = null;     // the worker, kept between two pages
+let asked = 0;
+// What stands in a text: { found: name → [texts] }, or null when the page does not name what you look for. 0.56.1: an
+// expression like (a+)+$ can take minutes on a few letters and nothing in the page can stop it; the worker can be ended.
+// For Python readers: like a call in a multiprocessing.Process with join(timeout) and terminate().
+export async function findIn(q, title, text, { ms = 2000 } = {}) {
+  const job = { name: q.name, vars: q.vars };
+  if (typeof Worker === 'undefined' || !hasOwnExpr(job)) return lookIn(job, title, text);
+  const w = finder || new Worker(new URL('./collect-worker.js', import.meta.url), { type: 'module' });
+  finder = null;       // taken; a second question meanwhile gets a worker of its own
+  const id = ++asked;
+  return new Promise((ok, no) => {
+    let limit = null;
+    const end = (fn, x, alive) => { clearTimeout(limit); if (alive && !finder) finder = w; else w.terminate(); w.onmessage = null; w.onerror = null; fn(x); };
+    w.onerror = (e) => { e.preventDefault?.(); end(no, Object.assign(new Error(e.message || 'worker'), { code: 'expr' }), false); };
+    w.onmessage = ({ data }) => {
+      if (data.ready) { limit = setTimeout(() => end(no, Object.assign(new Error('slow expression'), { code: 'slow' }), false), ms); return; }
+      if (data.id === id) end(ok, data.result, true);
+    };
+    w.postMessage({ id, job, title: String(title || ''), text });
+  });
 }
-export function nameRegex(text, flags = 'gi') {
-  const src = spellings(text);
-  if (!src) return null;
-  try { return new RegExp(src, flags); } catch (e) { return e; }
-}
-// The text around every place the name stands (±radius characters), joined; '' when the name is not there
-export function nearName(text, re, radius = 400) {
-  if (!re || re instanceof Error) return text;
-  const spans = [];
-  re.lastIndex = 0;
-  for (const m of String(text).matchAll(re)) {
-    const a = Math.max(0, m.index - radius); const b = Math.min(text.length, m.index + m[0].length + radius);
-    if (spans.length && a <= spans.at(-1)[1]) spans.at(-1)[1] = b; else spans.push([a, b]);
-    if (spans.length > 50) break;
-  }
-  return spans.map(([a, b]) => text.slice(a, b)).join('\n…\n');
-}
-// The expression of a variable: yours, else its name followed by a value of its kind. Returns a RegExp or an Error.
-export function exprOf(v) {
-  let src = v.expr;
-  if (!src) {
-    if (v.kind === 'price' && !v.name) src = VALUE.price;
-    else if (v.kind === 'link') src = VALUE.link;
-    else src = `(?:${spellings(v.name)})\\s*(?:[:=]|ist|is)?[^\\S\\n]*${v.kind === 'text' ? VALUE.text : `[^\\d\\n±+-]{0,30}?${VALUE[v.kind]}`}`;
 
-  }
-  try { return new RegExp(src, 'gi'); } catch (e) { return e; }
-}
-// "12,34" → 12.34, "1.234,5" → 1234.5, "±0,3" → 0.3
-export function toNumber(s) {
-  if (typeof s === 'number') return s;
-  let t = String(s ?? '').replace(/[±\s\u202f€$]|EUR|USD/gi, '');
-  if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');
-  else if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, '');
-  else t = t.replace(',', '.');
-  const n = Number.parseFloat(t);
-  return Number.isFinite(n) ? n : null;
-}
 // The text the expressions look at: the page as Markdown without the link syntax (the link text stays)
 export const plainOf = (md) => String(md || '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\((https?:[^)]*)\)/g, '$1 $2').replace(/[*_`#>]/g, '');
 
@@ -263,25 +231,10 @@ export function listedOffers(html, base = '', name = '') {
 }
 
 // The values of one page: { name → [values …] } (each value as found, as text)
-export function findValues(text, vars) {
-  const out = {};
-  for (const v of vars) {
-    let re = exprOf(v);
-    out[v.name] = [];
-    if (re instanceof Error) continue;
-    // 0.37.4: a price without its own expression: its name if it stands there ("Preis: 519 €"), else any price (shops
-    // do not write "Price" in front of the number; the P2S query found nothing on 20 pages)
-    if (v.kind === 'price' && !v.expr && v.name) { re.lastIndex = 0; if (!re.test(text)) re = new RegExp(VALUE.price, 'gi'); re.lastIndex = 0; }
-    for (const m of text.matchAll(re)) {
-      // the first group that matched (the price has several ways to be written)
-      const raw = (m.slice(1).find((x) => x != null) ?? m[0] ?? '').trim();
-      if (raw) out[v.name].push(raw);
-      if (out[v.name].length >= 200) break;
-    }
-  }
-  return out;
-}
-const valueOf = (raw, kind) => (raw == null ? null : kind === 'number' || kind === 'price' ? toNumber(raw) : raw);
+// a price never has three decimals, so there the language does not matter
+const valueOf = (raw, kind, lang) => (raw == null ? null : kind === 'number' ? toNumber(raw, { lang }) : kind === 'price' ? toNumber(raw) : raw);
+// the language a page says it is in; data for programs (JSON) writes its decimals with a point
+const langOf = (html) => String(html).slice(0, 20000).match(/<html\b[^>]*?\slang\s*=\s*["']?([a-z]{2,3}(?:-[a-z0-9]+)*)/i)?.[1] || '';
 
 // The fixed values and formulas, compiled once: a function row values → { name → number }
 export function fixedFor(q) {
@@ -314,17 +267,9 @@ export function fixedFor(q) {
 }
 
 // The rows of one page
-export function rowsOf(q, page, title, text, { offered = [], listed = [] } = {}) {
-  // 0.40.4: a page must name what you look for (in its text or title); "near": only the text around the name counts
-  const nre = q.name?.text ? nameRegex(q.name.text) : null;
-  if (nre && !(nre instanceof Error)) {
-    nre.lastIndex = 0;
-    const inText = nre.test(text);
-    nre.lastIndex = 0;
-    if (!inText && !nre.test(String(title || ''))) return null;
-    if (q.name.near && inText) text = nearName(text, nre);
-  }
-  const found = findValues(text, q.vars);
+export function rowsOf(q, page, title, text, { offered = [], listed = [], lang = '', look = lookIn(q, title, text) } = {}) {
+  if (!look) return null;
+  const { found } = look;
   // 0.37.4: the price the shop states for its product (schema.org offers, meta tags) comes first for a price without
   // its own expression: it is the price of the product, not of a delivery, an accessory or an advertisement
   for (const v of q.vars) if (v.kind === 'price' && !v.expr && offered.length) found[v.name] = [...offered.map(String), ...found[v.name]];
@@ -334,7 +279,7 @@ export function rowsOf(q, page, title, text, { offered = [], listed = [] } = {})
     const fixed = fixedFor(q);
     const one = (o, n) => {
       const values = {};
-      for (const v of q.vars) values[v.name] = v.kind === 'price' && !v.expr ? o.price : valueOf(found[v.name]?.[0], v.kind);
+      for (const v of q.vars) values[v.name] = v.kind === 'price' && !v.expr ? o.price : valueOf(found[v.name]?.[0], v.kind, lang);
       return { page: q.rows === 'match' && o.url ? o.url : page, title: q.rows === 'match' ? o.title : `${title} · ${o.title}`.slice(0, 300), n, ok: false, values: { ...values, ...fixed.run(values) } };
     };
     return q.rows === 'match' ? listed.slice(0, 200).map(one) : [one(listed[0], 0)];
@@ -342,7 +287,7 @@ export function rowsOf(q, page, title, text, { offered = [], listed = [] } = {})
   const fixed = fixedFor(q);
   const make = (pick, n) => {
     const values = {};
-    for (const v of q.vars) values[v.name] = valueOf(pick(found[v.name]), v.kind);
+    for (const v of q.vars) values[v.name] = valueOf(pick(found[v.name]), v.kind, lang);
     return { page, title, n, ok: false, values: { ...values, ...fixed.run(values) } };
   };
   if (q.rows === 'match') {
@@ -387,15 +332,16 @@ async function startPages(q, { signal }) {
   const list = [...q.where.pages];
   // 0.40.4: no search of its own, but a name: the web is searched for the name (its first spelling, without regex signs)
   const words = q.where.search || (q.name?.text ? q.name.text.split('|')[0].replace(/[\\[\](){}?*+^$]/g, ' ').replace(/\s+/g, ' ').trim() : '');
+  let searchFailed = !!words && !canWebSearch();
   if (words && canWebSearch()) {
     try {
       // looking for a price: the search asks for prices too ("Bambu Lab P2S" → "Bambu Lab P2S Preis")
       const wantsPrice = q.vars.some((v) => v.kind === 'price') && !/preis|price|kosten|€/i.test(words);
       const r = await webSearch(wantsPrice ? `${words} Preis` : words, { signal });
       for (const x of r.results || []) if (isUrl(x.url) && !list.includes(x.url)) list.push(x.url);
-    } catch (e) { if (signal?.aborted) throw e; }
+    } catch (e) { if (signal?.aborted) throw e; searchFailed = true; }
   }
-  return list.slice(0, q.where.max);
+  return { list: list.slice(0, q.where.max), searchFailed };
 }
 
 // pages that never hold the data you look for (0.37.4: the P2S query went to the privacy policy and the imprint)
@@ -417,14 +363,18 @@ export async function runQuery(q0, { onProgress } = {}) {
   const rows = [];
   const errors = [];
   const seen = new Set();
+  const read = new Set();   // pages that answered this time
   let pages = 0;
   let without = 0;
+  let searchFailed = false;
   const now = new Date().toISOString();
   // a history keeps one row per page and fetch, with its time
   const stamp = (list) => (q.rows === 'history' ? list.slice(0, 1).map((r) => ({ ...r, at: now })) : list);
   try {
     const mine = new Set(q.where.pages);
-    const queue = (await startPages(q, { signal })).map((url) => ({ url, depth: 0 }));
+    const start = await startPages(q, { signal });
+    searchFailed = start.searchFailed;
+    const queue = start.list.map((url) => ({ url, depth: 0 }));
     running.total = queue.length;
     while (queue.length && pages < q.where.max) {
       const { url, depth } = queue.shift();
@@ -446,11 +396,21 @@ export async function runQuery(q0, { onProgress } = {}) {
       const { decodeHtml, htmlToDoc } = await import('./reader-html.js');
       const html = decodeHtml(page.bytes, ct);
       // 0.37.4: plain text and JSON (an API, wttr.in) are read as they are
-      if (/json|text\/plain|csv/.test(ct)) { const got = rowsOf(q, url, hostOf(url), html); if (got) rows.push(...stamp(got)); else without += 1; continue; }
+      if (/json|text\/plain|csv/.test(ct)) {
+        let look;
+        try { look = await findIn(q, hostOf(url), html); } catch (e) { errors.push({ url, code: e.code || 'expr' }); continue; }
+        const got = rowsOf(q, url, hostOf(url), html, { look, lang: /json/.test(ct) ? 'en' : '' }); read.add(url); if (got) rows.push(...stamp(got)); else without += 1;
+        if (queue.length) await pause(1000, signal);
+        continue;
+      }
       let doc = null;
       try { doc = await htmlToDoc(html, page.finalUrl || url); } catch { errors.push({ url, code: 'parse' }); continue; }
-      const got = rowsOf(q, url, doc.title || hostOf(url), plainOf(doc.markdown), { offered: offeredPrices(html), listed: listedOffers(html, page.finalUrl || url, q.name?.text || '') });
-      if (got) rows.push(...stamp(got)); else without += 1;   // 0.40.4: the page does not name what you look for
+      const plain = plainOf(doc.markdown);
+      let look;
+      try { look = await findIn(q, doc.title || hostOf(url), plain); } catch (e) { errors.push({ url, code: e.code || 'expr' }); continue; }
+      const got = rowsOf(q, url, doc.title || hostOf(url), plain, { look, offered: offeredPrices(html), listed: listedOffers(html, page.finalUrl || url, q.name?.text || ''), lang: langOf(html) });
+      read.add(url);
+      if (got) rows.push(...stamp(got).map((r) => (r.page === url ? r : { ...r, from: url }))); else without += 1;   // 0.40.4: the page does not name what you look for
       // depth 1: the links of this page on its own site (the whole site: a list at /liste links products at /p/…)
       if (depth < q.where.depth) {
         const scope = scopeFor(new URL(page.finalUrl || url));
@@ -468,17 +428,35 @@ export async function runQuery(q0, { onProgress } = {}) {
   } finally {
     running = null;
   }
+  // 0.56.1: what you changed while it ran counts (hidden, confirmed, deleted rows, a new schedule); before, the end wrote
+  // the state of the start over it, and a query you had deleted came back
+  cache = null;
+  const at = await loadQuery(q.id);
+  if (!at) { tell(); return null; }
+  const had = new Set((q.result?.rows || []).map((r) => `${rowKey(q, r)}#${r.n}`));
+  const still = new Set((at.result?.rows || []).map((r) => `${rowKey(at, r)}#${r.n}`));
+  if (q.rows !== 'history') for (let i = rows.length - 1; i >= 0; i--) { const k = `${rowKey(q, rows[i])}#${rows[i].n}`; if (had.has(k) && !still.has(k)) rows.splice(i, 1); }
+  q = at;
   // confirmed rows stay confirmed when nothing changed
   const before = new Map((q.result?.rows || []).filter((r) => r.ok).map((r) => [`${r.page}#${r.n}`, JSON.stringify(r.values)]));
   for (const r of rows) if (before.get(`${r.page}#${r.n}`) === JSON.stringify(r.values)) r.ok = true;
   // a history: the rows of earlier fetches stay as they were, the new ones come after them
   // rows you hid stay in the result as they were (not fetched again), so "show" can bring them back
-  const kept = q.rows === 'history' ? (q.result?.rows || []).filter((r) => r.at) : (q.result?.rows || []).filter((r) => isHidden(q, r) && !rows.some((x) => rowKey(q, x) === rowKey(q, r)));
+  // 0.56.1: a page that did not answer this time (no network, too many requests, stopped by you) keeps its rows and what
+  // you confirmed; only an answer replaces them. With links or a search in between the pages behind them count too.
+  const failed = new Set(errors.map((e) => e.url));
+  const lost = (r) => {
+    const from = r.from || r.page;
+    if (read.has(from)) return false;
+    return failed.has(from) || signal.aborted || searchFailed || errors.some((e) => hostOf(e.url) === hostOf(from) && (q.where.depth || q.rows === 'match'));
+  };
+  const kept = q.rows === 'history' ? (q.result?.rows || []).filter((r) => r.at)
+    : (q.result?.rows || []).filter((r) => (isHidden(q, r) || lost(r)) && !rows.some((x) => rowKey(q, x) === rowKey(q, r)));
   const missing = {};
   const byPage = new Map();
   for (const r of rows) byPage.set(r.page, [...(byPage.get(r.page) || []), r]);
   for (const v of q.vars) missing[v.name] = [...byPage.values()].filter((list) => list.every((r) => r.values[v.name] == null)).length + Math.max(0, pages - without - byPage.size);
-  q = await saveQuery({ ...q, result: { fetched: now, rows: [...kept, ...rows].slice(-HISTORY_MAX), pages, missing, errors, without } });
+  q = await saveQuery(recompute({ ...q, result: { fetched: now, rows: [...kept, ...rows].slice(-HISTORY_MAX), pages, missing, errors, without } }));
   tell();
   return q;
 }

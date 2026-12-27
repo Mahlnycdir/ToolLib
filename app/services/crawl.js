@@ -147,7 +147,7 @@ export function parseRobots(text) {
   const sitemaps = [];
   let cur = null;
   let agentLine = false;
-  for (const raw of String(text || '').split(/\r?\n/)) {
+  for (const raw of String(text || '').replace(/^\uFEFF/, '').split(/\r\n?|\n/)) {
     const line = raw.replace(/#.*$/, '').trim();
     const m = line.match(/^([A-Za-z-]+)\s*:\s*(.*)$/);
     if (!m) continue;
@@ -172,21 +172,31 @@ export function parseRobots(text) {
   return { rules: use.flatMap((g) => g.rules), delay: delays.length ? Math.max(...delays) : 0, sitemaps };
 }
 
-const escapeRe = (s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+// Piece by piece instead of a regular expression (0.56.1): "/*a*a*a*a*a*a$" kept one busy for minutes.
+// one way to write an address (RFC 9309): %7E is ~, ä is %C3%A4, but %2F stays apart from /
+const sameSigns = (s) => String(s).replace(/[^\x00-\x7f]+/g, (c) => { try { return encodeURIComponent(c); } catch { return c; } })
+  .replace(/%[0-9a-f]{2}/gi, (x) => { const c = String.fromCharCode(parseInt(x.slice(1), 16)); return /[\w.~-]/.test(c) ? c : x.toUpperCase(); });
 function ruleLength(pattern, target) {
   const end = pattern.endsWith('$');
   const body = end ? pattern.slice(0, -1) : pattern;
-  const re = new RegExp(`^${body.split('*').map(escapeRe).join('.*')}${end ? '$' : ''}`);
-  let decoded = target;
-  try { decoded = decodeURI(target); } catch { /* keep it */ }
-  return re.test(target) || re.test(decoded) ? body.length : -1;
+  const [first, ...rest] = body.split('*');
+  const fits = (s) => {
+    if (!s.startsWith(first)) return false;
+    if (!rest.length) return !end || s === first;
+    let at = first.length;
+    const last = rest[rest.length - 1];
+    for (const piece of end ? rest.slice(0, -1) : rest) { const i = s.indexOf(piece, at); if (i < 0) return false; at = i + piece.length; }
+    return !end || (s.length - last.length >= at && s.endsWith(last));
+  };
+  return fits(target) ? body.length : -1;
 }
 // The longest matching rule decides; on a tie Allow wins. Without a matching rule everything is allowed.
 export function robotsAllows(rules, pathAndQuery) {
   if (pathAndQuery === '/robots.txt') return true;
+  const target = sameSigns(pathAndQuery);
   let best = null;
   for (const r of rules || []) {
-    const len = ruleLength(r.path, pathAndQuery);
+    const len = ruleLength(sameSigns(r.path), target);
     if (len < 0) continue;
     if (!best || len > best.len || (len === best.len && r.allow && !best.allow)) best = { len, allow: r.allow };
   }
@@ -518,12 +528,13 @@ async function pace(s, signal) {
   s._next = Date.now() + gap;
 }
 
-const origin = (s) => new URL(s.start).origin;
+// the site of the run: where the start page really is (0.56.1), once that is known
+const origin = (s) => s.home || new URL(s.start).origin;
 
-async function getRobots(s, signal) {
+async function getRobots(s, signal, site = origin(s)) {
   for (let attempt = 0; ; attempt++) {
     try {
-      const page = await fetchPage(`${origin(s)}/robots.txt`, { signal });
+      const page = await fetchPage(`${site}/robots.txt`, { signal });
       const type = page.contentType || '';
       // a page instead of a robots.txt (some sites answer everything with their start page): no rules
       if (/html/.test(type) && /<html/i.test(new TextDecoder().decode(page.bytes.subarray(0, 2000)))) return { rules: [], delay: 0, sitemaps: [] };
@@ -671,6 +682,7 @@ async function loop(r) {
       await take(s, item, page, signal);
     } catch (e) {
       if (signal.aborted) { s.counts.fetched--; s.queue.unshift(item); break; }
+      if (e instanceof CrawlError) throw e;
       console.warn('Crawl: could not take', item.u, e);
       skip(s, item, 'failed');
     }
@@ -684,6 +696,14 @@ async function loop(r) {
 // One fetched page or PDF: its links into the queue, its text into a clip.
 async function take(s, item, page, signal) {
   const finalUrl = page.finalUrl || item.u;
+  // the start leads to another site: that site has a robots.txt of its own, read before anything of it is taken (0.56.1)
+  if (item.d === 0 && new URL(finalUrl).origin !== origin(s)) {
+    const site = new URL(finalUrl);
+    const rules = await getRobots(s, signal, site.origin);
+    s.home = site.origin;
+    s.robots = rules;
+    if (!robotsAllows(rules.rules, site.pathname + site.search)) { skip(s, item, 'robots'); throw new CrawlError('robots-start'); }
+  }
   const fkey = urlKey(finalUrl);
   const keys = [item.k];
   if (fkey && fkey !== item.k) {

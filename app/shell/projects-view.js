@@ -264,8 +264,14 @@ export async function renderProject(main, path, ctx) {
   // drawn again after a change; the shell keeps the row you were at (0.22.0)
   const redraw = async () => {
     if (!isCurrent()) return;
+    // 0.56.1: writing in one of the two fields goes on where the cursor was
+    const at = document.activeElement;
+    const field = main.contains(at) ? ['quick-note', 'step-input'].find((c) => at.classList.contains(c)) : '';
+    const cursor = field && [at.selectionStart, at.selectionEnd];
     main.replaceChildren();
     await renderProject(main, path, ctx);
+    const next = field && document.activeElement === document.body ? main.querySelector(`.${field}`) : null;
+    if (next) { next.focus({ preventScroll: true }); next.setSelectionRange(...cursor); }
   };
   const d = nodeByPath(path) || { links: p.links, slug: p.slug, path };
   const rank = focusRank(path);

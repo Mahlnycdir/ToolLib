@@ -48,6 +48,8 @@ const solo = () => new URLSearchParams(location.search).has('solo');
 const narrow = () => window.matchMedia('(max-width: 759px)').matches;
 const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
+const onLine = (fn) => { window.addEventListener('online', fn); window.addEventListener('offline', fn); };
+const SHOWN = 80;
 // What stays while the app is open, also when you look at something else in between.
 const st = {
   query: loadPref('research.query', ''),
@@ -55,6 +57,8 @@ const st = {
   search: null,          // the running search
   selected: null,        // key of the work on the right
   web1: null,            // a page from the web on the right (learning, SearXNG)
+  shown: SHOWN,          // how many hits the list shows, more with a press
+  unfolded: '',          // the work whose versions are unfolded
   extra: new Map(),      // key -> work with more versions found later
   kept: null,            // work of a kept clip on the right
   list: 'hits',          // hits | kept | inbox
@@ -626,7 +630,17 @@ export function renderResearch(main) {
   }
 
   // ---------------------------------------------------------------- the list on the left
+  // Answers come in one after another and draw the list anew: the hit you stand on keeps the focus (0.56.1).
   function drawList() {
+    const at = list.contains(document.activeElement) ? document.activeElement : null;
+    const key = at?.closest('.rs-hit')?.dataset.key;
+    const cls = ['rs-hit-main', 'rs-hit-read', 'rs-keep-quick'].find((c) => at?.classList.contains(c));
+    fillList();
+    if (!key || !cls || list.contains(document.activeElement)) return;
+    const row = [...list.querySelectorAll('.rs-hit')].find((r) => r.dataset.key === key);
+    row?.querySelector(`.${cls}`)?.focus({ preventScroll: true });
+  }
+  function fillList() {
     list.replaceChildren();
     if (st.folder) return drawFolder();
     if (st.task === 'crawl') return drawRuns();
@@ -662,8 +676,13 @@ export function renderResearch(main) {
       appendWeb();
       return;
     }
-    for (const w of works.slice(0, 80)) list.append(hitRow(w));
-    if (!st.result.finished) list.append(h('li', { class: 'rs-empty muted small' }, iconEl('refresh', 'spin'), h('span', { text: ` ${t('research.more')}` })));
+    for (const w of works.slice(0, st.shown)) list.append(hitRow(w));
+    if (works.length > st.shown) {
+      const n = Math.min(SHOWN, works.length - st.shown);
+      list.append(h('li', { class: 'rs-empty rs-showmore' }, h('p', { class: 'muted small', text: t('research.shownOf', { n: st.shown, total: works.length }) }),
+        h('button', { type: 'button', class: 'btn small', text: t('research.showMore', { n }), onclick: () => { const at = st.shown; st.shown += SHOWN; drawList(); list.querySelectorAll('.rs-hit .rs-hit-main')[at]?.focus({ preventScroll: true }); } })));
+    }
+    if (!st.result.finished) list.append(h('li', { class: 'rs-empty muted small' }, iconEl('refresh', 'spin'), h('span', { text: ` ${t('research.more')} ` }), h('button', { type: 'button', class: 'link-btn small rs-enough', text: t('research.enough'), onclick: () => st.search?.enough?.() })));
     else appendNlab(st.query, sourceOn('nlab'));
     appendWeb();
   }
@@ -791,7 +810,7 @@ export function renderResearch(main) {
       h('button', { type: 'button', class: 'rs-hit-main', 'aria-pressed': String(on) },
         h('span', { class: 'rs-hit-title', text: w.title || t('research.untitled') }),
         meta ? h('span', { class: 'rs-hit-meta muted small', text: meta }) : null,
-        h('span', { class: 'rs-hit-tags' }, badge(best),
+        h('span', { class: 'rs-hit-tags' }, w.retracted ? h('span', { class: 'rs-tag withdrawn', text: t('research.retracted') }) : null, badge(best),
           w.cited ? h('span', { class: 'rs-tag cited', text: t('research.cited', { n: w.cited }) }) : null,
           clip ? h('span', { class: 'rs-tag kept' }, iconEl('check'), h('span', { text: keptIn(clip.slug)[0]?.title || t('research.keptShort') })) : null)),
       quick(isKept(clip), () => keepIt(workOf(w)), readable(w) ? () => { st.kept = null; st.selected = w.key; openReader(workOf(w)); } : null));
@@ -1035,9 +1054,10 @@ export function renderResearch(main) {
     const box = h('article', { class: 'rs-work' });
     const ids = w.ids || {};
     box.append(h('h2', { class: 'rs-work-title', text: w.title || t('research.untitled') }));
+    if (w.retracted) box.append(h('p', { class: 'rs-line warn', role: 'note' }, iconEl('warn'), h('span', { text: t('research.retracted.long') })));
     if (w.authors.length) box.append(h('p', { class: 'rs-authors', text: authorLine(w.authors, 12) }));
     const idRow = h('p', { class: 'rs-ids small' });
-    const where = [w.venue, w.year].filter(Boolean).join(', ');
+    const where = [[w.venue, w.venue && w.volume].filter(Boolean).join(' '), w.venue && w.pages, w.year].filter(Boolean).join(', ');
     if (where) idRow.append(h('span', { class: 'muted', text: where }));
     const idLink = (label, href) => idRow.append(h('a', { href, target: '_blank', rel: 'noopener noreferrer', text: label }));
     if (ids.doi) idLink(`DOI ${ids.doi}`, `https://doi.org/${ids.doi}`);
@@ -1085,7 +1105,7 @@ export function renderResearch(main) {
 
     if (w.abstract) {
       box.append(h('h3', { text: t('research.abstract') }));
-      box.append(h('div', { class: 'rs-abstract' }, renderMarkdown(w.abstract.replace(/^(:::|#)/gm, '\\$1'), { refs: null })));
+      box.append(h('div', { class: 'rs-abstract' }, renderMarkdown(w.abstract.replace(/^(:::|#)/gm, '\\$1'), { refs: null, remote: false })));
     }
     // versions folded: most of the time the first free one is all you need
     const vl = h('ul', { class: 'rs-versions' });
@@ -1100,6 +1120,8 @@ export function renderResearch(main) {
     }
     if (!w.versions.length) vl.append(h('li', { class: 'muted small', text: t('research.noVersion') }));
     const fold = h('details', { class: 'rs-fold' }, h('summary', {}, h('span', { text: t('research.versionsN', { n: w.versions.length }) }), vs === 'busy' ? iconEl('refresh', 'spin') : null), vl);
+    fold.open = st.unfolded === w.key;   // stays open when a late answer draws the details anew (0.56.1)
+    fold.addEventListener('toggle', () => { if (fold.isConnected) st.unfolded = fold.open ? w.key : ''; });
     if (vs && vs !== 'busy') {
       const why = vs.failed.filter((x) => x.error === 'no-worker').length ? ` ${t('research.versionsNoWorker')}` : '';
       fold.append(h('p', { class: 'muted small rs-versions-note', text: `${vs.added ? t('research.versionsAdded', { n: vs.added }) : t('research.versionsNone')}${why}` }));
@@ -1151,16 +1173,20 @@ export function renderResearch(main) {
 
   function moreVersions(w) {
     const key = w.key;
-    st.versions.set(key, 'busy');
+    const { versions, extra } = st;
+    const old = () => st.versions !== versions;   // you searched again meanwhile
+    versions.set(key, 'busy');
     if (selectedWork()?.key === key) drawDetail();
     findVersions(w, {
       onUpdate: (next) => {
+        if (old()) return;
         if (st.kept && st.kept.key === key) st.kept = { ...next, clip: st.kept.clip };
-        else st.extra.set(key, next);
+        else extra.set(key, next);
         if (view?.root.isConnected) { drawList(); if (selectedWork()?.key === key) drawDetail(); }
       },
     }).then((r) => {
-      st.versions.set(key, { added: r.added, failed: r.failed });
+      if (old()) return;
+      versions.set(key, { added: r.added, failed: r.failed });
       if (view?.root.isConnected) { drawList(); if (selectedWork()?.key === key) drawDetail(); }
     });
   }
@@ -1203,6 +1229,7 @@ export function renderResearch(main) {
   // the project in focus changes here or elsewhere: what "Keep in" and "Kept" show follows
   follow(onQueries, root, () => drawSide());
   follow(onFocusChange, root, () => { view.drawAll(); });
+  follow(onLine, root, () => drawNotice());   // 0.56.1: "Offline" goes when the network is back
 
   // a run made elsewhere ("+", a project) comes to the front
   const show = loadPref('research.showFolder', '');
@@ -1236,6 +1263,7 @@ export function workForAddress(raw) {
 export function queueSearch(q) {
   st.query = String(q || '').trim();
   st.queued = !!st.query;
+  if (st.queued) { st.task = 'search'; savePref('research.task', 'search'); }   // 0.56.1: it ran unseen behind "Daten sammeln"
 }
 
 // ------------------------------------------------------------------ searching
@@ -1292,7 +1320,11 @@ function run(raw, { words = false, keep = false } = {}) {
   st.paperQuery = q;
   st.selected = null;
   st.kept = null;
-  st.extra.clear();
+  // new maps, so an answer still on its way for the search before cannot mix with this one; both start again together
+  // (0.56.1: the free versions found were gone, the note "found" stayed, and nobody looked again)
+  st.extra = new Map();
+  st.versions = new Map();
+  st.shown = SHOWN;
   st.list = 'hits';
   st.result = { query: parseQuery(q), works: [], status: {}, finished: false };
   if (narrow()) st.pane = 'results';

@@ -109,7 +109,7 @@ async function voice({ question, cards = [], context = {}, before = '', model = 
   let job;
   try {
     job = (await (await helperFetch('/ai/start', { method: 'POST', json: { task: 'talk', question, before, cards: texts, context, model: MODELS.includes(model) ? model : modelFor({ question, want }), web: !!web, want, images, lang: getLang() } })).json()).job;
-  } catch (e) { console.warn('claude', e); return { error: 'helper' }; }
+  } catch (e) { console.warn('claude', e); return { error: e?.status === 413 ? 'too-big' : 'helper' }; }
   onJob?.(job.id);
   return resumeTalk(job.id, { project });
 }

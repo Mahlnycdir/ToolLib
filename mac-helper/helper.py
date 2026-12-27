@@ -52,7 +52,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
-VERSION = '0.56.0'
+VERSION = '0.56.1'
 HOME = Path(os.environ.get('TOOLLIB_HELPER_HOME') or '~/.toollib-helper').expanduser()
 CONFIG = HOME / 'config.json'
 STATE = HOME / 'files.json'
@@ -1076,6 +1076,21 @@ class ClaudeWork:
                 self.jobs[job['id']] = job
             except Exception:   # noqa: BLE001 – a broken job file is skipped
                 pass
+        self.tidy()
+
+    def tidy(self, days=30):
+        """0.56.1: the copies of cards and pictures that went along with a question go after 30 days; question and answer stay."""
+        for f in AI_DIR.glob('*/job.json'):
+            try:
+                job = json.loads(f.read_text('utf-8'))
+                if job.get('task') != 'talk' or time.time() - f.stat().st_mtime < days * 86400:
+                    continue
+                for part in ('cards', 'images'):
+                    folder = f.parent / 'input' / part
+                    if folder.is_dir() and not folder.is_symlink():
+                        shutil.rmtree(folder, ignore_errors=True)
+            except Exception:   # noqa: BLE001 – a broken job file is skipped
+                pass
 
     @property
     def bin(self):
@@ -1245,6 +1260,8 @@ class ClaudeWork:
         job = self.jobs.get(jid)
         if not job:
             return None
+        if job['state'] not in ('queued', 'running', 'asking'):
+            return job   # 0.56.1: it was done a moment before: the answer stays
         proc = self.procs.get(jid)
         if proc and proc.returncode is None:
             proc.terminate()
@@ -1877,6 +1894,8 @@ def make_app(cfg):
         else:
             try:
                 resp = await handler(request)
+            except web.HTTPRequestEntityTooLarge:   # 0.56.1: said with the CORS headers, else the app reads "no answer"
+                resp = jerr('too-big', 413)
             except web.HTTPException:
                 raise
             except Exception as e:   # noqa: BLE001 – the app gets a short reason, the log the rest

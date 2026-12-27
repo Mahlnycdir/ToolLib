@@ -16,8 +16,8 @@ import { getLang } from '../i18n/i18n.js';
 
 // The words belong to the text, not to the interface: a German book says "Gl." also while Loom speaks English.
 const WORDS = {
-  de: { and: 'und', eq: ['Gl.', 'Gl.'], Eq: ['Gleichung', 'Gleichungen'], sec: ['Abschnitt', 'Abschnitte'], tab: ['Tabelle', 'Tabellen'], fig: ['Abb.', 'Abb.'], Fig: ['Abbildung', 'Abbildungen'] },
-  en: { and: 'and', eq: ['eq.', 'eqs.'], Eq: ['Equation', 'Equations'], sec: ['section', 'sections'], Sec: ['Section', 'Sections'], tab: ['table', 'tables'], Tab: ['Table', 'Tables'], fig: ['fig.', 'figs.'], Fig: ['Figure', 'Figures'] },
+  de: { and: 'und', here: 'diese Stelle', eq: ['Gl.', 'Gl.'], Eq: ['Gleichung', 'Gleichungen'], sec: ['Abschnitt', 'Abschnitte'], tab: ['Tabelle', 'Tabellen'], fig: ['Abb.', 'Abb.'], Fig: ['Abbildung', 'Abbildungen'] },
+  en: { and: 'and', here: 'this passage', eq: ['eq.', 'eqs.'], Eq: ['Equation', 'Equations'], sec: ['section', 'sections'], Sec: ['Section', 'Sections'], tab: ['table', 'tables'], Tab: ['Table', 'Tables'], fig: ['fig.', 'figs.'], Fig: ['Figure', 'Figures'] },
 };
 const wordOf = (lang, kind, many, long) => { const w = WORDS[lang] || WORDS.en; const k = kind[0].toUpperCase() + kind.slice(1); return ((long && w[k]) || w[kind])[many ? 1 : 0]; };
 export const captionWord = (lang, kind) => wordOf(lang, kind, false, true);
@@ -48,11 +48,17 @@ function unitsOf(tex) {
 const NUM = (s) => String(s).replace(/[{}\\$#%&_^~]/g, '');
 // The formula as KaTeX takes it: labels become numbers at the right edge, references become text. Without references
 // (refs null) or without a label or reference in it, it stays as it is.
-export function mathWithRefs(tex, refs, display = true) {
-  const src = String(tex);
+// keep: a name nothing has stays as the command (for a text that leaves Loom), instead of "??".
+export function mathWithRefs(tex, refs, display = true, { keep = false } = {}) {
+  // KaTeX does not know multline (0.56.1); in a text that leaves Loom it stays
+  const src = keep ? String(tex) : String(tex).replace(/\\(begin|end)\{multline\*?\}/g, '\\$1{gathered}');
   if (!refs || (!hasRefs(src) && !(refs.any && (ROWS.test(src) || ONE.test(src))))) return { tex: src, labels: [] };
   const lang = refs.lang;
-  let out = src.replace(/\\(eqref|ref|[cC]ref)\{([^{}\n]+)\}/g, (_, cmd, list) => `\\text{${NUM(refText(cmd, list, refs).map((p) => p.text).join(''))}}`);
+  let out = src.replace(/\\(eqref|ref|[cC]ref)\{([^{}\n]+)\}/g, (all, cmd, list) => {
+    const parts = refText(cmd, list, refs);
+    if (!keep || !parts.some(unknown)) return `\\text{${NUM(parts.map((p) => p.text).join(''))}}`;
+    return parts.every((p) => !p.label || unknown(p)) ? all : parts.map((p) => (unknown(p) ? `\\${cmd}{${p.label}}` : `\\text{${NUM(p.text)}}`)).join('');
+  });
   const labels = labelsIn(src);
   if (!display) return { tex: withoutLabels(out), labels: [] };
   const num = (l) => refs.get(l)?.num;
@@ -143,7 +149,10 @@ export function scan(md) {
     const pic = text.match(PICTURE);
     if (holds && cap) out.push({ kind: holds, line: at, text: withoutLabels(text).trim(), labels: labelsIn(noCode(text)) });
     else if (pic) out.push({ kind: 'fig', line: at, text: withoutLabels(pic[2]).trim() || pic[1], labels: labelsIn(noCode(text)) });
-    else { const ls = labelsIn(noCode(text).replace(/\$[^$\n]+\$/g, ' ')); if (ls.length) out.push({ kind: 'here', line: at, labels: ls }); }
+    else {
+      // a display formula inside a sentence is numbered like the others (0.56.1)
+      for (const m of noCode(text).matchAll(/\$\$([^$\n]+)\$\$/g)) for (const u of unitsOf(m[1])) out.push({ kind: 'eq', line: at, text: withoutLabels(m[1]).trim(), labels: u.labels, tag: u.tag });
+      const ls = labelsIn(noCode(text).replace(/\$\$?[^$\n]+\$\$?/g, ' ')); if (ls.length) out.push({ kind: 'here', line: at, labels: ls }); }
     holds = '';
   }
   return out;
@@ -222,13 +231,14 @@ export function bookRefs(source, { slug = '', body = null, title = null, lang = 
 export function refText(cmd, body, refs) {
   const labels = String(body).split(',').map((x) => x.trim()).filter(Boolean);
   const lang = refs.lang;
-  const show = (e, brackets) => (!e ? '??' : !e.num ? (lang === 'de' ? `„${e.title}“` : `“${e.title}”`) : brackets ? `(${e.num})` : e.num);
+  const nameless = (e) => e && !e.num && !String(e.title || '').trim();   // a label above the first heading of a text without a title
+  const show = (e, brackets) => (!e ? '??' : nameless(e) ? (WORDS[lang] || WORDS.en).here : !e.num ? (lang === 'de' ? `„${e.title}“` : `“${e.title}”`) : brackets ? `(${e.num})` : e.num);
   const join = (parts, last) => parts.flatMap((p, i) => (i ? [{ text: i === parts.length - 1 ? last : ', ' }, ...p] : p));
   if (cmd === 'ref' || cmd === 'eqref') return join(labels.map((label) => { const e = refs.get(label); return [{ text: show(e, cmd === 'eqref'), entry: e, label }]; }), ', ');
   const groups = [];
   for (const label of labels) {
     const e = refs.get(label);
-    const kind = e?.kind || '';
+    const kind = nameless(e) ? '' : e?.kind || '';
     const g = groups.find((x) => x.kind === kind);
     if (g) g.items.push({ e, label }); else groups.push({ kind, items: [{ e, label }] });
   }
@@ -238,12 +248,14 @@ export function refText(cmd, body, refs) {
     return g.kind ? [{ text: `${wordOf(lang, g.kind, g.items.length > 1, cmd === 'Cref' && i === 0)}\u00a0` }, ...nums] : nums;
   }), and);
 }
+const unknown = (p) => !!p.label && !p.entry;
 // what an entry is called, for a hint or a list: without commands
 export const titleOf = (e, refs) => withoutLabels(String(e.title).replace(/\\(eqref|ref|[cC]ref)\{([^{}\n]+)\}/g, (_, cmd, body) => refText(cmd, body, refs).map((p) => p.text).join(''))).replace(/\s+/g, ' ').trim();
 // a whole text with its references written out (a page copied as Markdown): the numbers stand in the formulas (\tag)
 // and in front of the captions, so they fit what the text says
 export function writeRefs(md, refs) {
-  const say = (x) => x.replace(/\\(eqref|ref|[cC]ref)\{([^{}\n]+)\}/g, (_, cmd, body) => refText(cmd, body, refs).map((p) => p.text).join(''));
+  // 0.56.1: a name nothing has stays as you wrote it: "??" lost it for good
+  const say = (x) => x.replace(/\\(eqref|ref|[cC]ref)\{([^{}\n]+)\}/g, (all, cmd, body) => { const parts = refText(cmd, body, refs); return parts.every((p) => !p.label || unknown(p)) ? all : parts.map((p) => (unknown(p) ? `\\${cmd}{${p.label}}` : p.text)).join(''); });
   const named = (line) => {
     const first = refs.get(labelsIn(line)[0] || '');
     if (!first || !['tab', 'fig'].includes(first.kind) || !CAPTION.test(line)) return line;
@@ -253,7 +265,7 @@ export function writeRefs(md, refs) {
   };
   return String(md).split(/(^```[\s\S]*?^```|\$\$[\s\S]*?\$\$|\$[^$\n]+\$|`[^`\n]+`)/m).map((part, k) => {
     if (k % 2 === 0) return withoutLabels(say(part.split('\n').map(named).join('\n')));
-    if (part.startsWith('$$')) return `$$${mathWithRefs(part.slice(2, -2), refs).tex}$$`;
-    return part.startsWith('$') ? `$${mathWithRefs(part.slice(1, -1), refs, false).tex}$` : part;
+    if (part.startsWith('$$')) return `$$${mathWithRefs(part.slice(2, -2), refs, true, { keep: true }).tex}$$`;
+    return part.startsWith('$') ? `$${mathWithRefs(part.slice(1, -1), refs, false, { keep: true }).tex}$` : part;
   }).join('');
 }

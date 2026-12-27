@@ -14,23 +14,41 @@ const enc = encodeURIComponent;
 
 // Markup in abstracts (Crossref sends JATS XML) as plain text.
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const entities = (s) => s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e) => {
+  if (e[0] === '#') { const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m; }
+  return ENT[e.toLowerCase()] ?? m;
+});
 export function plainText(s) {
-  return clean(String(s ?? '')
+  return clean(entities(String(s ?? '')
     .replace(/<\/?(jats:)?(p|sec|title)[^>]*>/gi, ' ')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e) => {
-      if (e[0] === '#') { const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return Number.isFinite(n) ? String.fromCodePoint(n) : m; }
-      return ENT[e.toLowerCase()] ?? m;
-    }))
+    .replace(/<[^>]+>/g, '')))
     .replace(/^abstract\s*[:.]?\s+/i, '');
 }
 
+// A title: only what is surely markup goes (tags of HTML, JATS and MathML), so "for p < q and q > r" stays (0.56.1).
+const MARKUP = /<\/?(?:(?:jats|mml|m):[\w-]+|math|m(?:i|n|o|s|text|row|sub|sup|subsup|frac|sqrt|root|over|under|underover|style|space|fenced|table|tr|td|padded|multiscripts)|semantics|i|b|u|s|em|strong|sub|sup|font|small|big|tt|span|scp|sc|br|p|title|inline-formula|tex-math|inf)(?:\s[^<>]*)?\/?>/gi;
+export const plainTitle = (s) => {
+  const bare = String(s ?? '').replace(/<((?:mml:)?annotation(?:-xml)?)\b[^>]*>[\s\S]*?<\/\1>/gi, '').replace(MARKUP, '');
+  return clean(entities(bare));
+};
+// The records of an answer: one broken entry leaves out itself, not all the others (0.56.1).
+function each(list, fn) {
+  let broken = 0;
+  const all = Array.isArray(list) ? list : [];
+  const out = all.map((x, i) => { try { return x && typeof x === 'object' ? fn(x, i) : null; } catch { broken += 1; return null; } }).filter(Boolean);
+  if (broken && broken === all.length) throw unreadable('no entry reads');
+  return out;
+}
+// An answer that is not what the source promises (an error page); research.js says so instead of "0 hits".
+const unreadable = (why) => Object.assign(new Error(why), { code: 'parse' });
+
 // Words of a query for interfaces with their own query language: no operators, no quotes.
 const words = (q, max = 12) => clean(String(q).replace(/[\\/:()[\]{}^~*?"!<>|&+=,;]/g, ' ')).split(' ').filter(Boolean).slice(0, max);
+const span = (a, b) => (clean(a) ? (clean(b) && clean(b) !== clean(a) ? `${clean(a)}-${clean(b)}` : clean(a)) : '');   // pages "2088-2097"
 const isCc = (url) => /creativecommons\.org|\/licenses\/(by|cc0)/i.test(String(url || ''));
 
 // ------------------------------------------------------------------ OpenAlex
-const OA_SELECT = 'id,doi,title,display_name,publication_year,type,ids,open_access,best_oa_location,primary_location,locations,authorships,cited_by_count,abstract_inverted_index';
+const OA_SELECT = 'id,doi,title,display_name,publication_year,type,ids,open_access,best_oa_location,primary_location,locations,authorships,cited_by_count,abstract_inverted_index,is_retracted,biblio';
 const oaKind = (v) => ({ publishedVersion: 'published', acceptedVersion: 'accepted', submittedVersion: 'preprint' }[v] || 'other');
 
 function oaAbstract(inv) {
@@ -55,10 +73,12 @@ function oaRecord(w, rank) {
   const type = { article: 'article', 'book-chapter': 'chapter', book: 'book', preprint: 'preprint', dissertation: 'thesis', review: 'article', letter: 'article' }[w.type] || (w.type ? 'other' : 'article');
   return {
     source: 'openalex', rank,
-    title: clean(w.title || w.display_name),
+    title: plainTitle(w.title || w.display_name),
     authors: (w.authorships || []).map((a) => clean(a.author?.display_name || a.raw_author_name)).filter(Boolean),
     year: w.publication_year || null,
     venue: clean(w.primary_location?.source?.display_name),
+    volume: clean(w.biblio?.volume), pages: span(w.biblio?.first_page, w.biblio?.last_page),
+    ...(w.is_retracted === true ? { retracted: true } : {}),
     type,
     abstract: oaAbstract(w.abstract_inverted_index),
     cited: w.cited_by_count || 0,
@@ -84,13 +104,14 @@ const openalex = {
   },
   parse(data, req) {
     const list = req.one ? (data && data.id ? [data] : []) : data?.results || [];
-    return list.map((w, i) => oaRecord(w, i));
+    return each(list, oaRecord);
   },
 };
 
 // ------------------------------------------------------------------ Crossref
-const CR_SELECT = 'DOI,title,subtitle,author,issued,container-title,type,license,link,relation,is-referenced-by-count,publisher,abstract,ISBN,URL';
+const CR_SELECT = 'DOI,title,subtitle,author,issued,container-title,type,license,link,relation,is-referenced-by-count,publisher,abstract,ISBN,URL,volume,page,article-number';
 function crRecord(m, rank) {
+  if (/^crossref listing of deleted dois$/i.test(clean((m['container-title'] || [])[0]))) return null;   // a DOI that was taken back
   const doi = normDoi(m.DOI);
   const now = Date.now();
   const openLicense = (m.license || []).some((l) => isCc(l.URL) && (!l.start?.timestamp || l.start.timestamp <= now) && (l['content-version'] || 'vor') !== 'am');
@@ -104,23 +125,26 @@ function crRecord(m, rank) {
     else if (s.doi) versions.push({ kind: 'preprint', free: true, url: `https://doi.org/${s.doi}`, host: '' });
   }
   const type = { 'journal-article': 'article', 'proceedings-article': 'article', 'book-chapter': 'chapter', book: 'book', monograph: 'book', 'edited-book': 'book', 'reference-book': 'book', 'posted-content': 'preprint', dissertation: 'thesis' }[m.type] || 'other';
-  const title = clean([...(m.title || []).slice(0, 1), ...(m.subtitle || []).slice(0, 1)].join(': '));
+  const title = plainTitle([...(m.title || []).slice(0, 1), ...(m.subtitle || []).slice(0, 1)].join(': '));
   return {
     source: 'crossref', rank, title,
     authors: (m.author || []).map((a) => clean(a.name || [a.given, a.family].filter(Boolean).join(' '))).filter(Boolean),
     year: year(m.issued?.['date-parts']?.[0]?.[0]),
-    venue: clean((m['container-title'] || [])[0] || (type === 'book' ? m.publisher : '')),
+    venue: plainTitle((m['container-title'] || [])[0] || (type === 'book' ? m.publisher : '')),
+    volume: clean(m.volume), pages: clean(m.page || m['article-number']),
     type, abstract: plainText(m.abstract), cited: m['is-referenced-by-count'] || 0,
     ids: { doi, isbn: (m.ISBN || []).map((x) => x.replace(/-/g, '')) },
     versions,
   };
 }
 
+const CR_BOOKS = ['book', 'monograph', 'edited-book', 'reference-book'].map((x) => `,type:${x}`).join('');
 const crossref = {
   id: 'crossref', name: 'Crossref', home: 'https://www.crossref.org', cors: 'yes', what: { en: 'every DOI, published versions', de: 'alle DOIs, veröffentlichte Fassungen' },
   requests(q, _s, limit) {
     if (q.kind === 'doi') return [{ url: `https://api.crossref.org/works/${enc(q.value)}`, as: 'json', one: true }];
-    if (q.kind === 'isbn') return [{ url: `https://api.crossref.org/works?filter=isbn:${enc(q.value)}&rows=${limit}&select=${CR_SELECT}`, as: 'json' }];
+    // every chapter carries the ISBN of its book: the book is asked for by itself, so it is not lost among them (0.56.1)
+    if (q.kind === 'isbn') return [CR_BOOKS, ''].map((only) => ({ url: `https://api.crossref.org/works?filter=isbn:${enc(q.value)}${only}&rows=${limit}&select=${CR_SELECT}`, as: 'json' }));
     if (q.kind !== 'text') return [];
     return [{ url: `https://api.crossref.org/works?query.bibliographic=${enc(q.value)}&rows=${limit}&select=${CR_SELECT}`, as: 'json' }];
   },
@@ -131,7 +155,7 @@ const crossref = {
   },
   parse(data, req) {
     const list = req.one ? (data?.message ? [data.message] : []) : data?.message?.items || [];
-    return list.map((m, i) => crRecord(m, i));
+    return each(list, crRecord);
   },
 };
 
@@ -139,10 +163,12 @@ const crossref = {
 function arxivRecords(xml) {
   if (typeof DOMParser === 'undefined') return [];
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length || doc.documentElement?.localName !== 'feed') throw unreadable('not an Atom feed');   // 0.56.1: an error page was "0 hits"
   const NS = 'http://www.w3.org/2005/Atom';
   const AX = 'http://arxiv.org/schemas/atom';
   const text = (el, tag, ns = NS) => clean(el.getElementsByTagNameNS(ns, tag)[0]?.textContent);
   return [...doc.getElementsByTagNameNS(NS, 'entry')].map((e, i) => {
+    if (/arxiv\.org\/api\/errors/.test(text(e, 'id'))) throw unreadable('arXiv says it could not read the question');
     const id = normArxiv(text(e, 'id').replace(/^https?:\/\/arxiv\.org\/abs\//, ''));
     if (!id) return null;
     const doi = normDoi(text(e, 'doi', AX));
@@ -164,18 +190,23 @@ function arxivRecords(xml) {
   }).filter(Boolean);
 }
 
-const arxivQuery = (ws, field = 'all') => ws.map((w) => `${field}:${w}`).join(' AND ');
+// arXiv does not keep these words: "all:and" finds nothing, and with AND the whole question then finds nothing (0.56.1)
+const NOT_KEPT = new Set('a an and are as at be but by for from if in into is it its no not of on or such that the their then there these they this to was were which will with'.split(' '));
+const arxivQuery = (ws, field = 'all') => {
+  const kept = ws.filter((w) => !NOT_KEPT.has(w.toLowerCase()));
+  return (kept.length ? kept : ws).map((w) => `${field}:${w}`).join(' AND ');
+};
 const arxiv = {
   id: 'arxiv', name: 'arXiv', home: 'https://arxiv.org', cors: 'no', gap: 3100, ttl: 3600, what: { en: 'preprints in physics, maths and computer science', de: 'Preprints aus Physik, Mathematik und Informatik' },
   requests(q, _s, limit) {
     if (q.kind === 'arxiv') return [{ url: `https://export.arxiv.org/api/query?id_list=${enc(q.value)}&max_results=1`, as: 'text' }];
     if (q.kind !== 'text') return [];
-    const ws = words(q.value, 10);
+    const ws = words(q.value, 14);
     return ws.length ? [{ url: `https://export.arxiv.org/api/query?search_query=${enc(arxivQuery(ws))}&sortBy=relevance&max_results=${limit}`, as: 'text' }] : [];
   },
   versionRequests(work) {
     if (!work.title || work.ids.arxiv) return [];
-    const ws = words(work.title, 10).filter((w) => w.length > 2).slice(0, 8);
+    const ws = words(work.title, 16).filter((w) => w.length > 2 && !NOT_KEPT.has(w.toLowerCase())).slice(0, 8);
     const who = normArxivAuthor(work.authors[0]);
     const query = arxivQuery(ws, 'ti') + (who ? ` AND au:${who}` : '');
     return ws.length ? [{ url: `https://export.arxiv.org/api/query?search_query=${enc(query)}&max_results=5`, as: 'text' }] : [];
@@ -205,7 +236,7 @@ function s2Record(p, rank) {
   const types = p.publicationTypes || [];
   return {
     source: 's2', rank,
-    title: clean(p.title),
+    title: plainTitle(p.title),
     authors: (p.authors || []).map((a) => clean(a.name)).filter(Boolean),
     year: p.year || null,
     venue: clean(p.venue),
@@ -233,7 +264,7 @@ const s2 = {
   },
   parse(data, req) {
     const list = req.one ? (data?.paperId ? [data] : []) : data?.data || [];
-    return list.map((p, i) => s2Record(p, i));
+    return each(list, s2Record);
   },
 };
 
@@ -256,10 +287,11 @@ function epmcRecord(r, rank) {
   const authors = (r.authorList?.author || []).map((a) => clean(a.firstName && a.lastName ? `${a.firstName} ${a.lastName}` : a.fullName || a.collectiveName)).filter(Boolean);
   return {
     source: 'europepmc', rank,
-    title: clean(r.title).replace(/\.$/, ''),
+    title: plainTitle(r.title).replace(/\.$/, ''),
     authors: authors.length ? authors : clean(r.authorString).replace(/\.$/, '').split(/,\s*/).filter(Boolean),
     year: year(r.pubYear),
     venue: clean(r.journalInfo?.journal?.title || r.journalTitle || r.bookOrReportDetails?.publisher),
+    volume: clean(r.journalInfo?.volume), pages: clean(r.pageInfo),
     type: r.source === 'PPR' ? 'preprint' : r.pubModel === 'Book' || r.hasBook === 'Y' ? 'book' : 'article',
     abstract: plainText(r.abstractText), cited: r.citedByCount || 0,
     ids: { doi: splitDoi(r.doi).doi, pmid: normPmid(r.pmid), pmcid },
@@ -276,7 +308,7 @@ const europepmc = {
   versionRequests(work) {
     return work.title && !work.ids.pmid ? [{ url: `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${enc(`TITLE:"${words(work.title, 16).join(' ')}"`)}&format=json&resultType=core&pageSize=5`, as: 'json' }] : [];
   },
-  parse: (data) => (data?.resultList?.result || []).map((r, i) => epmcRecord(r, i)),
+  parse: (data) => each(data?.resultList?.result, epmcRecord),
 };
 
 // ------------------------------------------------------------------ DOAJ (open access journals)
@@ -289,10 +321,11 @@ function doajRecord(r, rank) {
   if (!versions.length && r.id) versions.push({ kind: 'published', free: true, url: `https://doaj.org/article/${r.id}`, host: 'DOAJ' });
   return {
     source: 'doaj', rank,
-    title: clean(b.title),
+    title: plainTitle(b.title),
     authors: (b.author || []).map((a) => clean(a.name)).filter(Boolean),
     year: year(b.year),
     venue: clean(b.journal?.title),
+    volume: clean(b.journal?.volume), pages: span(b.start_page, b.end_page),
     type: 'article', abstract: plainText(b.abstract), cited: 0,
     ids: { doi },
     versions,
@@ -308,7 +341,7 @@ const doaj = {
   versionRequests(work) {
     return work.title && !work.ids.doi ? [{ url: `https://doaj.org/api/search/articles/${enc(`bibjson.title:"${words(work.title, 16).join(' ')}"`)}?pageSize=5`, as: 'json' }] : [];
   },
-  parse: (data) => (data?.results || []).map((r, i) => doajRecord(r, i)),
+  parse: (data) => each(data?.results, doajRecord),
 };
 
 // ------------------------------------------------------------------ DOAB (open access books, DSpace REST)
@@ -351,7 +384,7 @@ const doab = {
     return query ? [{ url: `https://directory.doabooks.org/rest/search?query=${enc(query)}&expand=metadata,bitstreams&limit=${limit}`, as: 'json' }] : [];
   },
   versionRequests: () => [],
-  parse: (data) => (Array.isArray(data) ? data : data?.items || []).map((it, i) => doabRecord(it, i)),
+  parse: (data) => each(Array.isArray(data) ? data : data?.items, doabRecord),
 };
 
 // ------------------------------------------------------------------ nLab (0.51.0; the browser may not read it directly)
@@ -381,10 +414,11 @@ function inspireRecord(hit, rank) {
   if (page) versions.push({ kind: 'other', free: false, url: `https://inspirehep.net/literature/${page}`, host: 'INSPIRE' });
   return {
     source: 'inspire', rank,
-    title: plainText((m.titles || [])[0]?.title),
+    title: plainTitle((m.titles || [])[0]?.title),
     authors: (m.authors || []).slice(0, 60).map((a) => clean(String(a.full_name || '').split(/\s*,\s*/).reverse().join(' '))).filter(Boolean),
     year: year(pub.year) || year(m.earliest_date),
-    venue: clean([pub.journal_title && pub.journal_title.replace(/\.(?=[A-Z])/g, '. '), pub.journal_volume].filter(Boolean).join(' ')),
+    venue: clean(String(pub.journal_title || '').replace(/\.(?=[A-Z])/g, '. ')),
+    volume: pub.journal_title ? clean(pub.journal_volume) : '', pages: pub.journal_title ? span(pub.page_start, pub.page_end) || clean(pub.artid) : '',
     type: kinds.includes('book') ? 'book' : kinds.includes('book chapter') ? 'chapter' : kinds.includes('thesis') ? 'thesis' : doi || pub.journal_title ? 'article' : 'preprint',
     abstract: plainText((m.abstracts || [])[0]?.value), cited: m.citation_count || 0,
     ids: { doi, arxiv: arxivId, isbn: (m.isbns || []).map((x) => String(x.value || '').replace(/-/g, '')).filter(Boolean) },
@@ -405,7 +439,7 @@ const inspire = {
     const q = work.ids.doi ? { kind: 'doi', value: work.ids.doi } : work.ids.arxiv ? { kind: 'arxiv', value: work.ids.arxiv } : null;
     return q ? this.requests(q, null, 2) : [];
   },
-  parse: (data) => (data?.hits?.hits || []).map((x, i) => inspireRecord(x, i)).filter((r) => r.title),
+  parse: (data) => each(data?.hits?.hits, inspireRecord).filter((r) => r.title),
 };
 
 export const SOURCES = [openalex, crossref, arxiv, inspire, s2, europepmc, doaj, doab, nlab];

@@ -261,13 +261,15 @@ export function expandMacros(src, macros) {
   const names = [...macros.keys()].sort((a, b) => b.length - a.length).map((n) => n.replace(/[^A-Za-z]/g, ''));
   const re = new RegExp(`\\\\(${names.join('|')})(?![A-Za-z])`, 'g');
   let text = src;
-  for (let round = 0; round < 8; round++) {
+  // 0.56.1: commands that call each other ten times over grow without end; past this the rest stays as it is written
+  const most = src.length * 3 + 2e6;
+  for (let round = 0; round < 8 && text.length < most; round++) {
     let changed = false;
     let out = '';
     let last = 0;
     re.lastIndex = 0;
     let m;
-    while ((m = re.exec(text))) {
+    while (out.length < most && (m = re.exec(text))) {
       const mac = macros.get(m[1]);
       let i = m.index + m[0].length;
       const args = [];

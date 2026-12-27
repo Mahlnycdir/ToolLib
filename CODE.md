@@ -895,3 +895,18 @@ Entwurf A, gewählt am 10.12. Das alte Netz bleibt als „Linien“ (`renderLine
 - **chats.js**: Ist der Speicher des Browsers voll, wird nur das Gespeicherte gekürzt; das Gespräch bleibt bis zum Schließen, und Loom sagt es einmal.
 - **cite.js `tex`**: Ein Rückstrich im Titel wurde im BibTeX doppelt geschützt; behoben.
 - sw.js 0.56.0 mit refs.js, cite-text.js, bib-in.js, follow.js, source-import.js. Tests U01 bis U13 in `loom-pruefung/tests/20-quellen.mjs`, J20 bis J27 und J50 bis J56 in den Dateien `14-*`.
+
+## 0.56.1 Funde der Prüfung (26.12.)
+
+Berichte in `loom-pruefung/pruefer/bericht-0.56.0-*.md`. Neue Tests: `21-funde.test.mjs` (ohne Browser), J30 bis J41 in `22-funde.mjs`, J70 bis J94 in `14-projekte.mjs`, `06-recherche.test.mjs` ist ganz grün.
+
+- **collect-match.js** (neu, aus collect.js herausgelöst) hat alles, was nur Text liest: `VALUE`, `toNumber(s, { lang })`, `findValues`, `lookIn`. **collect-worker.js** führt eigene Suchausdrücke dort aus, `findIn` in collect.js beendet ihn nach 2 s (`code: 'slow'`). Für Python-Leser: ein Prozess mit `join(timeout)` und `terminate()`.
+- **Zahlen:** Bei einem Trennzeichen vor drei Ziffern entscheidet die Sprache der Seite (`<html lang>`, JSON gilt als englisch); „0.125“ ist nie 125.
+- **runQuery** lädt am Ende den Stand neu und setzt nur `result`. Zeilen von Seiten, die nicht geantwortet haben oder nicht dran waren, bleiben. Eine gelöschte Abfrage gibt `null` zurück.
+- **research-merge.js:** `normText` behält alle Schriften, `mergeRecords` vergleicht nur Titel mit einem gemeinsamen seltenen Wort (2000 Treffer unter 1 s), `normDoi` liest auch Adressen. `keepWork` arbeitet der Reihe nach, `clipFor` erkennt Werke auch an PMID, PMCID, OpenAlex, ISBN oder Adresse und Titel.
+- **research-view.js:** `drawList` gibt dem Treffer den Fokus zurück, wenn späte Antworten die Liste neu zeichnen, `st.unfolded` hält die Fassungen offen (J41).
+- **research-sources.js:** `plainTitle` entfernt nur echte Marken, `each` lässt einen kaputten Eintrag aus, arXiv bekommt keine Füllwörter. `volume` und `pages` gehen von der Quelle bis in Karte, Literaturliste und BibTeX. `retracted` kommt von OpenAlex.
+- **crawl.js:** Der Helfer meldet mit 502 `unreachable` eine kaputte Zielseite, das ist jetzt `network` und überspringt nur diese Seite. `s.home` ist der Rechner, auf dem die Startseite wirklich liegt, seine robots.txt gilt. `ruleLength` ohne regulären Ausdruck.
+- **Projekte:** `keepTyped` (steps-ui.js) hält Halbgetipptes je Feld über ein Neuzeichnen. `projectSteps` gibt Unterschritte (`subs`) mit, `subLines` findet sie auch hinter einer Leerzeile, ein Tabulator genügt. `restoreBoard` nimmt „Ausrichten“ ganz zurück.
+- **cite.js:** `splitName` gibt `group` (Kollaborationen) und `suffix` (Jr., III).
+- **Helfer 0.56.1:** 413 mit CORS-Kopfzeilen, Abbrechen lässt einen fertigen Auftrag stehen, `tidy` löscht nach 30 Tagen die Kopien von Karten und Bildern in Frage-Aufträgen.

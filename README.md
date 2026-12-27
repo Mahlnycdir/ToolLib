@@ -610,11 +610,11 @@ Seit 0.53.1: Solange „Laut denken“ an ist, trägt der Loom-Knopf einen Punkt
 | `\cref{eq:masse}`, `\cref{sec:modell}` | Gl. (2.3), Abschnitt 2.1 (in englischen Büchern Eq., Section) |
 
 - Beim Schreiben schlägt Loom nach `\ref{` die Namen des ganzen Buchs vor; `/` bietet „Formel mit Nummer“ und „Verweis“ an.
-- Vorschau, Leseansicht und PDF zeigen dieselben Nummern. In der Leseansicht springt ein Verweis zum Ziel. Ein Name, den es nicht gibt, steht als **??** da.
+- Vorschau, Leseansicht und PDF zeigen dieselben Nummern. In der Leseansicht springt ein Verweis zum Ziel. Ein Name, den es nicht gibt, steht als **??** da; „Als Markdown kopieren“ lässt ihn so stehen, wie du ihn geschrieben hast.
 
 **Zitierstil.** Zu Physik und APA kommen „Autor, Jahr“ und Kürzel wie [Gie12]. Du wählst ihn im Buch unter Quellen oder beim PDF; ein Buch merkt sich seinen Stil.
 
-**Quellen einlesen.** Im Buch › Quellen › „Quellen einlesen“: eine `.bib`-Datei, ein Literaturverzeichnis oder je Zeile eine DOI, arXiv-Nummer oder „Autor, Titel“. Loom schlägt jede Quelle bei Crossref, INSPIRE, arXiv und OpenAlex nach. Sicheres ist angekreuzt, bei Unsicherem wählst du. Angelegt wird erst auf den Knopf, danach zitierst du mit `[@…]`. Ohne Netz gilt, was in deiner Liste steht. Der Schlüssel aus deiner `.bib` bleibt erhalten.
+**Quellen einlesen.** Im Buch › Quellen › „Quellen einlesen“: eine `.bib`-Datei, ein Literaturverzeichnis oder je Zeile eine DOI, arXiv-Nummer oder „Autor, Titel“. Loom schlägt jede Quelle bei Crossref, INSPIRE, arXiv und OpenAlex nach. Sicheres ist angekreuzt, bei Unsicherem wählst du. Angelegt wird erst auf den Knopf, danach zitierst du mit `[@…]`. Ohne Netz gilt, was in deiner Liste steht. Der Schlüssel aus deiner `.bib` bleibt erhalten, Band und Seiten auch. Auf einmal gehen bis zu 2000 Quellen, Loom sagt, wenn etwas übrig bleibt.
 
 **Quellen von Claude.** Claude kann Quellen vorschlagen („Quellen vorschlagen“ im Gespräch, oder `loom.py sources` aus einem Claude-Chat). Loom schlägt auch diese nach, und du kreuzt an, was stimmt. Für das Gespräch einmal den Mac-Helfer neu installieren (`cd ~/ToolLib/mac-helper && bash install.sh`).
 

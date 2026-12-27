@@ -11,7 +11,7 @@ import { t, getLang } from '../i18n/i18n.js';
 import {
   EVERY, KINDS, ROWS, cleanQuery, collectRunning, emptyQuery, exprOf, fixedFor, hostOf, listQueries, onQueries, recompute,
   removeQuery, runQuery, saveQuery, stopQuery, tableMarkdown, confirmRows, isHidden, visibleRows, hideRow, deleteRow, restoreRow,
-  nameRegex, spellings, findValues, nearName,
+  nameRegex, spellings, findIn,
 } from '../services/collect.js';
 import { canWebSearch, hasFetcher, hasHelper } from '../services/research.js';
 import { keepCollected } from '../services/archive.js';
@@ -134,21 +134,23 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     const sample = h('textarea', { class: 'field small cl-sample', rows: '3', placeholder: t('collect.try.placeholder'), 'aria-label': t('collect.try') });
     sample.value = trySample;
     const tryOut = h('div', { class: 'cl-try-out small', 'aria-live': 'polite' });
-    function tryIt() {
+    let tries = 0;
+    async function tryIt() {
       trySample = sample.value;
+      const mine = ++tries;
+      if (!sample.value.trim()) { tryOut.replaceChildren(); return; }
+      const { name, vars } = cleanQuery(q);
+      let r;
+      // 0.56.1: your own expression may run into minutes; it is stopped, and you read why
+      try { r = await findIn({ name, vars }, '', sample.value, { ms: 1500 }); } catch (e) { if (mine === tries) tryOut.replaceChildren(h('p', { class: 'warn', text: t(e?.code === 'slow' ? 'collect.try.slow' : 'collect.err.expr') })); return; }
+      if (mine !== tries) return;
       tryOut.replaceChildren();
-      if (!sample.value.trim()) return;
-      let text = sample.value;
-      const re = q.name.text ? nameRegex(q.name.text) : null;
-      if (re && !(re instanceof Error)) {
-        const hits = [...text.matchAll(re)].map((m) => m[0]);
+      if (name?.text && !(nameRegex(name.text) instanceof Error)) {
+        const hits = r?.names || [];
         tryOut.append(h('p', { class: hits.length ? 'ok' : 'warn', text: hits.length ? t('collect.try.name', { n: hits.length, list: [...new Set(hits)].slice(0, 5).join(', ') }) : t('collect.try.noName') }));
-        if (!hits.length) return;
-        if (q.name.near) text = nearName(text, re);
       }
-      const vars = cleanQuery(q).vars;
-      const found = findValues(text, vars);
-      for (const v of vars) tryOut.append(h('p', {}, h('b', { text: `${v.name}: ` }), h('span', { class: found[v.name].length ? '' : 'muted', text: found[v.name].length ? found[v.name].slice(0, 5).join(' · ') : t('collect.try.none') })));
+      if (!r) return;
+      for (const v of vars) tryOut.append(h('p', {}, h('b', { text: `${v.name}: ` }), h('span', { class: r.found[v.name].length ? '' : 'muted', text: r.found[v.name].length ? r.found[v.name].slice(0, 5).join(' · ') : t('collect.try.none') })));
     }
     sample.addEventListener('input', tryIt);
     const tryCard = card('collect.try', sample, tryOut);
@@ -219,7 +221,13 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     save.cancel();
     await saveNow();
     try {
-      q = await runQuery({ ...cleanQuery(q), id: q.id }, { onProgress: (p) => { progress = { done: p.done, total: p.total, host: hostOf(p.url) }; drawLeft(); } });
+      const plan = (x) => JSON.stringify({ ...cleanQuery(x), id: '', result: null, hidden: [] });
+      const before = plan(q);
+      const { id } = q;
+      const got = await runQuery({ ...cleanQuery(q), id }, { onProgress: (p) => { progress = { done: p.done, total: p.total, host: hostOf(p.url) }; drawLeft(); } });
+      // 0.56.1: what you typed meanwhile stays; deleted meanwhile, or another one open now: nothing comes back
+      if (!got || q.id !== id) { progress = null; drawAll(); return; }
+      if (plan(q) === before) q = got; else { q = { ...q, result: got.result, hidden: got.hidden }; save(); }
       onOpen(q.id);
       const r = q.result;
       toast(r.rows.length ? t('collect.done', { n: r.rows.length, pages: r.pages }) : t('collect.none', { pages: r.pages }), r.rows.length ? 'ok' : 'warn', 6000);

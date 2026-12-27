@@ -274,7 +274,7 @@ function mergeBook(o, a, b) {
 }
 
 const STEP = /^- \[([ xX!>])\] (.*)$/;
-const SUB = /^([ \t]{2,})- \[([ xX!>])\] (.*)$/;
+const SUB = /^(\t[ \t]*|[ \t]{2,})- \[([ xX!>])\] (.*)$/;
 const hasSteps = (lines) => lines.some((l) => STEP.test(l));
 
 // The parts of a body: [{ head: '## Next' ('' before the first), lines }]
