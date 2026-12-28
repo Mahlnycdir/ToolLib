@@ -116,6 +116,7 @@ const cleanTools = (v) => asList(v).map(str).filter((x) => TOOLS[x]);
 
 // ------------------------------------------------------------------ reading
 let cache = null;   // { skills, collections, at }: files read once per change of the index
+let known = BUILTIN_COLLECTIONS;   // the collections as last read, for the filter of the search, which cannot wait (0.56.3)
 
 function skillFromNode(n) {
   const m = n.meta;
@@ -155,8 +156,11 @@ export async function loadArchive({ fresh = false } = {}) {
   const cols = new Map(BUILTIN_COLLECTIONS.map((c) => [c.id, { ...c, fields: [], state: 'active' }]));
   for (const n of own.filter((x) => x.meta.type === 'collection')) cols.set(n.slug, collectionFromNode(n));
   cache = { stamp, skills: [...skills.values()], collections: [...cols.values()] };
+  known = cache.collections.filter((c) => c.state !== 'proposed');
   return cache;
 }
+// 0.56.3: the accepted collections without waiting; loadArchive() brings them up to date
+export const knownCollections = () => known;
 export const forgetArchive = () => { cache = null; };
 // a skill or collection changed on another device (0.44.0): read them again
 onNodesChange((paths) => { if (paths === null || paths.some((p) => p.startsWith(`${DIR}/`))) cache = null; });

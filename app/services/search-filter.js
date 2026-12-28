@@ -6,9 +6,11 @@
 // For Python readers: a facet is a key, its choices a list, like {"type": ["formula"], "checked": ["no"]}.
 import { allNodes, nodeBySlug, searchDetailed, searchScope } from './search.js';
 import { titleOf } from './nodes.js';
+import { isEntryOf, knownCollections } from './archive.js';
 import { getLang } from '../i18n/i18n.js';
 
-export const FACETS = ['type', 'topic', 'source', 'checked', 'has'];
+export const FACETS = ['type', 'archive', 'topic', 'source', 'checked', 'has'];
+export const IN_ARCHIVE = '*';   // facet archive (0.56.3): in any collection; the other choices are the ids of collections
 export const noFacets = () => Object.fromEntries(FACETS.map((f) => [f, []]));
 export const facetCount = (facets) => FACETS.reduce((n, f) => n + (facets[f]?.length || 0), 0);
 
@@ -27,6 +29,7 @@ function topicsOf(d) {
 // The choices a node belongs to. Topics of cards and groups of snippets are one facet: "t:anomalies", "g:numpy".
 export function valuesOf(d, facet) {
   if (facet === 'type') return [d.type];
+  if (facet === 'archive') { const ids = knownCollections().filter((c) => isEntryOf(c, d)).map((c) => c.id); return ids.length ? [IN_ARCHIVE, ...ids] : []; }
   if (facet === 'topic') return [...topicsOf(d).map((x) => `t:${x}`), ...(d.group ? [`g:${d.group}`] : [])];
   if (facet === 'source') return d.source ? [d.source] : [];
   if (facet === 'checked') return d.checked ? [d.checked] : [];
@@ -43,12 +46,13 @@ export function passes(d, facets, except = '') {
   });
 }
 
-// What each choice of a facet would show, given the other facets: Map(choice → number), the largest first.
+// What each choice of a facet would show, given the other facets: Map(choice → number), the largest first
+// ("everything in the archive" before its collections).
 // A chosen one stays in the list with 0, so it can always be taken back.
 export function countsOf(pool, facets, facet) {
   const out = new Map((facets[facet] || []).map((v) => [v, 0]));
   for (const d of pool) if (passes(d, facets, facet === 'has' ? '' : facet)) for (const v of valuesOf(d, facet)) out.set(v, (out.get(v) || 0) + 1);
-  return new Map([...out].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])));
+  return new Map([...out].sort((a, b) => (b[0] === IN_ARCHIVE) - (a[0] === IN_ARCHIVE) || b[1] - a[1] || a[0].localeCompare(b[0])));
 }
 
 // One search for every place: { hits, note, pool, on }. pool = what was found before the facets (for the counts).

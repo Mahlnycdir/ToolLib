@@ -4177,6 +4177,8 @@
   "filter.line.gives": { "en": "Gives: {text}", "de": "Liefert: {text}" },
   "filter.line.needs": { "en": "Needs: {text}", "de": "Braucht: {text}" },
   "filter.type": { "en": "Kind", "de": "Art" },
+  "filter.archive": { "en": "Archive", "de": "Archiv" },
+  "filter.archive.all": { "en": "Everything in it", "de": "Alles darin" },
   "filter.topic": { "en": "Topic", "de": "Thema" },
   "filter.source": { "en": "Source", "de": "Quelle" },
   "filter.source.you": { "en": "You", "de": "Du" },

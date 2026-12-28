@@ -922,3 +922,10 @@ Tests: `30-haertetest.mjs` (NT07, NT18, NT30 bis NT33, NT39, NT40, NT44), `31-n1
 - **loom-mind.js:** Ein Hauptwort am Anfang ist kein Auftrag. `openFor` öffnet nur, wenn der Titel passt, sonst gibt es Treffer zur Auswahl.
 - **fog-view.js:** `readR` ist größer und `.fog-card` hat mehr Rand, damit der Text im Kreis bleibt.
 - **styles.css:** `:where(a)` gibt jedem Link Looms Farbe (`--light`) und wiegt nichts, jede eigene Regel gewinnt. Nimm für Links nicht `--accent`: Das ist die Farbe des Werkzeugs, in Projekten lila und in der Recherche blau. Am iPhone steht der Titel einer Karte über seinen Knöpfen, Tippflächen sind mindestens 32 px hoch.
+
+## 0.56.3 Filterkasten und Archiv (28.12.)
+
+Tests: Q12 bis Q14 in `09-filter.mjs`.
+
+- **styles.css:** `.cmd-results .sf-panel` hatte seit 0.53.1 eine Höchsthöhe, aber kein `overflow-y`. Mit vielen Themen lagen die Zeilen deshalb über den Treffern. Jetzt scrollt der Kasten, und `st.top` (filter-bar.js) hält die Stelle nach einem Tipp.
+- **Filter „Archiv“:** `archive` in `FACETS` (search-filter.js). Die Wahl ist die id einer Sammlung oder `*` für alles im Archiv. `valuesOf` kann nicht warten, deshalb gibt `knownCollections()` (archive.js) die zuletzt gelesenen Sammlungen; Öffnen des Filters liest sie neu. Vorgeschlagene Sammlungen zählen nicht.

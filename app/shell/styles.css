@@ -5369,7 +5369,10 @@ textarea.step-sub-input { min-height: 32px; padding: 6px 10px; font-size: var(--
 
 /* 0.53.1 (what the independent check found) */
 /* the open filter in the search bar leaves at least half of the list to the hits, also on a low window or a phone */
-.cmd-results .sf-panel { max-height: min(232px, 24vh); }
+/* 0.56.3: and it scrolls; without that its rows lay over the hits */
+.cmd-results .sf-panel { max-height: min(232px, 24vh); overflow-y: auto; }
+.sf-panel { scrollbar-width: thin; scrollbar-color: var(--muted) transparent; }
+.sf-panel.more { -webkit-mask-image: linear-gradient(#000 calc(100% - 36px), transparent); mask-image: linear-gradient(#000 calc(100% - 36px), transparent); }
 .cmd-detail .katex { font-size: 1em; }
 .cmd-detail .math-inline { display: inline-block; vertical-align: bottom; }   /* cut off as a whole, not through a sign */
 .resume-shelf, .snippet-astext a { color: var(--light); text-underline-offset: 3px; }

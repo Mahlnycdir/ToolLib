@@ -12,18 +12,20 @@ import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { savePref } from '../services/prefs.js';
 import { WHERE, bestLine, searchScope } from '../services/search.js';
-import { FACETS, countsOf, facetCount, findNodes, noFacets } from '../services/search-filter.js';
+import { FACETS, IN_ARCHIVE, countsOf, facetCount, findNodes, noFacets } from '../services/search-filter.js';
+import { knownCollections, loadArchive, nameOf } from '../services/archive.js';
 import { groupLabel, typeLabel } from './node-view.js';
 import { topicLabel } from './formulary.js';
 
 const FOLD = 8;                    // choices of a facet before "+ n more"
 const QUICK = ['title', 'problems'];
-const places = new Map();          // place → { facets, open, more, left }
-const fresh = () => ({ facets: noFacets(), open: false, more: new Set(), left: {} });
+const places = new Map();          // place → { facets, open, more, left, top }
+const fresh = () => ({ facets: noFacets(), open: false, more: new Set(), left: {}, top: 0 });
 
 function labelOf(facet, v) {
   if (facet === 'type') return typeLabel(v);
   if (facet === 'topic') return v.startsWith('g:') ? groupLabel(v.slice(2)) : topicLabel(v.slice(2));
+  if (facet === 'archive') { const c = knownCollections().find((x) => x.id === v); return v === IN_ARCHIVE ? t('filter.archive.all') : c ? nameOf(c, getLang()) : v; }
   const key = `filter.${facet}.${v}`;
   return t(key) === key ? v : t(key);
 }
@@ -35,6 +37,13 @@ export function filterBar({ place, onChange, facets: offered = FACETS, once = fa
   let pool = [];
   const el = h('div', { class: 'sf', role: 'group', 'aria-label': t('filter.title') });
   const changed = () => { draw(); onChange?.(); };
+  // the collections of the archive are read from files: the open filter shows the built-in ones at once, then yours
+  const readArchive = async () => {
+    const names = () => knownCollections().map((c) => `${c.id}:${nameOf(c, getLang())}`).join('|');
+    const before = names();
+    await loadArchive().catch(() => null);
+    if (st.open && el.isConnected && names() !== before) draw();
+  };
 
   const chip = (text, on, run, data = {}, count = null) => {
     const b = h('button', { type: 'button', class: `lang-chip${on ? ' on' : ''}`, 'aria-pressed': String(on), dataset: data }, h('span', { text }), count == null ? null : h('span', { class: 'count', text: String(count) }));
@@ -53,7 +62,8 @@ export function filterBar({ place, onChange, facets: offered = FACETS, once = fa
   };
   function facetGroup(f) {
     const chosen = st.facets[f];
-    const all = [...countsOf(pool, st.facets, f)];
+    // "everything in the archive" says nothing where all of it is in the archive
+    const all = [...countsOf(pool, st.facets, f)].filter(([v, n]) => v !== IN_ARCHIVE || chosen.includes(v) || n < pool.length);
     // a single choice that everything has says nothing
     if (!all.length || (all.length === 1 && !chosen.length && all[0][1] === pool.length)) return null;
     const open = st.more.has(f) || all.length <= FOLD + 1;
@@ -76,7 +86,7 @@ export function filterBar({ place, onChange, facets: offered = FACETS, once = fa
     const scope = searchScope();
     const row = h('div', { class: 'sf-row' });
     if (!st.open) row.append(...WHERE.filter((k) => QUICK.includes(k) || scope.includes(k)).map(whereChip));
-    const btn = chip(t('filter.title'), n > 0, () => { st.open = !st.open; changed(); }, {}, n || null);
+    const btn = chip(t('filter.title'), n > 0, () => { st.open = !st.open; st.top = 0; changed(); if (st.open && offered.includes('archive')) readArchive(); }, {}, n || null);
     btn.classList.add('sf-toggle');
     btn.removeAttribute('aria-pressed');
     btn.setAttribute('aria-expanded', String(st.open));
@@ -85,9 +95,13 @@ export function filterBar({ place, onChange, facets: offered = FACETS, once = fa
     if (n || (st.open && scope.length)) row.append(resetBtn());
     el.replaceChildren(row);
     if (!st.open) return;
-    el.append(h('div', { class: 'sf-panel' }, group('in', WHERE.map(whereChip)), offered.map(facetGroup).filter(Boolean)));
-    // a row slid to the side stays there after a tap (on the phone each facet is one sliding row)
-    requestAnimationFrame(() => { for (const g of el.querySelectorAll('.sf-group')) if (st.left[g.dataset.facet]) g.lastElementChild.scrollLeft = st.left[g.dataset.facet]; });
+    const panel = h('div', { class: 'sf-panel' }, group('in', WHERE.map(whereChip)), offered.map(facetGroup).filter(Boolean));
+    const edge = () => panel.classList.toggle('more', panel.scrollHeight - panel.clientHeight - panel.scrollTop > 4);   // more below: it fades out
+    panel.addEventListener('scroll', () => { if (panel.isConnected) { st.top = panel.scrollTop; edge(); } }, { passive: true });
+    el.append(panel);
+    // the box, and a row slid to the side, stay where they are after a tap (on the phone each facet is one sliding row)
+    const top = st.top;
+    requestAnimationFrame(() => { if (top && panel.isConnected) panel.scrollTop = top; edge(); for (const g of el.querySelectorAll('.sf-group')) if (st.left[g.dataset.facet]) g.lastElementChild.scrollLeft = st.left[g.dataset.facet]; });
   }
   const clear = () => { st.facets = noFacets(); st.left = {}; };
   const resetAll = () => { clear(); savePref('search.scope', []); changed(); };
@@ -114,7 +128,7 @@ export function filterBar({ place, onChange, facets: offered = FACETS, once = fa
       return h('div', { class: 'sf-none' }, h('p', { class: 'muted', text: why ? t('filter.none') : text }), why ? resetBtn() : null);
     },
     // the search is over (command bar): the next one starts without facets
-    clear: () => { clear(); st.open = false; },
+    clear: () => { clear(); st.open = false; st.top = 0; },
   };
 }
 
