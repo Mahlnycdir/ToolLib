@@ -4,6 +4,7 @@
 // names, description, pitfalls, tags, code, check, sources (title, link, where) and links to other nodes, the other
 // language folded away. A new one goes to nodes/snippets/<name>.md with source: you; Sync uploads it. Only the parts
 // you change are written; "As text" opens the file itself.
+import { today } from '../services/day.js';
 import { dropDraft, readDraft, writeDraft } from '../services/drafts.js';
 import { draftLine } from './draft-line.js';
 import { askDelete } from './delete-node.js';
@@ -21,7 +22,6 @@ const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(
 const DRAFT = 'snippet.draft';
 const lines = (s) => s.split('\n').map((x) => x.trim()).filter(Boolean);
 const commaList = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
-const today = () => new Date().toISOString().slice(0, 10);
 
 function field(labelKey, control, { hint, required } = {}) {
   return h('label', {},

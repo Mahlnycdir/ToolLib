@@ -10,6 +10,7 @@
 //     "salt": "<base64>" }, "cipher": { "name": "AES-GCM", "iv": "<base64>" }, "data": "<base64>" }
 // Loading changes only the settings you tick; the others stay. What was there before can be put back (sessionStorage,
 // until the tab closes).
+import { today } from './day.js';
 
 export const FORMAT = 'toollib-settings';
 export const ITERATIONS = 600000;
@@ -146,7 +147,7 @@ export async function exportSettings(password, { confirm, device = '' } = {}) {
   return `${JSON.stringify({ ...head, data: b64(new Uint8Array(data)) }, null, 1)}\n`;
 }
 
-export const fileName = () => `toollib-settings-${new Date().toISOString().slice(0, 10)}.json`;
+export const fileName = () => `toollib-settings-${today()}.json`;
 
 // Opens a file: { created, device, settings: { storageKey: value }, ignored } or a SettingsFileError.
 export async function readSettingsFile(text, password) {

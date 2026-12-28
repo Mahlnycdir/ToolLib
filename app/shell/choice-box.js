@@ -3,6 +3,7 @@
 //   pick → the formulas, the text and the check of the card show that option (highlighted), "Run check" tests it
 //   decide → this card gets the chosen text and is marked as checked; cards with the same open convention get the
 //   same text but stay unchecked; nodes/conventions/<id>.md records the decision, so later cards use it too.
+import { today as dayNow } from '../services/day.js';
 import { h, modal, toast } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t } from '../i18n/i18n.js';
@@ -147,7 +148,7 @@ export async function decide(node, d, lang) {
   if (!ok) return false;
 
   const what = `decided ${st.choices.map((c) => `${c.id} (${label(c)})`).join(', ')}`;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = dayNow();
   const changed = [];
   try {
     await editNode(node.path, (text) => setField(applyDecision(text, parseNode(text, node.path).meta, decisions), 'verified', 'true'));

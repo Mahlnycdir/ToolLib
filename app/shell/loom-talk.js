@@ -37,7 +37,7 @@ import { firstFormula } from '../services/library-store.js';
 import { hasFetcher, nlabPages } from '../services/research.js';
 import { addToProject, focusPath, loadProject, nextUp, placeItem, projects, projectsWith, sectionsOf } from '../services/projects.js';
 import { createCard } from '../services/reader-cards.js';
-import { nodeFor, plainQuestion, suggestions } from '../services/loom-mind.js';
+import { nodeFor, openFor, plainQuestion, suggestions } from '../services/loom-mind.js';
 import { answersLater, ask } from '../services/loom-roles.js';
 import { askClaude, claudeThere, drawClaude, pickTask, pickUp } from './claude-ui.js';
 import { addLine, continueNote, fileRunning, heardAs, listening, newNote, onListenChange, runningNote, setListening } from '../services/listen-note.js';
@@ -227,7 +227,8 @@ export async function respond(raw, { go, within = null }) {
     case 'open': {
       const tool = toolFor(u.arg);
       if (tool) { go(tool.href); return { text: t('loom.opened', { title: tool.name }), went: true }; }
-      const d = nodeFor(u.arg);
+      const { sure: d, maybe } = openFor(u.arg);
+      if (!d && maybe.length) return { text: t('loom.open.which', { q: u.arg }), items: itemsOf(maybe.map((x) => ({ d: x }))) };
       if (!d) return { text: t('loom.notFound', { q: u.arg }), chips: [{ label: t('loom.chip.research'), act: 'research', arg: u.arg }] };
       go(nodeHref(d.path));
       return { text: t('loom.opened', { title: nodeTitle(d, lang) }), went: true };

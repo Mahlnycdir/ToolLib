@@ -1,6 +1,7 @@
 // Projects (0.15.0): the list of your projects, the view of one project and the view of a note.
 // Since 0.18.0 a project is a board with your own sections and widgets (project-board.js); the card of a project (list,
 // Start) still shows the way its knowledge takes: collect, keep, apply.
+import { backButton, goBack } from './back.js';
 import { follow } from '../services/follow.js';
 import { projectDeadlines } from './deadlines.js';
 import { pageHead } from './views.js';
@@ -380,7 +381,7 @@ export async function renderNote(main, path, ctx) {
   let n;
   try { n = await loadNote(path); } catch { n = null; }
   if (!isCurrent()) return;
-  box.append(h('button', { type: 'button', class: 'btn small back-btn', onclick: () => (history.length > 1 ? history.back() : go('#/home')) }, iconEl('chevronLeft'), h('span', { text: t('action.back') })));
+  box.append(backButton(path, go));
   if (!n) { box.append(h('h1', { class: 'view-title', text: t('node.notFound') })); return; }
   const d = nodeByPath(path);
   const when = n.at ? new Date(n.at) : null;
@@ -514,7 +515,7 @@ export async function renderNote(main, path, ctx) {
     if (!(await confirmDialog(t('note.delete'), t('note.delete.confirm'), { okLabel: t('note.delete'), danger: true }))) return;
     await (await import('../services/kladde-store.js')).deleteInkNote(path);
     toast(t('note.deleted'), 'ok');
-    if (history.length > 1) history.back(); else go('#/home');
+    goBack(path, go);
   };
   const btn = (key, iconName, fn, cls = '') => h('button', { type: 'button', class: `btn small ${cls}`, onclick: fn }, iconEl(iconName), h('span', { text: t(key) }));
   // 0.40.4: the whole note to the clipboard, as you wrote it (Markdown)

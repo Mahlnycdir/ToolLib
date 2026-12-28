@@ -910,3 +910,15 @@ Berichte in `loom-pruefung/pruefer/bericht-0.56.0-*.md`. Neue Tests: `21-funde.t
 - **Projekte:** `keepTyped` (steps-ui.js) hält Halbgetipptes je Feld über ein Neuzeichnen. `projectSteps` gibt Unterschritte (`subs`) mit, `subLines` findet sie auch hinter einer Leerzeile, ein Tabulator genügt. `restoreBoard` nimmt „Ausrichten“ ganz zurück.
 - **cite.js:** `splitName` gibt `group` (Kollaborationen) und `suffix` (Jr., III).
 - **Helfer 0.56.1:** 413 mit CORS-Kopfzeilen, Abbrechen lässt einen fertigen Auftrag stehen, `tidy` löscht nach 30 Tagen die Kopien von Karten und Bildern in Frage-Aufträgen.
+
+## 0.56.2 Funde vom 28.12., Etappe N1
+
+Tests: `30-haertetest.mjs` (NT07, NT18, NT30 bis NT33, NT39, NT40, NT44), `31-n1.mjs` (N101 bis N109).
+
+- **back.js** (neu): der Knopf „Zurück“ für Knoten und Notizen. Jeder Eintrag im Verlauf merkt sich in `history.state.from`, von welcher Adresse er geöffnet wurde (gesetzt in `entryId`, shell.js). `backButton` schreibt das Ziel auf den Knopf. Ohne Verlauf (Neustart, Link von außen) führt er nach `homeOf(path)`, der Übersicht des Werkzeugs. `onLongPress` führt immer dorthin, auch an den Werkzeugen.
+- **openTool** (shell.js): Vor dem letzten Ort eines Werkzeugs kommt seine Übersicht in den Verlauf (`history.pushState`). „Zurück“ führt also dorthin und nicht nach Heute.
+- **day.js** (neu): `today()` ist der Tag in Ortszeit. Nimm nie `toISOString().slice(0, 10)`, das ist der Tag in Greenwich. Für Python-Leser: `date.today()` statt `datetime.now(timezone.utc).date()`.
+- **i18n.js:** `{n} [Karte fehlt|Karten fehlen]` in strings.json wählt Einzahl oder Mehrzahl nach der Zahl, die im Satz davor steht. `Notiz(en)` geht weiter.
+- **loom-mind.js:** Ein Hauptwort am Anfang ist kein Auftrag. `openFor` öffnet nur, wenn der Titel passt, sonst gibt es Treffer zur Auswahl.
+- **fog-view.js:** `readR` ist größer und `.fog-card` hat mehr Rand, damit der Text im Kreis bleibt.
+- **styles.css:** `:where(a)` gibt jedem Link Looms Farbe (`--light`) und wiegt nichts, jede eigene Regel gewinnt. Nimm für Links nicht `--accent`: Das ist die Farbe des Werkzeugs, in Projekten lila und in der Recherche blau. Am iPhone steht der Titel einer Karte über seinen Knöpfen, Tippflächen sind mindestens 32 px hoch.

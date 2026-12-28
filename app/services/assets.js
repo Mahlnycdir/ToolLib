@@ -2,6 +2,7 @@
 // A photo is made smaller before it is stored (at most 1600 px on the long side, JPEG), so the repository and the
 // iPhone stay light. A Python plot is stored under assets/plots/<hash of its code>.png: it shows on every device at
 // once, without running Python again, and a changed plot gets a new file.
+import { today } from './day.js';
 import { KNOWLEDGE, writeFile, readBytes, exists, mkdirp } from './storage.js';
 import { noteChange } from './sync.js';
 
@@ -9,7 +10,7 @@ export const isAsset = (p) => /^assets\/[\w./-]{1,160}$/.test(String(p)) && !Str
 const TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
 const MAX_SIDE = 1600;
 
-const stamp = () => new Date().toISOString().slice(0, 10).replace(/-/g, '');
+const stamp = () => today().replace(/-/g, '');
 const rand = () => Math.random().toString(36).slice(2, 8);
 const safeName = (s) => String(s || '').toLowerCase().replace(/\.[a-z0-9]+$/, '').normalize('NFD').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 

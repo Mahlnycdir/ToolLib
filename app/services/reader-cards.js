@@ -4,6 +4,7 @@
 //   - what the reference [12] in the text points to
 // The card is a normal node (nodes/formulas|terms/<name>.md, source: you, verified: false) that names the work it comes
 // from (sources) and links to its clip, so it shows up in the formulary, the search and next to the work.
+import { today } from './day.js';
 import { KNOWLEDGE, exists } from './storage.js';
 import { createNode, setPitfalls, slugify } from './nodes.js';
 import { allNodes, nodeBySlug, refreshNode, searchNodes } from './search.js';
@@ -12,7 +13,6 @@ import { announce } from './channel.js';
 import { normArxiv, normDoi } from './research-merge.js';
 
 const q = (v) => JSON.stringify(String(v));
-const today = () => new Date().toISOString().slice(0, 10);
 
 // 0.47: a Rechnung (calc: proof, derivation, solution of a task, calculation) and a Hänger (stuck) are made the same way
 export const CARD_KINDS = ['formula', 'definition', 'theorem', 'term', 'calc', 'stuck'];

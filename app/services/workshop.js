@@ -33,6 +33,7 @@
 // Headings of the tables may be English or German and in any order, so a hand-written table works too.
 // For Python readers: everything here is pure functions over text and numbers (no browser), like a module of
 // dataclasses with a parse() and a plan(); the sheet layout is a greedy "shelf" packing, the bars first-fit-decreasing.
+import { today } from './day.js';
 import { partText, setPart, keepInPart } from './md-parts.js';
 
 export const DIR = 'nodes/builds';
@@ -487,7 +488,7 @@ const TR_DE_RAW = { Board: 'Platte', Screws: 'Schrauben', Nails: 'Nägel', Batte
 const TR_DE = new Proxy({}, { get: (_, s) => { const k = Object.keys(TR_DE_RAW).sort((a, b) => b.length - a.length).find((x) => String(s).startsWith(x)); return k ? TR_DE_RAW[k] + String(s).slice(k.length) : undefined; } });
 
 // The text of a new build file.
-export function buildText({ title, kind = 'other', project = '', template = '', params = {}, parts = [], materials = [], date = new Date().toISOString().slice(0, 10) }) {
+export function buildText({ title, kind = 'other', project = '', template = '', params = {}, parts = [], materials = [], date = today() }) {
   const lines = ['---', 'type: build', `title: ${JSON.stringify(String(title || 'Build'))}`, `kind: ${KINDS.includes(kind) ? kind : 'other'}`];
   if (project) lines.push(`project: ${JSON.stringify(project)}`);
   if (template) lines.push(`template: ${template}`, `params: ${JSON.stringify(params)}`);

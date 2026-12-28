@@ -598,6 +598,14 @@ Toollib heißt jetzt **Loom** und sieht aus wie der gewählte Entwurf (J5, „Wa
 
 Seit 0.53.1: Solange „Laut denken“ an ist, trägt der Loom-Knopf einen Punkt, auch bei geschlossenem Gespräch. Nach drei Stunden ohne neue Zeile geht es von selbst aus. Ein Foto bei „Notiz dazu“ hängt an der Karte.
 
+## Zurück und Übersicht (0.56.2)
+
+- **Zurück sagt, wohin es geht** („‹ Regal“, „‹ Heute“). Nach einem Neustart führt es in die Übersicht des Werkzeugs, zu dem die Seite gehört.
+- **Ein Werkzeug öffnet den letzten Ort darin.** Zurück führt dann in die Übersicht des Werkzeugs, noch einmal Zurück dorthin, wo du vorher warst.
+- **Lang drücken** auf Zurück oder auf ein Werkzeug führt gleich in die Übersicht (am Mac: Doppelklick auf das Werkzeug).
+- **Gespräch mit Loom:** Eine neue Karte gibt es mit „Karte: …“, „neue Karte …“ oder „mach daraus eine Karte“. „Öffne …“ geht nur hin, wenn der Titel passt, sonst zeigt Loom die besten Treffer.
+- Alles Neue trägt das Datum deiner Ortszeit, auch kurz nach Mitternacht.
+
 ## Quellen und Verweise (0.56.0)
 
 **Verweise.** Gib einer Formel, einer Überschrift, einer Tabelle oder einem Bild einen Namen mit `\label{…}` und nenne ihn irgendwo im Buch:

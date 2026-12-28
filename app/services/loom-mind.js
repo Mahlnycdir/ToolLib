@@ -28,14 +28,15 @@ const ATTACH = [
 const VERBS = [
   ['surface', /^(?:auftauchen|tauch(?:e)? auf|zurück nach oben|surface|back up|come up)[.!]?$/i],
   ['next', /^(?:nächster schritt|naechster schritt|was (?:jetzt|als nächstes|nun)|wie geht'?s weiter|was steht an|next(?: step)?|what(?:'s| is)? next)[?.!]?$/i],
-  ['deeper', /^(?:tiefer|eine ebene tiefer|geh(?:e)? tiefer|tauch(?:e)? (?:ein|in)|go deeper|dive(?: into)?)\s*(.*)$/i],
+  ['deeper', /^(?:tiefer|eine ebene tiefer|geh(?:e)? tiefer|tauch(?:e)? (?:ein|in)|go deeper|dive(?: into)?)(?!\p{L})\s*(.*)$/iu],
   ['open', /^(?:öffne|oeffne|öffnen|zeig(?:e)?(?: mir)?|geh(?:e)? (?:zu|zur|zum|in|ins)|open|show(?: me)?|go to)\s+(.+)$/i],
   ['search', /^(?:such(?:e)?(?: nach)?|finde?|search(?: for)?|find)\s+(.+)$/i],
   ['research', /^(?:recherchier(?:e)?|schlag(?:e)? nach|research|look up)\s+(.+)$/i],
-  ['collect', /^(?:sammle(?: daten)?|daten sammeln|collect(?: data)?)\s*(?:zu|über|ueber|about|on|for)?\s*(.*)$/i],
-  ['card', /^(?:(?:mach(?:e)?|leg(?:e)?(?: an)?|neue)\s+)?(?:(?:eine|daraus eine|als)\s+)?karte\s*(?:an|daraus|davon|aus|zu)?\s*[:,-]?\s*(.*)$/i],
-  ['card', /^(?:make\s+)?(?:a\s+)?card\s*(?:from|of|for|:)?\s*[:,-]?\s*(.*)$/i],
-  ['note', /^(?:notier(?:e)?|notiz|merk(?:e)? (?:dir|mir)|schreib(?:e)? auf|note(?: down)?|jot down|remember)\s*[:,-]?\s*(.*)$/i],
+  ['collect', /^(?:sammle(?: daten)?|daten sammeln|collect(?: data)?)(?!\p{L})\s*(?:zu|über|ueber|about|on|for)?\s*(.*)$/iu],
+  // 0.56.2: a noun at the start is no order ("Karten sind doof", "Karte oder Notiz?"): a card only when you ask for one
+  ['card', /^(?:karte\s*[:–-]|(?:bitte\s+)?(?:eine\s+)?neue karte\b|(?:mach(?:e)?|leg(?:e)?|erstell(?:e)?)\s+(?:(?:mir|bitte|mal|daraus|davon|dazu)\s+)*(?:eine\s+)?(?:neue\s+)?karte\b|(?:daraus|davon)\s+(?:bitte\s+)?eine karte\b|eine karte (?=daraus|davon)|als karte\b)\s*(?:(?:an|daraus|davon|aus|zu|über|ueber|speichern)\b)?\s*[:,–-]?\s*(.*)$/i],
+  ['card', /^(?:card\s*[:–-]|(?:a\s+)?new card\b|(?:make|create|add)\s+(?:(?:me|this|that|it)\s+)*(?:into\s+)?(?:a\s+)?(?:new\s+)?card\b|as a card\b)\s*(?:(?:from|of|for|about|out of)\b)?(?:\s+(?:this|that|it)$)?\s*[:,–-]?\s*(.*)$/i],
+  ['note', /^(?:notier(?:e)?|notiz|merk(?:e)? (?:dir|mir)|schreib(?:e)? auf|note(?: down)?|jot down|remember)(?!\p{L})\s*[:,\-]?\s*(.*)$/iu],
 ];
 const QUESTION = /\?\s*$|^(?:was|wer|wie|warum|wieso|weshalb|wo|wann|welche[rsnm]?|woher|wozu|womit|gibt es|erklär(?:e)?|erklaer(?:e)?|what|who|how|why|where|when|which|is|are|does|do|can|explain)\b/i;
 
@@ -90,6 +91,16 @@ export function nodeFor(words) {
   const all = allNodes().filter((d) => !d.conflict);
   const exact = all.find((d) => [d.title, d.title_de, ...(d.aliases || [])].some((n) => n && normalize(n) === want));
   return exact || searchNodes(words, { limit: 1 })[0] || null;
+}
+// "Öffne …" goes there by itself only when the title says it too: every word that counts stands in one of its names.
+// Otherwise the best hits, to choose from (0.56.2; "open question" opened some clip).
+export function openFor(words) {
+  const d = nodeFor(words);
+  if (!d) return { sure: null, maybe: [] };
+  const names = [d.title, d.title_de, d.slug, ...(d.aliases || [])].filter(Boolean).map((n) => normalize(n));
+  const want = keyWords(words);
+  const inName = names.some((n) => { const has = n.split(/[^a-z0-9äöü+]+/); return n === normalize(words) || (want.length && want.every((w) => has.some((x) => near(x, w) || (w.length > 3 && x.includes(w))))); });
+  return inName ? { sure: d, maybe: [] } : { sure: null, maybe: searchNodes(words, { limit: 3 }) };
 }
 
 // ------------------------------------------------------------------ answers from your knowledge

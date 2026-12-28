@@ -12,6 +12,7 @@
 // works (sources to cite, 0.56.0: Loom looks each one up and you tick, shell/source-import.js).
 // Everything written from a proposal says so: source: claude, ai: claude, verified: false.
 // For Python readers: like pydantic models with one save() per kind, only as two functions and a dict of handlers.
+import { today } from './day.js';
 import { KNOWLEDGE, editFile, exists, listTree, readText, removeFile } from './storage.js';
 import { createNode, editNode, readNodeText, setField, setPitfalls, slugify, sourcesYaml, yamlValue } from './nodes.js';
 import { allNodes, nodeByPath, nodeBySlug, refreshNode, searchNodes } from './search.js';
@@ -122,7 +123,6 @@ export async function checkSource(s) {
 }
 
 // ------------------------------------------------------------------ writing
-const today = () => new Date().toISOString().slice(0, 10);
 const slugOf = (path) => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '');
 const href = (path) => `#/n/${path.split('/').map(encodeURIComponent).join('/')}`;
 

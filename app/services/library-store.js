@@ -6,6 +6,7 @@
 // them by their text and by "Helps with", [[links]] go both ways, sync takes them along line by line.
 // A passage from a work comes as a quote with its source below (> text, — work, § section); the work goes into the
 // sources of the page and its clip into links, so the reader shows the page under "Your knowledge".
+import { today } from './day.js';
 import { KNOWLEDGE, exists } from './storage.js';
 import { createNode, editNode, parseNode, readNodeText, removeField, setField, slugify, writeNode, yamlValue } from './nodes.js';
 import { mergeFile } from './merge.js';
@@ -16,7 +17,6 @@ import { announce } from './channel.js';
 import { diff3Merge } from '../../vendor/git.js';
 
 const q = (v) => JSON.stringify(String(v));
-const today = () => new Date().toISOString().slice(0, 10);
 const asList = (v) => (Array.isArray(v) ? v.map(String) : v ? [String(v)] : []);
 const FRONT = /^(﻿?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$))/;
 export const slugOf = (path) => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '');

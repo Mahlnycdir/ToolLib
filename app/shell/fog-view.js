@@ -80,7 +80,7 @@ export function renderFog(main, { slug = '', view, areaOf, onLook, onFilter }) {
   const top = () => (phone() ? 100 : 108);   // the bar and the path above the picture
   const midY = () => top() + (hh - top() - (phone() ? 30 : 0)) / 2;   // on the phone a little higher: the zoom buttons stay off the text
   const still = () => calm() || matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const readR = () => Math.max(CLEAR + 4, Math.min(330, (w - 20) / 1.56, (hh - top()) * 0.48));
+  const readR = () => Math.max(CLEAR + 4, Math.min(390, (w - 24) / 1.3, (hh - top()) * 0.5));
   const fitK = (node) => (Math.min(w, hh - top()) * 0.47) / node.r;
   const at = (n) => {   // where a circle is right now (between its old and its new place while the picture changes)
     if (!old) return n;

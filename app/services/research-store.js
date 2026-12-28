@@ -3,6 +3,7 @@
 //                       text you read (## Text, ## References) and your highlights (## Highlights), see reader.js
 //   research/<name>.md  type: research, your research folder: title, question, the clips, your notes (source: you)
 // The folder lists its clips (clips: [..]); a clip can sit in several folders.
+import { today } from './day.js';
 import { KNOWLEDGE, exists } from './storage.js';
 import { createNode, deleteNode, editNode, parseNode, readNodeText, setField, slugify, yamlValue } from './nodes.js';
 import { allNodes, forgetNode, nodeByPath, nodeBySlug, refreshNode } from './search.js';
@@ -14,7 +15,6 @@ import { addToProject, projectsWith, removeFromProject } from './projects.js';
 import { capture } from './notes.js';
 
 const q = (v) => JSON.stringify(String(v));
-const today = () => new Date().toISOString().slice(0, 10);
 const asList = (v) => (Array.isArray(v) ? v.map(String) : v ? [String(v)] : []);
 
 export const folders = () => allNodes().filter((d) => d.type === 'research' && !d.conflict).sort((a, b) => a.title.localeCompare(b.title));

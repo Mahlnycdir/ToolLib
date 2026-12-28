@@ -1,4 +1,5 @@
 // Reading the knowledge: the view of one node and the Python cheatsheet with all snippets.
+import { backButton } from './back.js';
 import { follow } from '../services/follow.js';
 import { pageHead } from './views.js';
 import { diagramFor, loopDiagramBox } from './loop-diagram.js';
@@ -122,9 +123,7 @@ export async function renderNode(main, path, ctx) {
   };
   main.dataset.view = 'node';
   const box = h('article', { class: 'node' });
-  const back = h('button', { type: 'button', class: 'btn small back-btn', onclick: () => (history.length > 1 ? history.back() : go('#/home')) },
-    iconEl('chevronLeft'), h('span', { text: t('action.back') }));
-  box.append(back);
+  box.append(backButton(path, go));
   main.append(box);
 
   const node = await getNode(path);

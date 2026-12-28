@@ -12,6 +12,7 @@
 // a page, a research folder, a work you keep) joins it by itself. What sits in something that already belongs to the
 // project does not join one by one: pages of a run through a website (their folder does), works kept into a folder of
 // the project, pages of a library of the project.
+import { today } from './day.js';
 import { KNOWLEDGE, exists } from './storage.js';
 import { createNode, editNode, parseNode, readNodeText, removeField, setField, slugify, splitDue, threadsOfMeta, yamlValue } from './nodes.js';
 import { allNodes, nodeByPath, nodeBySlug, refreshNode } from './search.js';
@@ -34,7 +35,6 @@ const MARK_OF = { open: ' ', next: '!', wait: '>', done: 'x' };
 // 0.48.0.1: a step's deadline at the end of its line (nodes.js splitDue)
 export { splitDue };
 const withDue = (line, due) => (due ? `${line} 📅 ${due}` : line);
-const today = () => new Date().toISOString().slice(0, 10);
 const asList = (v) => (Array.isArray(v) ? v.map(String) : v ? [String(v)] : []);
 const slugOf = (path) => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '');
 export const STATES = ['active', 'paused', 'done'];

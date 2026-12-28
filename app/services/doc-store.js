@@ -18,6 +18,7 @@
 //
 // For Python readers: parse/serialize of a small line format, and buildDoc() turns it into Markdown blocks the way a
 // template engine would, with numbered headings and sources.
+import { today } from './day.js';
 import { STYLE, cleanStyle, styleDiff, citeOf } from './pdf-style.js';
 import { t } from '../i18n/i18n.js';
 import { getNode, localize, titleOf, sourcesOf, setField, slugify, createNode } from './nodes.js';
@@ -148,7 +149,7 @@ export function docMarkdown(doc, built) {
 }
 
 // ------------------------------------------------------------------ files
-export function docText({ title, project = '', items = [], layout = LAYOUT, date = new Date().toISOString().slice(0, 10) }) {
+export function docText({ title, project = '', items = [], layout = LAYOUT, date = today() }) {
   const head = ['---', 'type: document', `title: ${JSON.stringify(String(title || 'Document'))}`];
   if (project) head.push(`project: ${JSON.stringify(project)}`);
   head.push(`layout: ${JSON.stringify(styleDiff(layout))}`, `created: "${date}"`, 'source: you', '---', '');

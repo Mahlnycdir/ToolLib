@@ -3,6 +3,7 @@
 // in your folder "PDF folder" (research/<name>.md with pdf_inbox: true); then the helper moves them to Eigene/. The
 // same file (same sha1) becomes one clip only. Runs where the helper answers: on the Mac, on the iPhone at home.
 //   clips/<name>.md  type: clip; kind: "document"; title; file; file_sha1; text_via: "pdf"; ## Text; source: scraper
+import { today } from './day.js';
 import { helperFetch, helperReady, ResearchError } from './research.js';
 import { KNOWLEDGE, exists } from './storage.js';
 import { createNode, editNode, setField, slugify } from './nodes.js';
@@ -14,7 +15,6 @@ import { composeBody } from './reader.js';
 
 const LOCK = 'toollib-inbox';
 const q = (v) => JSON.stringify(String(v));
-const today = () => new Date().toISOString().slice(0, 10);
 const listeners = new Set();
 export const onInbox = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 const tell = (x) => { for (const fn of listeners) { try { fn(x); } catch (e) { console.warn(e); } } };

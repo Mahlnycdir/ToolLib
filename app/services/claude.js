@@ -9,6 +9,7 @@
 // What leaves your devices: exactly what askSheet (shell/claude-ui.js) lists: the question, the last lines of the
 // talk, the texts of the cards, and the names in contextOf(). What comes back is checked here and never written.
 // For Python readers: an async client that polls a job queue, with one validation function for the answer.
+import { today } from './day.js';
 import { registerProvider } from './loom-roles.js';
 import { aiState, cancelJob, loadJob } from './ai.js';
 import { helperFetch } from './research.js';
@@ -48,7 +49,7 @@ export async function contextOf({ place = {}, project = '', cards = [] } = {}) {
   const p = project ? await loadProject(project).catch(() => null) : null;
   const name = (d) => ({ slug: d.slug, title: d.title, type: d.type });
   return {
-    page: place.title || '', today: new Date().toISOString().slice(0, 10),
+    page: place.title || '', today: today(),
     project: p ? {
       slug: p.slug, title: p.title, goal: p.goal, steps: p.steps.map((s) => ({ text: s.text, status: s.status, subs: s.subs.map((x) => x.text) })),
       sections: sectionsOf(p).map((s) => ({ id: s.id, title: s.title || (['collect', 'keep', 'apply'].includes(s.id) ? t(`station.${s.id}`) : s.id), parent: s.parent || '' })),

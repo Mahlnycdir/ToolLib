@@ -3,6 +3,7 @@
 // #/new (a new snippet of yours), #/edit/<path> (change one of yours) and #/src/<path> (any node as it is written).
 // Since 0.15.0 the shell is built around one way of working: Start says where to begin, a project in focus takes in
 // whatever you create, "+" creates anything from anywhere, and every node shows what it belongs to.
+import { onLongPress } from './back.js';
 import { h, toast, modal, closeTopModal } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang, setLang, onLangChange } from '../i18n/i18n.js';
@@ -147,11 +148,13 @@ export function startShell(root) {
   let shownEntry = null;
   let shownHash = '';
   let entrySeq = Date.now();
-  function entryId() {
+  let via = '';   // the main window put into the history on the way to a tool's last place (openTool)
+  function entryId(before = '') {
     let id = history.state?.toollibEntry;
     if (!id) {
       id = ++entrySeq;
-      try { history.replaceState({ ...(history.state || {}), toollibEntry: id }, ''); } catch { /* keeps working without */ }
+      // from (0.56.2): the address this one was opened from, for the button Back (back.js)
+      try { history.replaceState({ ...(history.state || {}), toollibEntry: id, from: via || before || '' }, ''); } catch { /* keeps working without */ }
     }
     return id;
   }
@@ -301,10 +304,12 @@ export function startShell(root) {
     staleWaiting = false;
     // a dialog or sheet belongs to the page it was opened on: a new page closes it (0.25.0; until then it stayed open)
     if (renderedHash !== null && location.hash !== renderedHash) for (let i = 0; i < 6 && closeTopModal(); i++);
+    const before = renderedHash;
     renderedHash = location.hash;
     setDrawer(false); // also when the route changes from outside, e.g. the back button
     savePosition();
-    const entry = entryId();
+    const entry = entryId(before);
+    via = '';
     shownEntry = entry;
     // only these views come back to their last place on a new visit; settings, writing and forms start fresh
     shownHash = ['home', 'module', 'node'].includes(route.kind) ? location.hash || '#/home' : '';
@@ -419,6 +424,16 @@ export function startShell(root) {
     if (at.startsWith('#/n/')) { try { if (!nodeByPath(at.slice(4).split('/').map(decodeURIComponent).join('/'))) return `#/m/${id}`; } catch { return `#/m/${id}`; } }
     return at;
   }
+  // 0.56.2 (ENTE 28.12.): a tool opens where you last were in it, and its main window lies before that in the history, so
+  // Back leads there and not to Heute (on the iPhone there is no double-click to get out of the circle).
+  function openTool(id) {
+    const home = `#/m/${id}`;
+    const last = lastPlaceIn(id);
+    if (last !== home && location.hash !== home && location.hash !== last) {
+      try { history.pushState({ toollibEntry: ++entrySeq, from: location.hash || '#/home' }, '', home); via = home; } catch { /* then without */ }
+    }
+    go(last);
+  }
   // the main window: what the tool had open is put aside (it stays in the list and in your history), then its start
   const TOOL_OPEN = { library: ['library.open'], scraper: ['research.read', 'collect.open', 'crawl.open'], shelf: ['shelf.project'] };
   function toolHome(id) {
@@ -449,8 +464,8 @@ export function startShell(root) {
         // 0.39.1: under the heading "Archiv" the button is called "Übersicht" (beside "Netz")
         // 0.47.2 (ENTE 10.12.): a tool opens where you last were in it; a double-click opens its main window (the
         // last place stays and comes back with the next single click from elsewhere)
-        const b = railButton({ id: m.id, iconName: m.icon, label: m.id === 'archive' ? t('rail.archive') : t(`module.${m.id}.name`), active, accentId: m.id, onclick: () => (m.href ? location.assign(m.href) : go(active ? `#/m/${m.id}` : lastPlaceIn(m.id))) });
-        if (!m.href) b.addEventListener('dblclick', () => toolHome(m.id));
+        const b = railButton({ id: m.id, iconName: m.icon, label: m.id === 'archive' ? t('rail.archive') : t(`module.${m.id}.name`), active, accentId: m.id, onclick: () => (m.href ? location.assign(m.href) : (active ? go(`#/m/${m.id}`) : openTool(m.id))) });
+        if (!m.href) { b.addEventListener('dblclick', () => toolHome(m.id)); onLongPress(b, () => toolHome(m.id)); }
         list.append(b);
       }
     });

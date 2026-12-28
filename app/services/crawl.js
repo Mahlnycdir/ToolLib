@@ -9,6 +9,7 @@
 // PDFs stay as originals in your PDF folder (file: in the clip).
 //   research/<name>.md  type: research; crawl: {start, scope, depth, max, pdfs}; crawl_state, crawl_pages, crawl_date
 //   clips/<name>.md     type: clip; kind: page or document; site, url, crawl (the folder), crawl_depth, links, ## Text
+import { today } from './day.js';
 import { fetchPage, hasFetcher, helperReady, renderPage, researchSettings, wantsRender } from './research.js';
 import { KNOWLEDGE, exists, pfs, readText, removeFile, writeFile } from './storage.js';
 import { createNode, editNode, parseNode, readNodeText, setField, slugify, yamlValue } from './nodes.js';
@@ -26,7 +27,6 @@ const LOCK = 'toollib-crawl';
 const AGENTS = ['toollib-research', 'toollib'];
 const MAX_SITEMAPS = 6;
 const MAX_SITEMAP_URLS = 5000;
-const today = () => new Date().toISOString().slice(0, 10);
 const q = (v) => JSON.stringify(String(v));
 const sleep = (ms, signal) => new Promise((resolve) => {
   if (signal?.aborted) { resolve(); return; }

@@ -2,6 +2,7 @@
 // formulas), then the PDF; for other works the free version's PDF or page. Everything ends as Markdown with LaTeX
 // formulas, an outline, a list of references and a place for your highlights.
 // The clip node keeps it: abstract, then "## Text", "## References", "## Highlights" (functions at the end of this file).
+import { today } from './day.js';
 import { fetchPage, hasFetcher, renderPage, researchSettings, ResearchError, wantsRender, helperReady } from './research.js';
 import { arxivFromUrl, bestFree, normArxiv } from './research-merge.js';
 
@@ -9,7 +10,6 @@ export class ReaderError extends Error {
   constructor(code, detail = '') { super(detail ? `${code}: ${detail}` : code); this.code = code; }
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
 const isPdf = (bytes, type) => /pdf/.test(type) || (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46);
 
 // ------------------------------------------------------------------ what to read

@@ -12,6 +12,7 @@
 //
 // The built-in skills and collections live here in the same shape as the files; a file with the same id replaces one.
 // Everything here reads the index (search.js) and a few files; nothing draws.
+import { today } from './day.js';
 import { KNOWLEDGE, exists } from './storage.js';
 import { createNode, editNode, parseNode, readNodeText, setField, removeField, slugify, writeNode, yamlValue } from './nodes.js';
 import { allNodes, nodeBySlug, onNodesChange, refreshNode } from './search.js';
@@ -273,7 +274,6 @@ async function freePath(dir, title) {
   }
   return `${dir}/${base}-${Date.now()}.md`;
 }
-const today = () => new Date().toISOString().slice(0, 10);
 const written = async (path) => { await refreshNode(path); await noteChange(path, 'added'); announce([path]); cache = null; return path; };
 const partYaml = (p) => `  - { key: ${JSON.stringify(p.key)}, kind: ${JSON.stringify(p.kind)}, label: ${JSON.stringify(p.label)}, label_de: ${JSON.stringify(p.label_de || p.label)}${p.unit ? `, unit: ${JSON.stringify(p.unit)}` : ''} }`;
 
