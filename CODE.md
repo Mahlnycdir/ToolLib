@@ -948,3 +948,10 @@ Tests: SY01 bis SY60 in `33-abgleich.mjs`.
 - **Schritte:** Haken, Licht, Löschen, Umbenennen, Schieben und Frist meinen einen Schritt über `stepRef` (`{ i, text }`), nicht nur über seine Nummer. Neue Stellen bitte auch so. Ist der Schritt weg, passiert nichts. Ein Haken setzt den Zustand, den der Kasten zeigt.
 - **autosync.js:** Nach der letzten Änderung hier vergehen 12 Sekunden, bevor von selbst abgeglichen wird (höchstens 2 Minuten, wenn immer weiter etwas kommt). Das gilt auch für den Blick jede Minute und beim Zurückkommen. Der Sync-Knopf wartet nicht.
 - **shell.js** `busyInMain`: Was ein Abgleich bringt, wird frühestens 1,5 Sekunden nach dem letzten Tipp gezeichnet.
+
+## 0.56.6 Textcursor in der Suchleiste am iPhone (29.12.)
+
+Tests: TC01 bis TC03 in `34-cursor.mjs`.
+
+- **Vermutete Ursache:** iOS zeichnet den Cursor selbst, an der Stelle, die Safari zuletzt gemeldet hat. Rutscht nur das Feld (Tastatur geht auf, die Leiste gleitet hoch), meldet Safari nichts neu, und der Cursor kann daneben stehen bleiben. Aus dem WebKit-Code gelesen, nicht am iPhone nachgestellt.
+- **shell.js** `settleCaret`: Bei offener Tastatur läuft 120 ms nach der letzten Bewegung eine leere Animation auf dem Feld mit dem Fokus. An ihrem Ende meldet Safari die Stelle neu. Gilt für alle Textfelder, nicht am Mac.

@@ -1105,6 +1105,13 @@ export function startShell(root) {
   let tallest = 0;
   let tallW = 0;
   const typing = () => { const a = document.activeElement; return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) && !/^(checkbox|radio|button|submit|range|color|file)$/.test(a.type || ''); };
+  // The iPhone draws the text cursor itself, where the field stood when it last asked. When only the field moves (the
+  // keyboard opens, the bar slides up), WebKit does not ask again, and the cursor can stay beside the line. It does ask
+  // when an animation on the field ends: so once all is still, an empty one runs on it, which changes nothing you see.
+  let caretTimer = 0;
+  function settleCaret() {
+    if (typing()) document.activeElement.animate?.([], { duration: 1 });
+  }
   function fitViewport() {
     const height = vv ? vv.height : window.innerHeight;
     if (window.innerWidth !== tallW) { tallW = window.innerWidth; tallest = 0; }
@@ -1119,6 +1126,8 @@ export function startShell(root) {
     if (keyboard !== fitted.kb) app.classList.toggle('kb-open', keyboard);
     fitted = { h, top, kb: keyboard };
     if (window.scrollY && !keyboard) window.scrollTo(0, 0);
+    clearTimeout(caretTimer);
+    if (keyboard) caretTimer = setTimeout(settleCaret, 120);
   }
   vv?.addEventListener('resize', fitViewport);
   vv?.addEventListener('scroll', fitViewport);
