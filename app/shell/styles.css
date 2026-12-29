@@ -2890,8 +2890,13 @@ html.calm *, html.calm *::before, html.calm *::after, html.calm body::before, ht
 @media (min-width: 760px) { .start-aside .bench-card { display: none; } }
 .start-board.arranging .widget { animation: loom-wiggle 0.45s ease-in-out infinite alternate; outline: 1px dashed var(--light-line); outline-offset: 3px; }
 .start-board.arranging .widget:nth-child(even) { animation-delay: -0.22s; }
-.start-board:not(.arranging) .widget-menu { opacity: 0; transition: opacity 0.15s; }
-.start-board:not(.arranging) .widget:hover .widget-menu, .start-board:not(.arranging) .widget-menu:focus-visible { opacity: 1; }
+/* 0.56.4: only with a mouse. On the iPhone a tap that lets a hidden button appear counts as pointing, not as a click:
+   the tick on the shopping list was lost. With a finger the menu is always there, a little quieter. */
+.start-board:not(.arranging) .widget-menu { opacity: 0.55; }
+@media (hover: hover) {
+  .start-board:not(.arranging) .widget-menu { opacity: 0; transition: opacity 0.15s; }
+  .start-board:not(.arranging) .widget:hover .widget-menu, .start-board:not(.arranging) .widget-menu:focus-visible { opacity: 1; }
+}
 .start-board.arranging .widget-head { cursor: grab; }
 .start-arrange.on { background: var(--light); border-color: var(--light); color: var(--light-ink); }
 .start-foot { margin-top: 18px; }
@@ -4826,6 +4831,8 @@ a.ar-use-tool { color: var(--fg); }
 .task-box.on { background: var(--accent); border-color: var(--accent); opacity: 1; }
 .task-box.on::after { content: ''; position: absolute; left: .3em; top: .08em; width: .3em; height: .55em; border: solid #fff; border-width: 0 .14em .14em 0; transform: rotate(45deg); }
 .task-box[tabindex] { cursor: pointer; }
+/* 0.56.4: room for the finger around the box; beside it a tap opens the text for writing */
+@media (pointer: coarse) { .task-box[tabindex]::before { content: ''; position: absolute; inset: -.42em -.6em -.42em -.8em; } }
 .task-box[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 li.task.done > .task-text { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
 .md ol > li.task > .task-box { position: relative; display: inline-block; left: 0; top: .16em; margin-right: .45em; }

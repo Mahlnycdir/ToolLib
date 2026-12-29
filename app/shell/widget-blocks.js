@@ -18,7 +18,7 @@ import { READY, paintAccent } from './modules.js';
 import { nodeByPath, searchNodes, onNodesChange } from '../services/search.js';
 import { BLOCKS, checkItems, checkText, cleanConfig } from '../services/widget-store.js';
 import { nodeHref, nodeTitle, typeLabel, typeTile } from './node-view.js';
-import { renderMarkdown } from './markdown.js';
+import { renderMarkdown, setTask } from './markdown.js';
 import { pickNode } from './link-ui.js';
 import { miniNet } from './net-view.js';
 import { dataBlockBody } from './collect-view.js';
@@ -82,8 +82,10 @@ const BODY = {
     let text = own.text;
     const back = own.restored ? draftLine(() => own.discard()) : null;
     const show = (...els) => box.replaceChildren(...(back?.isConnected || (back && !box.firstChild) ? [back] : []), ...els);
+    // 0.56.4: a tap on a box ticks it here too, as in a note
+    const onTask = (line, done) => { text = setTask(text, line, done); own.input(text); view(); own.save(); };
     const view = () => {
-      const shown = text.trim() ? renderMarkdown(text) : h('p', { class: 'muted small', text: t('block.note.empty') });
+      const shown = text.trim() ? renderMarkdown(text, { onTask }) : h('p', { class: 'muted small', text: t('block.note.empty') });
       const edit = h('button', { type: 'button', class: 'block-note-view', title: t('block.note.edit'), 'aria-label': t('block.note.edit') }, shown);
       edit.addEventListener('click', (e) => { if (!e.target.closest('a')) write(); });
       show(edit);

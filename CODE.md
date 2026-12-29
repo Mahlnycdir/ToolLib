@@ -929,3 +929,11 @@ Tests: Q12 bis Q14 in `09-filter.mjs`.
 
 - **styles.css:** `.cmd-results .sf-panel` hatte seit 0.53.1 eine Höchsthöhe, aber kein `overflow-y`. Mit vielen Themen lagen die Zeilen deshalb über den Treffern. Jetzt scrollt der Kasten, und `st.top` (filter-bar.js) hält die Stelle nach einem Tipp.
 - **Filter „Archiv“:** `archive` in `FACETS` (search-filter.js). Die Wahl ist die id einer Sammlung oder `*` für alles im Archiv. `valuesOf` kann nicht warten, deshalb gibt `knownCollections()` (archive.js) die zuletzt gelesenen Sammlungen; Öffnen des Filters liest sie neu. Vorgeschlagene Sammlungen zählen nicht.
+
+## 0.56.4 Listen abhaken (28.12.)
+
+Tests: HK01 bis HK41 in `32-listen.mjs`.
+
+- **styles.css:** Der Knopf ⋯ eines Widgets auf Heute war unsichtbar, bis die Maus darüber stand, auch am iPhone. Safari dort nimmt einen Tipp, der einen versteckten Knopf erscheinen lässt, als Zeigen statt als Klick, und der Haken kann verloren gehen. Verstecke Knöpfe deshalb nur unter `@media (hover: hover)`.
+- **Kästchen in Notizen:** `.task-box::before` gibt dem Finger Platz um den Kasten.
+- **widget-blocks.js:** Kästchen im Widget „Notiz“ haken jetzt ab (`onTask`), vorher waren sie nur gemalt.
