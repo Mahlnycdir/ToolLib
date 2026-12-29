@@ -23,6 +23,7 @@ export const ACCENTS = [
 // (module.<id>.name, module.<id>.desc), its view in VIEWS of shell.js and, if it creates something, an entry in
 // CREATORS of create.js; types: the kinds of nodes it shows, which take its colour.
 export const MODULES = [
+  { id: 'inbox', icon: 'inbox', accent: 'amber', types: [], keys: 'inbox eingang notizen notes zettel' },   // 0.58.0: notes without a project (inbox-view.js)
   { id: 'projects', icon: 'target', accent: 'violet', types: ['project', 'note', 'library', 'page', 'path', 'document'] },   // 0.15.0; pages since 0.16.0; paths (0.30.0) lead to projects
   // 0.29.0: the library to browse, four shelves: go on reading, your texts, documentations, papers and finds (shelf-view.js).
   // Its route is #/m/shelf: #/m/library stays the writing of a project (shell.js).

@@ -125,7 +125,7 @@ export function renderProjects(main, mod, { go }) {
       if (showDone) list.append(group(t('project.state.done'), done));
     }
     const loose = inbox();
-    if (loose.length) list.append(h('p', { class: 'muted small' }, t('inbox.waiting', { n: loose.length }), ' ', h('a', { href: '#/home', text: t('nav.home') })));
+    if (loose.length) list.append(h('p', { class: 'muted small' }, t('inbox.waiting', { n: loose.length }), ' ', h('a', { href: '#/m/inbox', text: t('inbox.open') })));
   }
   follow(onIndexChange, list, (s) => { if (!s.building) draw(); });
   follow(onFocusChange, list, () => { draw(); });
@@ -373,15 +373,40 @@ export async function renderProject(main, path, ctx) {
 }
 
 // ------------------------------------------------------------------ a note
+// 0.58.0: a card from a note, from the note itself and from the inbox. The note stays, the two are linked, and the card
+// joins the projects of the note.
+export async function cardFromNote(d, text, { go }) {
+  const values = await cardDialog({ text });
+  if (!values || !d) return false;
+  try {
+    const made = await createCard({ ...values, section: '', work: null, clipSlug: '' });
+    const slug = made.slice(made.lastIndexOf('/') + 1).replace(/\.md$/, '');
+    for (const p of projectsWith(d.slug)) await addToProject(p.path, [slug]);
+    await connect(d.slug, slug).catch(() => false);
+    toast(t('note.card.made', { title: values.title }), 'ok', 6000, { label: t('note.card.open'), run: () => go(nodeHref(made)) });
+    return true;
+  } catch { toast(t('reader.card.failed'), 'error', 5000); return false; }
+}
+// Deletes a note; a handwritten one takes its .ink file with it (Kladde's own way, without Undo). True when it is gone.
+export async function noteAway(d, { go, stay = false }) {
+  if (!d?.ink) return askDelete(d.path, { go, title: d.title || t('type.note'), stay });
+  if (!(await confirmDialog(t('note.delete'), t('note.delete.confirm'), { okLabel: t('note.delete'), danger: true }))) return false;
+  await (await import('../services/kladde-store.js')).deleteInkNote(d.path);
+  toast(t('note.deleted'), 'ok');
+  if (!stay) goBack(d.path, go);
+  return true;
+}
+
+// embedded (0.58.0): the note stands beside the list of the inbox: no way back, filing is above it, deleting stays there
 export async function renderNote(main, path, ctx) {
-  const { isCurrent, go } = ctx;
+  const { isCurrent, go, embedded = false } = ctx;
   main.dataset.view = 'note';
   const box = h('article', { class: 'node note-view' });
   main.append(box);
   let n;
   try { n = await loadNote(path); } catch { n = null; }
   if (!isCurrent()) return;
-  box.append(backButton(path, go));
+  if (!embedded) box.append(backButton(path, go));
   if (!n) { box.append(h('h1', { class: 'view-title', text: t('node.notFound') })); return; }
   const d = nodeByPath(path);
   const when = n.at ? new Date(n.at) : null;
@@ -481,16 +506,7 @@ export async function renderNote(main, path, ctx) {
     return text && sel.anchorNode && box.contains(sel.anchorNode) ? text : '';
   };
   const toCard = async (from = '') => {
-    const values = await cardDialog({ text: from || selected() || area.value });
-    if (!values || !d) return;
-    try {
-      const made = await createCard({ ...values, section: '', work: null, clipSlug: '' });
-      const slug = made.slice(made.lastIndexOf('/') + 1).replace(/\.md$/, '');
-      for (const p of inProjects) await addToProject(p.path, [slug]);
-      await connect(d.slug, slug).catch(() => false);
-      toast(t('note.card.made', { title: values.title }), 'ok', 6000, { label: t('note.card.open'), run: () => go(nodeHref(made)) });
-      go(nodeHref(path));
-    } catch { toast(t('reader.card.failed'), 'error', 5000); }
+    if (await cardFromNote(d, from || selected() || area.value, { go })) go(nodeHref(path));
   };
   // a small button beside what you select in the note
   const selBtn = h('button', { type: 'button', class: 'btn small primary note-sel-card', hidden: true }, iconEl('vars'), h('span', { text: t('note.selToCard') }));
@@ -508,15 +524,8 @@ export async function renderNote(main, path, ctx) {
     selBtn.style.top = `${r.bottom - b.top + 6}px`;
   };
   document.addEventListener('selectionchange', onSel);
-  // 0.35.1: a note goes like every other node: one question, out of its projects too, and "Undo" in the toast.
-  // A handwritten one takes its .ink file with it (Kladde's own way, without Undo).
-  const remove = async () => {
-    if (!d?.ink) { await askDelete(path, { go, title: n.title || t('type.note') }); return; }
-    if (!(await confirmDialog(t('note.delete'), t('note.delete.confirm'), { okLabel: t('note.delete'), danger: true }))) return;
-    await (await import('../services/kladde-store.js')).deleteInkNote(path);
-    toast(t('note.deleted'), 'ok');
-    goBack(path, go);
-  };
+  // 0.35.1: a note goes like every other node: one question, out of its projects too, and "Undo" in the toast
+  const remove = () => noteAway(d || { path, title: n.title }, { go, stay: embedded });
   const btn = (key, iconName, fn, cls = '') => h('button', { type: 'button', class: `btn small ${cls}`, onclick: fn }, iconEl(iconName), h('span', { text: t(key) }));
   // 0.40.4: the whole note to the clipboard, as you wrote it (Markdown)
   const copyAll = h('button', { type: 'button', class: 'btn small note-copy' }, iconEl('copy'), h('span', { text: t('note.copyAll') }));
@@ -533,7 +542,7 @@ export async function renderNote(main, path, ctx) {
   box.append(view, selBtn, tools, host, h('div', { class: 'btn-row note-actions' }, edit, dictate, copyAll, pdf, saved),
     h('h2', { text: t('note.then') }),
     h('div', { class: 'btn-row note-next' },
-      btn('note.toProject', 'target', file, 'note-file'),
+      embedded ? null : btn('note.toProject', 'target', file, 'note-file'),
       btn('note.toCard', 'vars', () => toCard(), 'note-card'),
       btn('note.toSnippet', 'code', () => newSnippet({ go, code: area.value, title: n.title }), 'note-snippet'),
       btn('note.toSearch', 'search', () => { queueSearch(n.title || area.value.slice(0, 80)); go('#/m/scraper'); }, 'note-search'),

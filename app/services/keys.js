@@ -15,6 +15,7 @@ export const ACTIONS = [
   { id: 'create', area: 'global', keys: ['N'] },
   { id: 'help', area: 'global', keys: ['?'] },
   { id: 'go.home', area: 'global', keys: ['Alt+H'] },
+  { id: 'go.inbox', area: 'global', keys: ['Alt+I'] },          // 0.58.0
   { id: 'go.projects', area: 'global', keys: ['Alt+P'] },
   { id: 'go.write', area: 'global', keys: ['Alt+W'] },
   { id: 'go.research', area: 'global', keys: ['Alt+R'] },

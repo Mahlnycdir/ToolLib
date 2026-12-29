@@ -5,6 +5,8 @@
 // this device after asking once). Escape throws it away.
 //
 //   dictateButton({ session, project })   session() → { show(firm, moving), end(text), cancel() } (md-editor dictate)
+//   0.58.0, for the bar of a quick note: time(clock) shows the time itself (the button then only says "Stop"), stopping()
+//   is told as soon as you end the take, before its last words are there
 //
 // For Python readers: one button with a small state machine (idle → recording → writing → idle).
 import { h, toast, confirmDialog, loadPref, savePref } from '../services/ui.js';
@@ -56,7 +58,9 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
     const s = ses;
     rec = null; live = null; ses = null;
     idle();
+    s?.stopping?.();
     busy = true;
+    btn.classList.add('writing');
     btn.disabled = true;
     label.textContent = t('loom.writing');
     try {
@@ -76,6 +80,7 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
       if (text) s.end(text); else s.cancel();
     } catch (e) { console.warn('dictate', e); s?.cancel(); toast(t('loom.mic.failed', { error: e?.name || 'stop' }), 'error', 5000); }
     busy = false;
+    btn.classList.remove('writing');
     btn.disabled = false;
     label.textContent = t('dictate');
   }
@@ -93,7 +98,7 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
       if (rec !== r) return;
       // 0.37.2: the note or page closed while you dictate: the microphone stops, the take is thrown away
       if (!btn.isConnected) { onKey({ key: 'Escape', preventDefault() {}, stopPropagation() {} }); return; }
-      label.textContent = t('dictate.on', { time: clock(r.seconds()) });
+      if (s.time) { label.textContent = t('dictate.stop'); s.time(clock(r.seconds())); } else label.textContent = t('dictate.on', { time: clock(r.seconds()) });
       if (r.instant) btn.style.setProperty('--level', String(Math.max(0, 0.8 - r.silence() * 0.8).toFixed(2)));
       if (r.seconds() >= MAX_SECONDS || (r.instant && live?.broken)) stop();
     }, 250);

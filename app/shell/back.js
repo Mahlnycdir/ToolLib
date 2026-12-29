@@ -6,13 +6,15 @@ import { h } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t } from '../i18n/i18n.js';
 import { nodeByPath } from '../services/search.js';
+import { inbox } from '../services/notes.js';
 import { titleOf } from '../services/nodes.js';
 import { moduleById, moduleOfType } from './modules.js';
 import { getLang } from '../i18n/i18n.js';
 
 // the tool a file belongs to ('shell' when none does)
 export function toolOfPath(path) {
-  if (path.startsWith('projects/') || path.startsWith('notes/')) return 'projects';
+  if (path.startsWith('projects/')) return 'projects';
+  if (path.startsWith('notes/')) return inbox().some((d) => d.path === path) ? 'inbox' : 'projects';   // 0.58.0
   if (path.startsWith('archive/')) return 'archive';
   return moduleOfType(nodeByPath(path)?.type);
 }

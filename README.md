@@ -600,6 +600,15 @@ Toollib heißt jetzt **Loom** und sieht aus wie der gewählte Entwurf (J5, „Wa
 
 Seit 0.53.1: Solange „Laut denken“ an ist, trägt der Loom-Knopf einen Punkt, auch bei geschlossenem Gespräch. Nach drei Stunden ohne neue Zeile geht es von selbst aus. Ein Foto bei „Notiz dazu“ hängt an der Karte.
 
+## Inbox (0.58.0)
+
+„Inbox“ steht in der Leiste gleich unter Heute, am iPhone zwischen Heute und Projekte. Die Recherche liegt am iPhone jetzt unter Mehr, bei den Werkzeugen.
+
+- **Schreiben und diktieren:** Die Leiste wächst mit dem Text, bis höchstens ein Drittel der sichtbaren Höhe. „Stopp“ beendet das Diktat und lässt den Text stehen, „Speichern“ beendet und speichert. Tippst du in den Text, schreibst du von Hand weiter. Am Mac speichert Enter, Umschalt+Enter macht eine neue Zeile; am iPhone macht Return eine neue Zeile.
+- **Offen und Alle Notizen:** Offen sind Notizen ohne Projekt. Mit dem Zielkreis legst du eine ab, ⋯ zeigt alles Weitere.
+- **Schnelle Notiz:** Das Widget auf Heute ist nur noch die Leiste.
+- **Taste:** Alt+I.
+
 ## Zurück und Übersicht (0.56.2)
 
 - **Zurück sagt, wohin es geht** („‹ Regal“, „‹ Heute“). Nach einem Neustart führt es in die Übersicht des Werkzeugs, zu dem die Seite gehört.

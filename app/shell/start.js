@@ -4,7 +4,7 @@
 // kept in start.md in your knowledge (start-store.js), so the Mac and the iPhone show the same:
 //   pult      the control panel: the projects in focus, priority 1 open (pult.js)
 //   resume    where you left off
-//   inbox     quick notes and what waits in the inbox
+//   inbox     the bar for a quick note (0.58.0: the notes themselves are on the page Inbox)
 //   projects  your other projects
 //   tools     your tools
 //   and building blocks you put together (a list from a search, a note, a checklist, links, a piece of the network,
@@ -22,14 +22,13 @@ import { forestStage } from './forest-scene.js';
 import { h, toast, savePref, loadPref, redrawInPlace } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
+import { captureBar } from './capture-bar.js';
 import { PLANNED, READY, paintAccent } from './modules.js';
 import { indexState, nodeByPath } from '../services/search.js';
 import { isConfigured, knowledgeStats, syncState } from '../services/sync.js';
 import { isStandalone, platform } from '../services/pwa.js';
 import { focusList, focusProject, onFocusChange, projects, setFocus } from '../services/projects.js';
 import { focusRows, openFocusSheet } from './focus-ui.js';
-import { capture, inbox } from '../services/notes.js';
-import { dictateButton } from './dictate.js';
 import { trail } from '../services/trail.js';
 import { newBlockId } from '../services/widget-store.js';
 import {
@@ -50,7 +49,7 @@ import { deadlinesWidget } from './deadlines.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 const originalOf = (copy) => copy.replace(/\.conflict-[a-z0-9-]+(\.[^./]+)?$/, '$1');
-const ICON = { due: 'calendar', pult: 'target', resume: 'history', inbox: 'inbox', projects: 'folder', tools: 'blocks', focus: 'target', loom: 'sparkle', problem: 'route', step: 'play', themes: 'sparkle', bench: 'edit', grow: 'leaf', forest: 'leaf' };
+const ICON = { due: 'calendar', pult: 'target', resume: 'history', inbox: 'edit', projects: 'folder', tools: 'blocks', focus: 'target', loom: 'sparkle', problem: 'route', step: 'play', themes: 'sparkle', bench: 'edit', grow: 'leaf', forest: 'leaf' };
 // widgets that bring their own surface (no frame; the head shows only while you arrange)
 const BARE = new Set(['focus', 'loom', 'problem', 'step', 'themes', 'bench']);
 
@@ -127,10 +126,15 @@ export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
   if (cachedStart()) draw(cachedStart());
   loadStart().then((s) => { if (board.isConnected) { draw(s); tellNewOrder(s); addDeadlinesOnce(s); } });
   // while you type in a widget the board waits, so the field keeps its text and its focus; it catches up when you leave it
+  // nor while you dictate (0.58.0): the end of a take is no event of the board, so it looks again every second until then
   let waiting = false;
+  let again = 0;
   const catchUp = () => {
+    clearTimeout(again);
     if (ownSaves || !cachedStart()) return;   // a widget is saving: onOwnSaved comes back here
-    waiting = board.contains(document.activeElement) && document.activeElement.matches('input:not([type="checkbox"]), textarea');
+    const speaking = !!board.querySelector('.dictate-btn.on, .dictate-btn.writing');
+    waiting = speaking || (board.contains(document.activeElement) && document.activeElement.matches('input:not([type="checkbox"]), textarea'));
+    if (speaking) again = setTimeout(() => { if (board.isConnected) catchUp(); }, 1000);
     if (!waiting) draw(cachedStart());
   };
   follow(onStartChange, board, catchUp);
@@ -337,54 +341,8 @@ const OWN = {
     })), shelf);
   },
 
-  // a quick note, and what waits in the inbox
-  inbox({ ready }) {
-    const lang = getLang();
-    const box = h('div', { class: 'start-inbox' });
-    const list = h('div', { class: 'inbox-notes' });
-    // the field and the microphone stay while the list below is drawn again (a take in progress goes on)
-    const quick = h('input', { class: 'field quick-note', type: 'text', placeholder: t('start.inbox.quick'), 'aria-label': t('start.inbox.quick'), enterkeyhint: 'done' });
-    quick.addEventListener('keydown', async (e) => {
-      if (e.key !== 'Enter' || !quick.value.trim()) return;
-      e.preventDefault();
-      try { await capture(quick.value, { inbox: true }); quick.value = ''; draw(); quick.focus(); } catch { toast(t('create.failed'), 'error', 5000); }
-    });
-    // 0.46 (ENTE: "noch eine Diktierfunktion"): speak a note into the inbox; what you say shows in the field while you
-    // speak and becomes a note when you tap again (with what you had typed before it)
-    const mic = dictateButton({ cls: 'btn small inbox-mic', session: () => {
-      const before = quick.value.trim();
-      const join = (x) => [before, String(x || '').trim()].filter(Boolean).join(' ');
-      box.classList.add('dictating');
-      const done = () => box.classList.remove('dictating');
-      return {
-        show: (firm, moving) => { quick.value = join(`${firm || ''} ${moving || ''}`); },
-        end: async (x) => {
-          done();
-          const text = join(x);
-          quick.value = '';
-          if (!text) return;
-          try {
-            const made = await capture(text, { inbox: true });
-            toast(t('start.inbox.dictated'), 'ok', 6000, { label: t('note.card.open'), run: () => { location.hash = nodeHref(made); } });
-            draw();
-          } catch { quick.value = text; toast(t('create.failed'), 'error', 5000); }
-        },
-        cancel: () => { done(); quick.value = before; },
-      };
-    } });
-    box.append(h('div', { class: 'inbox-row' }, quick, mic), list);
-    const draw = () => {
-      const notes = ready ? inbox() : [];
-      list.replaceChildren(...[
-        notes.length ? h('p', { class: 'muted small inbox-count', text: t('start.inbox.count', { n: notes.length }) }) : null,
-        notes.length ? h('ul', { class: 'inbox-list' }, notes.slice(0, 5).map((n) => h('li', {}, h('a', { class: 'inbox-item', href: nodeHref(n.path) }, h('span', { class: 'inbox-title', text: nodeTitle(n, lang) }),
-          h('span', { class: 'muted small', text: n.at ? formatTime(new Date(n.at).getTime()) : '' })))))
-          : h('p', { class: 'muted small', text: t('start.inbox.none') }),
-        notes.length > 5 ? h('p', { class: 'muted small', text: t('start.inbox.more', { n: notes.length - 5 }) }) : null].filter(Boolean));
-    };
-    draw();
-    return box;
-  },
+  // 0.58.0 (ENTE 29.12.): only the bar to write or speak a note into the inbox; the notes have their own page
+  inbox: () => h('div', { class: 'start-inbox' }, captureBar()),
 
   // your other projects (the ones not in the control panel)
   projects({ s }) {

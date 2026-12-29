@@ -84,7 +84,9 @@ export async function restore(id) {
   for (const f of e.files) if (await exists(`${KNOWLEDGE}/${f.path}`)) throw new RestoreError('taken', f.path);
   for (const f of e.files) await writeFile(`${KNOWLEDGE}/${f.path}`, f.text);
   const nodes = e.files.filter((f) => isNodeFile(f.path)).map((f) => f.path);
-  for (const p of nodes) await refreshNode(p);
+  // 0.58.0: back where it stood, not into the project in focus (a note of the inbox ended up there)
+  const { skipAutoLink } = await import('./projects.js');
+  for (const p of nodes) { skipAutoLink(p); await refreshNode(p); }
   await noteChanges(e.files.map((f) => [f.path, 'added']));
   await putBack(e.places || {}, e.files);
   await removeFile(`${KNOWLEDGE}/${entryPath(e.id)}`);

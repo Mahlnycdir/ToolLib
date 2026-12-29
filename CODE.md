@@ -966,3 +966,15 @@ Tests: TC01 bis TC03 in `34-cursor.mjs`.
 - **OERSI** will wissen, welches Programm fragt, das kann ein Browser nicht sagen: nur über Holer oder Mac-Helfer. Deutsches Material steht vorn.
 - **openstax.js** (neu): OpenStax hat keine Suche. Die Bücherliste kommt alle 14 Tage und liegt im Cache `loom-openstax`, gesucht wird auf dem Gerät.
 - **DNB:** SRU ohne Schlüssel, `location=onlinefree and catalog=dnb.hss`, erst im Titel (`TIT`), dann überall (`WOE`). Klammern in der Suche sind dort Syntax und werden entfernt.
+
+## 0.58.0 Inbox als eigene Seite (29.12.)
+
+Tests: IB01 bis IB44 in `35-inbox.cjs`.
+
+- **capture-bar.js (neu):** die Leiste zum Schreiben und Diktieren, dieselbe auf der Inbox und im Widget „Schnelle Notiz“. Sie wächst mit dem Text bis 6 Zeilen (Finger) oder 8 (Maus), nie über ein Drittel der sichtbaren Höhe, danach rollt der Text. Angefangenes liegt als Entwurf `inbox#new` in drafts.js.
+- **inbox-view.js (neu):** die Seite `#/m/inbox`: Offen und Alle Notizen, nach Tagen, Suche, Ablegen mit Rückgängig. Ab 1100 px steht die Notiz daneben (`renderNote` mit `embedded: true`), klebt oben und rollt selbst.
+- **shell.js:** Inbox nach Heute, mit Zahl. Am iPhone Heute, Inbox, Projekte, Library, Mehr; die Recherche liegt unter Mehr. Alt+I führt hin, Alt+1 bis 9 zählen wie vorher.
+- **back.js:** Eine Notiz ohne Projekt gehört zur Inbox, eine Notiz im Projekt wie bisher zu Projekte.
+- **dictate.js:** Die Sitzung hat `time` (Knopf „Stopp“ mit Zeit daneben) und `stopping()`.
+- **start.js:** Heute zeichnet nicht neu, solange du diktierst (`catchUp`), und holt es nach, sobald das Diktat zu Ende ist.
+- **trash.js:** Rückgängig nach dem Löschen legte eine Inbox-Notiz ins Projekt im Fokus, weil sie als neu galt (schon vor dieser Version). `restore` ruft jetzt `skipAutoLink`.

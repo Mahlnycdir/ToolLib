@@ -173,7 +173,7 @@ export function suggestions({ max = 1, dismissed = [], project = '', skipNext = 
     if (step) out.push({ key: `wait:${p.path}:${step.text}`, text: step.text, why: 'wait', whyArg: p.title, chip: { label: 'open', act: 'open', arg: p.path } });
   }
   const box = project ? [] : inbox();
-  if (box.length) out.push({ key: `inbox:${box.length}`, text: String(box.length), why: 'inbox', chip: { label: 'open', act: 'open', arg: box[0].path } });
+  if (box.length) out.push({ key: `inbox:${box.length}`, text: String(box.length), why: 'inbox', chip: { label: 'open', act: 'open', arg: '#/m/inbox' } });
   for (const x of project ? [] : pathsInProgress().slice(0, 1)) {
     const states = stepStates(x.node);
     out.push({ key: `path:${x.node.path}`, text: x.node.title, why: 'path', whyArg: `${doneCount(states)}/${x.node.pathSteps.length}`, chip: { label: 'go', act: 'open', arg: x.node.path } });

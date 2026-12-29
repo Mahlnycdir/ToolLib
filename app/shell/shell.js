@@ -3,7 +3,8 @@
 // #/new (a new snippet of yours), #/edit/<path> (change one of yours) and #/src/<path> (any node as it is written).
 // Since 0.15.0 the shell is built around one way of working: Start says where to begin, a project in focus takes in
 // whatever you create, "+" creates anything from anywhere, and every node shows what it belongs to.
-import { onLongPress } from './back.js';
+import { onLongPress, toolOfPath } from './back.js';
+import { renderInbox } from './inbox-view.js';
 import { h, toast, modal, closeTopModal } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang, setLang, onLangChange } from '../i18n/i18n.js';
@@ -23,7 +24,7 @@ import { appearance, onThemeChange, setAppearance, shownTheme } from '../service
 import { applyUpdate, checkForUpdate, onPwaChange, pwaState } from '../services/pwa.js';
 import { isConfigured, onSyncChange, phaseText, refreshPending, syncKnowledge, syncState } from '../services/sync.js';
 import { bind, matches, keyTitle, withKeys, formatKeys, helpRows, onKeysChange, hasKeyboard } from '../services/keys.js';
-import { bestProblem, buildIndex, updateIndex, searchScope, indexState, nodeByPath, onIndexChange, refreshNode, searchDetailed, rememberPick } from '../services/search.js';
+import { bestProblem, buildIndex, updateIndex, searchScope, indexState, nodeByPath, onIndexChange, onNodesChange, refreshNode, searchDetailed, rememberPick } from '../services/search.js';
 import { searchNote } from './search-note.js';
 import { renderFormulary } from './formulary.js';
 import { copyWithToast, nodeHref, nodeLead, nodeTitle, recentPaths, renderCheatsheet, renderNode, typeAccent, typeIcon, typeLabel } from './node-view.js';
@@ -46,7 +47,7 @@ import { paintProject, renderNote, renderProject, renderProjects } from './proje
 import { openProjectDrawer } from './project-board.js';
 import { CREATORS, createMenu } from './create.js';
 import { focusProject, onFocusChange, projects, startAutoLink } from '../services/projects.js';
-import { capture } from '../services/notes.js';
+import { capture, inbox } from '../services/notes.js';
 import { mark } from '../services/trail.js';
 import { benchStrip, loomMark, openTabs } from './loom.js';
 import { toggleTalk } from './loom-talk.js';
@@ -59,6 +60,7 @@ import { draggable, dropZone } from './drag.js';
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 // The view of every tool that has one. A new tool: one line here and one in MODULES (modules.js).
 const VIEWS = {
+  inbox: (main, mod, ctx) => renderInbox(main, mod, ctx),   // 0.58.0: every note without a project, and all notes
   projects: (main, mod, ctx) => renderProjects(main, mod, ctx),
   cheatsheet: (main, mod, ctx) => renderCheatsheet(main, mod, ctx),
   formulary: (main, mod) => renderFormulary(main, mod),
@@ -392,7 +394,7 @@ export function startShell(root) {
   // 0.39.0: the group "Wissen" became the archive. 0.39.1 (ENTE: "Die extra Shortcuts an der Seite für die Snippets und
   // Formeln können weg … wird das schnell zu viel"): only the overview and the network; formulary, cheatsheet and every
   // other collection open from the overview (inArchive in modules.js keeps them out of the rail)
-  const RAIL_GROUPS = [['work', ['projects', 'shelf']], ['know', ['archive', 'net']], ['tools', ['scraper', 'kobra', 'kladde', 'workshop', 'online', 'garden']]];
+  const RAIL_GROUPS = [['work', ['inbox', 'projects', 'shelf']], ['know', ['archive', 'net']], ['tools', ['scraper', 'kobra', 'kladde', 'workshop', 'online', 'garden']]];
   function railButton({ id, iconName, label, active, onclick, accentId }) {
     const tile = iconEl(iconName, 'tile');
     paintAccent(tile, accentId);
@@ -400,7 +402,7 @@ export function startShell(root) {
     const short = t(`rail.${id}`) === `rail.${id}` ? label : t(`rail.${id}`);
     const b = h('button', { type: 'button', class: `rail-btn${active ? ' active' : ''}`, 'aria-label': label, title: label, 'aria-current': active ? 'page' : null, dataset: { id }, onclick },
       tile, h('span', { class: 'rail-label', text: label }), h('span', { class: 'rail-short', 'aria-hidden': 'true', text: short }));
-    const action = { home: 'go.home', projects: 'go.projects', scraper: 'go.research', settings: 'go.settings', net: 'go.net' }[id];
+    const action = { home: 'go.home', inbox: 'go.inbox', projects: 'go.projects', scraper: 'go.research', settings: 'go.settings', net: 'go.net' }[id];
     if (action) keyTitle(b, label, action);
     return b;
   }
@@ -408,10 +410,12 @@ export function startShell(root) {
   // 0.47.2 (ENTE 10.12.: "Irgendwie soll der Weg genau gespeichert sein … Wenn ich zweimal auf ein Tool klicke, dann
   // möchte ich im Hauptfenster des Tools landen, alles andere wird erstmal so gelassen und kann wieder aufgerufen
   // werden"): the last address per tool (a node counts for the tool it belongs to), kept on this device.
-  const toolOfRoute = (route) => (route.kind === 'module' ? route.mod.id : route.kind === 'node' ? (route.path.startsWith('projects/') || route.path.startsWith('notes/') ? 'projects' : typeAccent(nodeByPath(route.path)?.type)) : route.kind === 'write' ? 'projects' : '');
+  const toolOfRoute = (route) => (route.kind === 'module' ? route.mod.id : route.kind === 'node' ? toolOfNode(route.path) : route.kind === 'write' ? 'projects' : '');
+  // 0.58.0: a note without a project belongs to the inbox
+  const toolOfNode = (path) => (path.startsWith('projects/') || path.startsWith('notes/') ? toolOfPath(path) : typeAccent(nodeByPath(path)?.type));
   function notePlace(route) {
     const tool = toolOfRoute(route);
-    if (!tool || tool === 'shell' || !location.hash.startsWith('#/')) return;
+    if (!tool || tool === 'shell' || tool === 'inbox' || !location.hash.startsWith('#/')) return;
     const all = loadPref('rail.last', {}) || {};
     if (all[tool] === location.hash) return;
     all[tool] = location.hash;
@@ -441,13 +445,28 @@ export function startShell(root) {
     if (location.hash === `#/m/${id}`) render(); else go(`#/m/${id}`);
   }
 
+  // 0.58.0: how many notes wait in the inbox, small on its button (module bar and the bar of the phone)
+  function withCount(b) {
+    b.append(h('span', { class: 'nav-count', 'aria-hidden': 'true' }));
+    b.dataset.count = '1';
+    showCount(b);
+  }
+  function showCount(b, n = indexState().ready ? inbox().length : 0) {
+    const el = b.querySelector('.nav-count');
+    el.hidden = !n;
+    el.textContent = n > 99 ? '99+' : String(n);
+    b.setAttribute('aria-label', n ? `${t('module.inbox.name')}, ${t('start.inbox.count', { n })}` : t('module.inbox.name'));
+  }
+  const showCounts = () => { const n = indexState().ready ? inbox().length : 0; for (const b of app.querySelectorAll('[data-count]')) showCount(b, n); };
+  onNodesChange(showCounts);
+
   function renderRail(route = currentRoute()) {
     rail.replaceChildren();
     rail.append(h('button', { type: 'button', class: 'brand', 'aria-label': t('nav.home'), title: t('nav.home'), onclick: () => go('#/home') },
       h('span', { class: 'brand-loom' }, loomMark(26)), h('span', { class: 'brand-name', text: t('app.name') })));
     // 0.36.1 (Ordnung): the tools in three groups, each with a small name: work, knowledge, tools
     const list = h('div', { class: 'rail-modules' });
-    const nodeModule = route.kind === 'node' ? (route.path.startsWith('projects/') || route.path.startsWith('notes/') ? 'projects' : typeAccent(nodeByPath(route.path)?.type)) : '';
+    const nodeModule = route.kind === 'node' ? toolOfNode(route.path) : '';
     const home = railButton({ id: 'home', iconName: 'home', label: t('nav.home'), active: route.kind === 'home', accentId: 'shell', onclick: () => go('#/home') });
     const placed = new Set();
     RAIL_GROUPS.forEach(([gid, ids], gi) => {
@@ -464,7 +483,8 @@ export function startShell(root) {
         // 0.39.1: under the heading "Archiv" the button is called "Übersicht" (beside "Netz")
         // 0.47.2 (ENTE 10.12.): a tool opens where you last were in it; a double-click opens its main window (the
         // last place stays and comes back with the next single click from elsewhere)
-        const b = railButton({ id: m.id, iconName: m.icon, label: m.id === 'archive' ? t('rail.archive') : t(`module.${m.id}.name`), active, accentId: m.id, onclick: () => (m.href ? location.assign(m.href) : (active ? go(`#/m/${m.id}`) : openTool(m.id))) });
+        const b = railButton({ id: m.id, iconName: m.icon, label: m.id === 'archive' ? t('rail.archive') : t(`module.${m.id}.name`), active, accentId: m.id, onclick: () => (m.href ? location.assign(m.href) : (active || m.id === 'inbox' ? go(`#/m/${m.id}`) : openTool(m.id))) });
+        if (m.id === 'inbox') withCount(b);
         if (!m.href) { b.addEventListener('dblclick', () => toolHome(m.id)); onLongPress(b, () => toolHome(m.id)); }
         list.append(b);
       }
@@ -661,8 +681,11 @@ export function startShell(root) {
 
   // Hits from the knowledge come first; a command with a word that starts with the query moves to the top.
   // Where a jump leads (0.15.1): Start and every tool, in the order of the module bar. Alt+1 … Alt+9 go there too.
+  // 0.58.0: the inbox stands second but has no number (Alt+I), so every number leads where it always did
   const jumps = () => [{ id: 'home', icon: 'home', accent: 'shell', label: t('nav.home'), run: () => go('#/home') },
-    ...READY.map((m) => ({ id: m.id, icon: m.icon, accent: m.id, label: t(`rail.${m.id}`) === `rail.${m.id}` ? t(`module.${m.id}.name`) : t(`rail.${m.id}`), run: () => { if (m.href) location.href = m.href; else go(`#/m/${m.id}`); } }))];
+    ...[...READY].sort((a, b) => (b.id === 'inbox') - (a.id === 'inbox')).map((m) => ({ id: m.id, icon: m.icon, accent: m.id, label: t(`rail.${m.id}`) === `rail.${m.id}` ? t(`module.${m.id}.name`) : t(`rail.${m.id}`), run: () => { if (m.href) location.href = m.href; else go(`#/m/${m.id}`); } }))];
+
+  const numbered = () => jumps().filter((j) => j.id !== 'inbox');
 
   let lastNote = null;
   // 0.52.0: the filter of every search, on top of the list; a tap keeps the field focused and the list where it is
@@ -679,7 +702,7 @@ export function startShell(root) {
       const focus = focusProject();
       const mine = projects().filter((p) => p.state === 'active').sort((a, b) => (b.path === focus?.path) - (a.path === focus?.path)).slice(0, 4);
       return [
-        ...jumps().map((j, i) => ({ ...j, jump: true, hint: i < 9 ? String(i + 1) : '' })),
+        ...jumps().map((j) => ({ ...j, jump: true, hint: (/^[1-9]$/.exec(String(numbered().findIndex((x) => x.id === j.id) + 1)) || [''])[0] })),
         ...mine.map((p) => ({ project: p, label: p.title, detail: p.steps?.next ? `${t('project.next')} ${p.steps.next}` : p.goal, icon: 'target', accent: 'projects', run: () => go(nodeHref(p.path)) })),
         ...recentPaths().map(nodeByPath).filter((d) => d && d.type !== 'project').slice(0, 5).map((d) => ({ node: d, label: nodeTitle(d, lang), detail: typeLabel(d.type), icon: typeIcon(d.type), accent: typeAccent(d.type), run: () => go(nodeHref(d.path)) })),
       ];
@@ -913,6 +936,7 @@ export function startShell(root) {
     // 0.48.1.1: "?" opens the line with everything it can do; the list of keys is a button there
     help: () => { if (document.querySelector('.modal-backdrop, .sheet-backdrop')) return false; helpMode = true; input.focus(); showResults(); },
     'go.home': () => go('#/home'),
+    'go.inbox': () => go('#/m/inbox'),
     'go.projects': () => go('#/m/projects'),
     'go.write': () => go('#/m/library'),
     'go.research': () => go('#/m/scraper'),
@@ -935,7 +959,7 @@ export function startShell(root) {
     if (e.altKey && !e.metaKey && !e.ctrlKey && /^Digit[1-9]$/.test(e.code)) {
       // On a Mac, Option+digit types signs ([ ] | \ { } on a German keyboard). While you type, the sign wins over the jump.
       if (typing && !/^[1-9]$/.test(e.key)) return;
-      const j = jumps()[Number(e.code.slice(5)) - 1];
+      const j = numbered()[Number(e.code.slice(5)) - 1];
       if (j) { e.preventDefault(); hideResults(); input.blur(); j.run(); }
     }
     // Escape closes the top dialog or sheet. In a text field it is left to the field (it may clear it), except in a
@@ -1028,7 +1052,7 @@ export function startShell(root) {
   let tappedAt = 0;
   main.addEventListener('pointerdown', () => { tappedAt = Date.now(); }, true);
   const busyInMain = () => Date.now() - tappedAt < 1500 || typingInMain() || !!document.querySelector('.modal-backdrop, .sheet-backdrop')
-    || document.body.classList.contains('pc-full-open') || !!main.querySelector('.dictate-btn.on')
+    || document.body.classList.contains('pc-full-open') || !!main.querySelector('.dictate-btn.on, .dictate-btn.writing')
     || (main.contains(document.activeElement) && !!document.activeElement.closest('[contenteditable="true"], .cm-editor'));
 
   // ---------------------------------------------------------------- status bar
@@ -1068,12 +1092,14 @@ export function startShell(root) {
   function renderTabbar(route = currentRoute()) {
     const item = (id, iconName, label, on, onclick) => h('button', { type: 'button', class: on ? 'on' : '', 'aria-current': on ? 'page' : null, dataset: { id }, onclick }, iconEl(iconName), h('span', { text: label }));
     const isProject = route.kind === 'node' && nodeByPath(route.path)?.type === 'project';
+    // 0.58.0 (ENTE 29.12.): Heute, Inbox, Projekte, Library; research is with the other tools behind "More"
+    const box = item('inbox', 'inbox', t('module.inbox.name'), (route.kind === 'module' && route.mod.id === 'inbox') || (route.kind === 'node' && toolOfNode(route.path) === 'inbox'), () => go('#/m/inbox'));
+    withCount(box);
     tabbar.replaceChildren(
       item('home', 'home', t('nav.home'), route.kind === 'home', () => go('#/home')),
+      box,
       item('projects', 'target', t('module.projects.name'), (route.kind === 'module' && route.mod.id === 'projects') || isProject, () => go('#/m/projects')),
       item('shelf', 'shelf', t('module.shelf.name'), route.kind === 'module' && route.mod.id === 'shelf', () => go('#/m/shelf')),
-      // 0.36.1: research has its own place at the bottom, the rest behind "More"
-      item('scraper', 'globe', t('module.scraper.name'), (route.kind === 'module' && route.mod.id === 'scraper'), () => go('#/m/scraper')),
       item('tools', 'more', t('tabbar.more'), false, () => setDrawer(true)));
     tabbar.setAttribute('aria-label', t('tabbar.label'));
   }
