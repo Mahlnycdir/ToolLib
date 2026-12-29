@@ -4,7 +4,7 @@
 // collect; a run through a website and the PDF inbox of the Mac are one entry each. On the iPhone the list and what
 // you picked take turns. "Read" turns the whole window into the reader; "Own window" opens it alone (?solo=1).
 // 0.35.0 "Recherche neu" (design board R): four tasks as tiles on top, each with one sentence, and one surface each:
-//   Suchen         papers, books and the nLab in eight sources (or learning a subject): the sources as dots with their hits,
+//   Suchen         papers, books and the nLab in ten sources (or learning a subject): the sources as dots with their hits,
 //                  "nur freie Volltexte", merged hits with marks (free, cited n×, kept), on the right the work with
 //                  Lesen · Behalten · Karte daraus and what it already hangs on
 //   Lesen          an address, an arXiv id or a DOI straight into the reader (Wikipedia, Wikibooks, arXiv with all
@@ -129,7 +129,7 @@ export function errorText(id, code, status = '') {
   return (text !== own ? text : t(`research.err.${code}`, { status: status || '' })).replace(/\s+/g, ' ').trim();
 }
 export const versionLabel = (v) => `${t(nlabTitle(v.url) ? 'nlab.page' : KIND_LABEL[v.kind] || KIND_LABEL.other)} · ${t(v.free ? 'research.free' : 'research.paid')}`;
-const LEARN_ICON = { overview: 'globe', intro: 'sparkle', books: 'book', courses: 'list', practice: 'code', web: 'search' };
+const LEARN_ICON = { overview: 'globe', intro: 'sparkle', books: 'book', courses: 'list', practice: 'code', questions: 'comment', web: 'search' };
 const authorLine = (a, n = 3) => (a.length > n ? `${a.slice(0, n).join(', ')} ${t('research.etal')}` : a.join(', '));
 const currentFolder = () => folders().find((f) => f.path === st.folder) || null;
 const workOf = (w) => st.extra.get(w.key) || w;
@@ -216,7 +216,7 @@ export function renderResearch(main) {
   const form = h('form', { class: 'rs-search', role: 'search' }, input, go);
   form.addEventListener('submit', (e) => { e.preventDefault(); run(input.value); input.blur(); });
   // Learn or papers (0.15.1): learning asks for overviews, introductions, books, courses and code; papers asks the
-  // eight sources. The choice stays; switching runs the same words in the other way.
+  // paper sources. The choice stays; switching runs the same words in the other way.
   const modes = h('div', { class: 'segmented small rs-mode', role: 'group', 'aria-label': t('research.mode') });
   const drawModes = () => modes.replaceChildren(...['learn', 'papers'].map((m) => {
     const b = h('button', { type: 'button', class: st.mode === m ? 'on' : '', 'aria-pressed': String(st.mode === m), dataset: { mode: m } }, iconEl(m === 'learn' ? 'sparkle' : 'file'), h('span', { text: t(`research.mode.${m}`) }));
@@ -1350,7 +1350,7 @@ function run(raw, { words = false, keep = false } = {}) {
 
 // The same words on the web, when the Mac helper has SearXNG (0.14.4).
 async function searchWeb(q) {
-  if (!(await helperReady()) || !canWebSearch() || parseQuery(q).kind !== 'text') return;
+  if (!sourceOn('web') || !(await helperReady()) || !canWebSearch() || parseQuery(q).kind !== 'text') return;   // sourceOn: 0.57.0
   st.web = { query: q, state: 'busy', results: [] };
   if (view?.root.isConnected) view.drawList();
   try {

@@ -955,3 +955,14 @@ Tests: TC01 bis TC03 in `34-cursor.mjs`.
 
 - **Vermutete Ursache:** iOS zeichnet den Cursor selbst, an der Stelle, die Safari zuletzt gemeldet hat. Rutscht nur das Feld (Tastatur geht auf, die Leiste gleitet hoch), meldet Safari nichts neu, und der Cursor kann daneben stehen bleiben. Aus dem WebKit-Code gelesen, nicht am iPhone nachgestellt.
 - **shell.js** `settleCaret`: Bei offener Tastatur läuft 120 ms nach der letzten Bewegung eine leere Animation auf dem Feld mit dem Fokus. An ihrem Ende meldet Safari die Stelle neu. Gilt für alle Textfelder, nicht am Mac.
+
+## 0.57.0 Eine Liste für alle Quellen der Recherche (29.12.)
+
+- **source-list.js** (neu): die Liste in Einstellungen › Recherche › Quellen, nach Fächern. Eine Zeile nennt ihre id in `LEARN_SOURCES` (`learn`) und in `SOURCES` (`papers`, `'web'` ist SearXNG). Neue Quelle: Adapter in research-sources.js oder Teil in learn.js, dann eine Zeile hier. Die frühere Karte „Lernquellen“ gibt es nicht mehr, `#/settings/learn` führt auf die Seite Recherche.
+- **Häkchen:** `research.off` und `learn.off` merken sich nur, was aus ist. Eine neue Quelle ist deshalb von selbst an. Soll sie aus beginnen, bekommt ihr Adapter `startsOff: true`; an ist sie dann nur, wenn sie in `research.on` steht (bisher nur `dnb`). `sourceOn('web')` schaltet SearXNG unter „Paper“, Vorgabe an.
+- **learn.js:** Alle Teile, die Werke liefern, legen sie in einen Topf (`records`), `teachingWorks` führt sie nach jeder Antwort neu zusammen und verteilt sie auf „Einführungen“ und „Bücher“. Eine Gruppe dreht sich, bis ihr letzter Teil da ist (`open`). `holds(title, q)`: Anteil der Suchwörter im Titel, für Quellen, die ungenau antworten.
+- **INSPIRE:** Reviews `tc r`, Vorlesungen `tc l`. Die Titelwörter müssen vor `tc` stehen und auf beiden Seiten des `or`, sonst kommt nichts zurück.
+- **NCBI Bookshelf** fragt Loom über Europe PMC (`HAS_BOOK:Y`), nicht bei der NCBI selbst. Kapitel aus Handbüchern (StatPearls) stehen vor einzelnen Berichten.
+- **OERSI** will wissen, welches Programm fragt, das kann ein Browser nicht sagen: nur über Holer oder Mac-Helfer. Deutsches Material steht vorn.
+- **openstax.js** (neu): OpenStax hat keine Suche. Die Bücherliste kommt alle 14 Tage und liegt im Cache `loom-openstax`, gesucht wird auf dem Gerät.
+- **DNB:** SRU ohne Schlüssel, `location=onlinefree and catalog=dnb.hss`, erst im Titel (`TIT`), dann überall (`WOE`). Klammern in der Suche sind dort Syntax und werden entfernt.

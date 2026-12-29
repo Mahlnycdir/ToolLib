@@ -23,7 +23,7 @@ const KEYS = {
   lang: 'string',
   'sync.repo': 'string', 'sync.branch': 'string', 'sync.token': 'secret', 'sync.proxy': 'string', 'sync.name': 'string', 'sync.email': 'string', 'sync.auto': 'boolean',
   'research.worker': 'string', 'research.token': 'secret', 'research.helper': 'string', 'research.helperToken': 'secret',
-  'research.openalexKey': 'secret', 'research.s2Key': 'secret', 'research.off': 'list',
+  'research.openalexKey': 'secret', 'research.s2Key': 'secret', 'research.off': 'list', 'research.on': 'list',
   'crawl.depth': 'number', 'crawl.max': 'number', 'crawl.gap': 'number', 'crawl.pdfs': 'boolean',
   // 0.17.0: how you write (editor, own commands and macros), your keys, the learning sources and the start mode
   'editor.fontSize': 'number', 'editor.shorthand': 'boolean', 'editor.lists': 'boolean', 'editor.brackets': 'boolean',

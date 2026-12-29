@@ -25,7 +25,7 @@ import { loomTalkCard, loomSpeechCard, loomModelCard } from './loom.js';
 import { editorCard, commandsCard, macrosCard } from './write.js';
 import { keysCard, keyboardCard } from './keys.js';
 import { syncCard, syncBehaviourCard } from './knowledge.js';
-import { researchCard, helperCard, researchSourcesCard, learnCard } from './research.js';
+import { researchCard, helperCard, researchSourcesCard } from './research.js';
 import { kobraCard } from './kobra.js';
 import { pythonCard } from './python.js';
 import { deviceCard } from './device.js';
@@ -43,7 +43,7 @@ export const PAGES = [
   { id: 'keys', icon: 'keyboard', group: 'app', colour: 'teal', keyboard: true, cards: () => [keysCard()] },
   { id: 'knowledge', icon: 'git', group: 'links', colour: 'green', anchors: ['access'], cards: (o) => [syncCard(o), syncBehaviourCard(o)] },
   { id: 'helper', icon: 'server', group: 'links', colour: 'orange', cards: () => [helperCard()] },
-  { id: 'research', icon: 'search', group: 'links', colour: 'sky', cards: () => [researchCard(), researchSourcesCard(), learnCard()] },
+  { id: 'research', icon: 'search', group: 'links', colour: 'sky', anchors: ['learn'], cards: () => [researchCard(), researchSourcesCard()] },
   { id: 'kobra', icon: 'code', group: 'links', colour: 'yellow', cards: () => [kobraCard()] },
   { id: 'storage', icon: 'download', group: 'device', colour: 'green', cards: (o) => storageCards(o) },   // 0.39.4
   { id: 'python', icon: 'py', group: 'device', colour: 'yellow', cards: () => [pythonCard()] },

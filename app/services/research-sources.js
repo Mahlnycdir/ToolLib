@@ -43,7 +43,7 @@ function each(list, fn) {
 const unreadable = (why) => Object.assign(new Error(why), { code: 'parse' });
 
 // Words of a query for interfaces with their own query language: no operators, no quotes.
-const words = (q, max = 12) => clean(String(q).replace(/[\\/:()[\]{}^~*?"!<>|&+=,;]/g, ' ')).split(' ').filter(Boolean).slice(0, max);
+export const words = (q, max = 12) => clean(String(q).replace(/[\\/:()[\]{}^~*?"!<>|&+=,;]/g, ' ')).split(' ').filter(Boolean).slice(0, max);
 const span = (a, b) => (clean(a) ? (clean(b) && clean(b) !== clean(a) ? `${clean(a)}-${clean(b)}` : clean(a)) : '');   // pages "2088-2097"
 const isCc = (url) => /creativecommons\.org|\/licenses\/(by|cc0)/i.test(String(url || ''));
 
@@ -191,7 +191,7 @@ function arxivRecords(xml) {
 }
 
 // arXiv does not keep these words: "all:and" finds nothing, and with AND the whole question then finds nothing (0.56.1)
-const NOT_KEPT = new Set('a an and are as at be but by for from if in into is it its no not of on or such that the their then there these they this to was were which will with'.split(' '));
+export const NOT_KEPT = new Set('a an and are as at be but by for from if in into is it its no not of on or such that the their then there these they this to was were which will with'.split(' '));
 const arxivQuery = (ws, field = 'all') => {
   const kept = ws.filter((w) => !NOT_KEPT.has(w.toLowerCase()));
   return (kept.length ? kept : ws).map((w) => `${field}:${w}`).join(' AND ');
@@ -426,6 +426,7 @@ function inspireRecord(hit, rank) {
   };
 }
 const inspire = {
+  fields: IN_FIELDS,
   id: 'inspire', name: 'INSPIRE', home: 'https://inspirehep.net', cors: 'yes', gap: 400, what: { en: 'particle and high energy physics, with the journal reference', de: 'Teilchen- und Hochenergiephysik, mit der Stelle in der Zeitschrift' },
   requests(q, _s, limit) {
     const ask = (x) => [{ url: `https://inspirehep.net/api/literature?q=${enc(x)}&size=${limit}&fields=${IN_FIELDS}`, as: 'json' }];
@@ -442,5 +443,59 @@ const inspire = {
   parse: (data) => each(data?.hits?.hits, inspireRecord).filter((r) => r.title),
 };
 
-export const SOURCES = [openalex, crossref, arxiv, inspire, s2, europepmc, doaj, doab, nlab];
+// ------------------------------------------------------------------ DNB (0.57.0; tried 29.12.2026)
+// The German National Library: dissertations and other theses that are free to read. No key, the browser may read it.
+// Its index has no ranking, so works with the words in the title come first, then works that name them anywhere.
+const DNB_SKIP = new Set('a an and of the in on for to with by from der die das den dem des und oder in im am an auf zu zur zum von vom mit für bei ein eine einer eines als aus'.split(' '));
+export function dnbRecords(xml) {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw unreadable('not xml');
+  const DC = 'http://purl.org/dc/elements/1.1/';
+  const said = doc.getElementsByTagNameNS('http://www.loc.gov/zing/srw/diagnostic/', 'message')[0];
+  if (said) throw unreadable(clean(said.textContent));
+  return each([...doc.getElementsByTagNameNS('http://www.loc.gov/zing/srw/', 'recordData')], (e, i) => {
+    const all = (n) => [...e.getElementsByTagNameNS(DC, n)].map((x) => clean(x.textContent)).filter(Boolean);
+    const [title] = all('title').map((s) => s.split(' / ')[0]);
+    const links = all('identifier');
+    const file = links.find((u) => /^https?:\/\/d-nb\.info\/[\dX]+\/34$/i.test(u))?.replace(/^http:/, 'https:') || '';
+    const home = links.find((u) => /^https?:\/\//.test(u) && !/d-nb\.info|nbn-resolving|doi\.org/i.test(u)) || links.find((u) => /nbn-resolving/.test(u)) || file;
+    if (!title || !home) return null;
+    const by = all('creator');
+    const names = by.filter((s) => /\[(Verfasser|Autor)[^\]]*\]/i.test(s));
+    const versions = [{ kind: 'published', free: true, url: home.replace(/^http:\/\/nbn-/, 'https://nbn-'), pdf: '', host: hostOf(home), license: '' }];
+    if (file && file !== home) versions.push({ kind: 'published', free: true, url: file, pdf: '', host: 'DNB', license: '' });
+    return {
+      source: 'dnb', rank: i, title: plainTitle(title), authors: (names.length ? names : by.filter((s) => !/\[/.test(s))).map((s) => firstLast(clean(s.replace(/\[[^\]]*\]/g, '')))),
+      year: year(all('date')[0]), venue: clean((all('publisher')[0] || '').split(' : ').pop()), type: 'thesis', abstract: '', cited: 0,
+      ids: { doi: normDoi(links.find((u) => /10\.\d{4,9}\//.test(u))) }, versions,
+    };
+  });
+}
+const dnb = {
+  id: 'dnb', name: 'DNB', home: 'https://www.dnb.de', cors: 'try', gap: 400, startsOff: true, what: { en: 'German National Library: free dissertations', de: 'Deutsche Nationalbibliothek: freie Dissertationen' },
+  ask(q, field, limit) {
+    const ws = words(q.value.replace(/[-'’]/g, ' '), 8).filter((w) => !DNB_SKIP.has(w.toLowerCase()));
+    return ws.length ? { url: `https://services.dnb.de/sru/dnb?version=1.1&operation=searchRetrieve&recordSchema=oai_dc&maximumRecords=${limit}&query=${enc(`${ws.map((w) => `${field}="${w}"`).join(' and ')} and location=onlinefree and catalog=dnb.hss`)}`, as: 'text' } : null;
+  },
+  requests(q, _s, limit) { const r = q.kind === 'text' ? this.ask(q, 'TIT', limit) : null; return r ? [r] : []; },
+  async find(q, get, limit) {
+    const found = dnbRecords(await get(this.ask(q, 'TIT', limit)));
+    if (found.length < limit) {
+      const known = new Set(found.map((r) => r.versions[0].url));
+      found.push(...dnbRecords(await get(this.ask(q, 'WOE', limit))).filter((r) => !known.has(r.versions[0].url)));
+    }
+    return found.slice(0, limit).map((r, rank) => ({ ...r, rank }));
+  },
+  parse: (xml) => dnbRecords(xml),
+};
+
+// ------------------------------------------------------------------ only for "Learn" (0.57.0; tried 29.12.2026)
+// OERSI asks programs to say who they are, which a browser cannot; so it goes through the fetcher or the Mac helper.
+export const LEARN_ONLY = [
+  { id: 'physicsse', name: 'Physics Stack Exchange', home: 'https://physics.stackexchange.com', cors: 'try', gap: 300 },
+  { id: 'oersi', name: 'OERSI', home: 'https://oersi.org', cors: 'no', gap: 500, ttl: 3600 },
+  { id: 'openstax', name: 'OpenStax', home: 'https://openstax.org', cors: 'try', gap: 500 },
+];
+
+export const SOURCES = [openalex, crossref, arxiv, inspire, s2, europepmc, doaj, doab, dnb, nlab];
 export const sourceById = (id) => SOURCES.find((s) => s.id === id) || null;

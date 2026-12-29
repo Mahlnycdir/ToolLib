@@ -7,7 +7,7 @@
 // fetchPage() (0.14.1) brings pages, PDFs and arXiv sources to the reader the same way; renderPage() (0.14.4) asks the
 // helper for a page as Chromium shows it after its scripts ran.
 import { loadPref, savePref } from './prefs.js';
-import { SOURCES, sourceById } from './research-sources.js';
+import { LEARN_ONLY, SOURCES, sourceById } from './research-sources.js';
 import { nlabFullText, nlabTitle } from './nlab.js';
 import { absorb, mergeRecords, parseQuery } from './research-merge.js';
 
@@ -25,6 +25,7 @@ export function researchSettings() {
     openalexKey: String(loadPref('research.openalexKey', '') || '').trim(),
     s2Key: String(loadPref('research.s2Key', '') || '').trim(),
     off: loadPref('research.off', []),
+    on: loadPref('research.on', []),
   };
 }
 export const saveResearchSetting = (key, value) => savePref(`research.${key}`, typeof value === 'string' ? value.trim() : value);
@@ -32,11 +33,15 @@ export const hasWorker = (s = researchSettings()) => !!(s.worker && s.token);
 export const hasHelper = (s = researchSettings()) => !!(s.helper && s.helperToken);
 // a way to fetch what the browser may not read itself: the helper or the worker
 export const hasFetcher = (s = researchSettings()) => hasWorker(s) || hasHelper(s);
-export const sourceOn = (id, s = researchSettings()) => !(s.off || []).includes(id);
+// research.off lists what you switched off. A source that came later and starts off (startsOff, 0.57.0) counts as on
+// only when you switched it on: research.on. So an update never asks a new place about your papers by itself.
+export const sourceOn = (id, s = researchSettings()) => !(s.off || []).includes(id) && (!sourceById(id)?.startsOff || (s.on || []).includes(id));
 export function setSourceOn(id, on) {
-  const off = new Set(researchSettings().off || []);
+  const s = researchSettings();
+  const off = new Set(s.off || []);
   if (on) off.delete(id); else off.add(id);
   saveResearchSetting('off', [...off]);
+  if (sourceById(id)?.startsOff) saveResearchSetting('on', [...new Set([...(s.on || []).filter((x) => x !== id), ...(on ? [id] : [])])]);
 }
 
 // ------------------------------------------------------------------ fetching
@@ -583,9 +588,11 @@ export async function testResearch(onLine, { only = '' } = {}) {
       }
     })());
   }
+  const learnOff = loadPref('learn.off', []);
   const probe = (id, req, ok, extra) => {
-    const src = sourceById(id);
-    if (!sourceOn(id, s)) return;
+    const own = LEARN_ONLY.find((x) => x.id === id);
+    const src = own || sourceById(id);
+    if (own ? learnOff.includes(id) : !sourceOn(id, s)) return;
     set(id, 'busy', 'research.test.busy', { name: src.name });
     checks.push((async () => {
       try {
@@ -608,6 +615,10 @@ export async function testResearch(onLine, { only = '' } = {}) {
   probe('doaj', { url: 'https://doaj.org/api/search/articles/physics?pageSize=1', as: 'json' }, 'research.test.ok');
   probe('doab', { url: 'https://directory.doabooks.org/rest/search?query=physics&expand=metadata&limit=1', as: 'json' }, 'research.test.ok');
   probe('nlab', { url: 'https://ncatlab.org/nlab/show/category', as: 'text' }, 'research.test.ok');
+  probe('dnb', { url: 'https://services.dnb.de/sru/dnb?version=1.1&operation=searchRetrieve&recordSchema=oai_dc&maximumRecords=1&query=TIT%3DPhysik', as: 'text' }, 'research.test.ok');
+  probe('physicsse', { url: 'https://api.stackexchange.com/2.3/info?site=physics', as: 'json' }, 'research.test.ok');
+  probe('oersi', { url: 'https://oersi.org/api/search/oer_data/_search?q=physik&size=1&_source_includes=name', as: 'json' }, 'research.test.ok');
+  probe('openstax', { url: 'https://openstax.org/apps/cms/api/v2/pages/?type=books.Book&fields=title&limit=1', as: 'json' }, 'research.test.ok');
   await Promise.all(checks);
   return lines;
 }
