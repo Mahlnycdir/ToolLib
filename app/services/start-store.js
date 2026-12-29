@@ -19,7 +19,7 @@
 //
 // For Python readers: loadStart() reads and parses the file (like yaml.safe_load plus a few checks); every change
 // goes through changeStart(fn), which reads the text, lets fn return a new text, and writes it only if it differs.
-import { KNOWLEDGE, editFile, exists, readText } from './storage.js';
+import { KNOWLEDGE, editFile, exists, inLine, readText } from './storage.js';
 import { parseNode, removeField, setField, yamlValue } from './nodes.js';
 import { noteChange } from './sync.js';
 import { post, onAnnounce } from './channel.js';
@@ -108,8 +108,8 @@ function parse(text) {
 
 export async function loadStart() {
   let s = { found: false, ...DEFAULT_START, size: { ...DEFAULT_START.size }, col: {}, wide: Object.keys(DEFAULT_START.size), pult: null, themes: DEFAULT_THEMES, blocks: new Map() };
-  try { if (await exists(FILE)) s = parse(await readText(FILE)); } catch (e) { console.warn('start.md', e); }
-  cache = s;
+  // in the line of the file (0.56.5): a change on its way into it comes first, so Heute never shows the list from before
+  try { await inLine(FILE, async () => { if (await exists(FILE)) s = parse(await readText(FILE)); cache = s; }); } catch (e) { console.warn('start.md', e); cache = s; }
   if (s.found) adoptFocusOrder(s.focus, s.pult || []);
   return s;
 }

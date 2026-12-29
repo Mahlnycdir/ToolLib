@@ -1024,7 +1024,10 @@ export function startShell(root) {
   const typingInMain = () => main.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.value;
   // You are in the middle of something the open view holds (0.31.0): a dialog or sheet, the canvas on the whole
   // screen, or writing in an editor. A change from elsewhere then waits until you go to another page.
-  const busyInMain = () => typingInMain() || !!document.querySelector('.modal-backdrop, .sheet-backdrop')
+  // 0.56.5: nor right after a tap: you are ticking off, and a button must not move away under your finger
+  let tappedAt = 0;
+  main.addEventListener('pointerdown', () => { tappedAt = Date.now(); }, true);
+  const busyInMain = () => Date.now() - tappedAt < 1500 || typingInMain() || !!document.querySelector('.modal-backdrop, .sheet-backdrop')
     || document.body.classList.contains('pc-full-open') || !!main.querySelector('.dictate-btn.on')
     || (main.contains(document.activeElement) && !!document.activeElement.closest('[contenteditable="true"], .cm-editor'));
 

@@ -61,12 +61,26 @@ function greeting() {
 
 // 0.48.0.1 (ENTE 11.12.: "Bei der Einkaufsliste springe ich immer noch nach oben"): a widget that saves its own content
 // (checklist, note) has already drawn itself; the board then only takes note of it instead of drawing everything anew
-let ownSaveUntil = 0;
-const saveOwnContent = (id, text, base) => {
-  ownSaveUntil = Date.now() + 1500;
-  return saveStartContent(id, text, base).finally(() => { ownSaveUntil = Date.now() + 600; });
+// 0.56.5: it takes note of exactly the content that widget wrote. Before, it looked away for 0.6 seconds, and what a sync
+// brought in that time was never shown.
+let ownSaves = 0;
+const ownSaved = new Set();
+const onOwnSaved = (fn) => { ownSaved.add(fn); return () => ownSaved.delete(fn); };
+const saveOwnContent = async (id, text, base) => {
+  ownSaves++;
+  let r = null;
+  try { r = await saveStartContent(id, text, base); return r; } finally {
+    ownSaves--;
+    // the widget takes in what was merged first, then the board looks whether anything else is new
+    setTimeout(() => { for (const fn of ownSaved) fn(id, r?.text); }, 0);
+  }
 };
-const boardKey = (s, arranging) => JSON.stringify([s.widgets, s.size, s.pult, s.themes, arranging, [...s.blocks].map(([id, b]) => [id, b])]);
+// what a board shows: its frame, and the content of every building block
+const boardKey = (s, arranging) => ({
+  frame: JSON.stringify([s.widgets, s.size, s.pult, s.themes, arranging, [...s.blocks].map(([id, b]) => [id, { ...b, content: '' }])]),
+  texts: new Map([...s.blocks].map(([id, b]) => [id, b.content || ''])),
+});
+const sameBoard = (a, b) => !!a && a.frame === b.frame && a.texts.size === b.texts.size && [...a.texts].every(([id, x]) => b.texts.get(id) === x);
 
 export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
   main.dataset.view = 'start';
@@ -103,21 +117,25 @@ export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
   // ---------------------------------------------------------------- your board: everything else is a widget (0.33.0)
   const board = h('div', { class: 'start-board' });
   main.append(board);
-  let shown = '';
+  let shown = null;
   function draw(s, force = false) {
     const key = boardKey(s, arranging);
-    if (!force && key === shown && board.firstChild) return;
+    if (!force && sameBoard(shown, key) && board.firstChild) return;
     shown = key;
     redrawInPlace(board, () => board.replaceChildren(startGrid(s, { go, ready, arranging, onArrange: setArranging })));
   }
   if (cachedStart()) draw(cachedStart());
   loadStart().then((s) => { if (board.isConnected) { draw(s); tellNewOrder(s); addDeadlinesOnce(s); } });
-  follow(onStartChange, board, () => {
-    // while you type in a widget the board waits, so the field keeps its text and its focus
-    if (Date.now() < ownSaveUntil && cachedStart()) { shown = boardKey(cachedStart(), arranging); return; }
-    if (board.contains(document.activeElement) && document.activeElement.matches('input, textarea')) return;
-    draw(cachedStart());
-  });
+  // while you type in a widget the board waits, so the field keeps its text and its focus; it catches up when you leave it
+  let waiting = false;
+  const catchUp = () => {
+    if (ownSaves || !cachedStart()) return;   // a widget is saving: onOwnSaved comes back here
+    waiting = board.contains(document.activeElement) && document.activeElement.matches('input:not([type="checkbox"]), textarea');
+    if (!waiting) draw(cachedStart());
+  };
+  follow(onStartChange, board, catchUp);
+  follow(onOwnSaved, board, (id, text) => { if (text != null && shown?.texts.has(id)) shown.texts.set(id, text); catchUp(); });
+  board.addEventListener('focusout', () => { if (waiting) setTimeout(() => { if (waiting && board.isConnected) catchUp(); }, 1000); });
   // Escape ends arranging (when no dialog is open)
   const esc = (e) => {
     if (e.key === 'Escape' && arranging && !document.querySelector('.modal-backdrop, .sheet-backdrop')) setArranging(false);

@@ -22,7 +22,7 @@ import { h, toast, actionSheet, copyText, modal } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { stepJob } from '../services/ai.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { addStep, loadProject, moveStep, nextUp, removeStep, setStepStatus, toggleStep, addSubStep, toggleSubStep, setSubStepStatus, removeSubStep, moveSubStep, renameStep, renameSubStep, copyStep, stepPlain, relocateStep, setStepDue, setDue, clearDoneSteps, restoreSteps, projects } from '../services/projects.js';
+import { addStep, loadProject, moveStep, nextUp, removeStep, setStepStatus, toggleStep, addSubStep, toggleSubStep, stepRef, setSubStepStatus, removeSubStep, moveSubStep, renameStep, renameSubStep, copyStep, stepPlain, relocateStep, setStepDue, setDue, clearDoneSteps, restoreSteps, projects } from '../services/projects.js';
 import { draggable, dropZone, half } from './drag.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
@@ -55,7 +55,7 @@ export function lightButton(p, i, { path, redraw, after = hintNext }) {
   dot.addEventListener('click', async () => {
     const pick = await actionSheet(s.text, LIGHTS.map((st) => ({ label: t(`steps.light.${st}`), value: st, icon: 'dot', color: LIGHT_HEX[st], detail: t(`steps.light.${st}.hint`) })));
     if (!pick || pick === s.status) return;
-    await setStepStatus(path, i, pick);
+    await setStepStatus(path, stepRef(p.steps, i), pick);
     if (pick === 'done' || pick === 'wait') await after(p, pick);
     redraw();
   });
@@ -211,15 +211,16 @@ async function moveMenu(p, from, { path, redraw }) {
   const top = from.j != null || from.i > 0 ? [{ label: t('steps.move.top'), value: 'top', icon: 'chevronUp' }] : [];
   const pick = await actionSheet(t('steps.move.title', { step: cut(name) }), [...into, '-', ...top, ...beside]);
   if (!pick) return;
+  const ref = (i, j) => ({ i: stepRef(p.steps, i), j: j == null ? j : stepRef(p.steps[i]?.subs, j) });
   const [how, k] = pick === 'top' ? ['before', 0] : [pick.split(':')[0], Number(pick.split(':')[1])];
-  if (!(await relocateStep(path, from, { i: k, place: how }))) { toast(t('steps.move.failed'), 'error'); return; }
+  if (!(await relocateStep(path, ref(from.i, from.j), { i: stepRef(p.steps, k), place: how }))) { toast(t('steps.move.failed'), 'error'); return; }
   if (how === 'into') { const key = foldKey(path, p.steps[k]); unfolded.add(key); folded.delete(key); }
   redraw();
 }
 
 // Removing a step (with its sub-steps) can be undone: it comes back where it was, with its lights.
 async function removeWithUndo(path, i, step, redraw) {
-  await removeStep(path, i);
+  await removeStep(path, { i, text: step.text });
   redraw();
   toast(t('steps.removed', { step: step.text.slice(0, 60) }), 'ok', 8000, { label: t('delete.undo'), run: async () => {
     const at = await copyStep(path, step, { after: i - 1 });
@@ -227,6 +228,9 @@ async function removeWithUndo(path, i, step, redraw) {
     redraw();
   } });
 }
+
+// what is being dragged, by its text
+const dragged = (p, d) => ({ i: stepRef(p.steps, d.i), j: d.kind === 'sub' ? stepRef(p.steps[d.i]?.subs, d.j) : undefined });
 
 const moreBtn = (label, cls = '') => h('button', { type: 'button', class: `icon-btn small step-more no-drag ${cls}`, title: t('steps.more'), 'aria-label': `${t('steps.more')}: ${label}`, 'aria-haspopup': 'menu', html: icon('more') });
 
@@ -236,15 +240,17 @@ function subList(p, i, { path, redraw }) {
   const s = p.steps[i];
   const ul = h('ul', { class: 'steps-subs', 'aria-label': t('steps.subs', { step: s.text }) });
   const subs = s.subs || [];
+  const at = stepRef(p.steps, i);   // the step and its sub-steps by their text (0.56.5)
   subs.forEach((x, j) => {
+    const sub = stepRef(subs, j);
     const box = h('input', { type: 'checkbox', checked: x.status === 'done' ? true : null, 'aria-label': x.text });
-    box.addEventListener('change', async () => { await toggleSubStep(path, i, j); redraw(); });
+    box.addEventListener('change', async () => { await toggleSubStep(path, at, sub, box.checked); redraw(); });
     const dot = h('button', { type: 'button', class: 'light-btn small no-drag', title: t('steps.light.change'), 'aria-label': `${t('steps.light.change')}: ${x.text}` }, light(x.status));
     dot.addEventListener('click', async () => {
       const pick = await actionSheet(x.text, LIGHTS.map((st) => ({ label: t(`steps.light.${st}`), value: st, icon: 'dot', color: LIGHT_HEX[st] })));
-      if (pick && pick !== x.status) { await setSubStepStatus(path, i, j, pick); redraw(); }
+      if (pick && pick !== x.status) { await setSubStepStatus(path, at, sub, pick); redraw(); }
     });
-    const edit = () => editInPlace(text, x.text, async (v) => { await renameSubStep(path, i, j, v); redraw(); });
+    const edit = () => editInPlace(text, x.text, async (v) => { await renameSubStep(path, at, sub, v); redraw(); });
     const text = stepText(x.text, `${path}#${i}.${j}#${x.text}`, { onEdit: edit });
     const more = moreBtn(x.text);
     more.addEventListener('click', async () => {
@@ -262,24 +268,24 @@ function subList(p, i, { path, redraw }) {
       ]);
       if (pick === 'edit') edit();
       else if (pick === 'copy') copied(await copyText(x.text));
-      else if (pick === 'step') { await copyStep(path, { text: x.text, status: 'open' }, { after: i }); toast(t('steps.copy.done.here'), 'ok'); redraw(); }
-      else if (pick === 'out') { if (await relocateStep(path, { i, j }, { i, place: 'after' })) redraw(); }
+      else if (pick === 'step') { await copyStep(path, { text: x.text, status: 'open' }, { after: at }); toast(t('steps.copy.done.here'), 'ok'); redraw(); }
+      else if (pick === 'out') { if (await relocateStep(path, { i: at, j: sub }, { i: at, place: 'after' })) redraw(); }
       else if (pick === 'move') moveMenu(p, { i, j }, { path, redraw });
-      else if (pick === 'due') editStepDue(path, i, j, x, redraw);
-      else if (pick === 'up' || pick === 'down') { if (await moveSubStep(path, i, j, pick === 'up' ? -1 : 1)) redraw(); }
+      else if (pick === 'due') editStepDue(path, at, sub, x, redraw);
+      else if (pick === 'up' || pick === 'down') { if (await moveSubStep(path, at, sub, pick === 'up' ? -1 : 1)) redraw(); }
       else if (pick === 'remove') {
-        await removeSubStep(path, i, j); redraw();
-        toast(t('steps.removed', { step: x.text.slice(0, 60) }), 'ok', 8000, { label: t('delete.undo'), run: async () => { await addSubStep(path, i, x.due ? `${x.text} 📅 ${x.due}` : x.text); for (let k = subs.length - 1; k > j; k--) await moveSubStep(path, i, k, -1); if (x.status !== 'open') await setSubStepStatus(path, i, j, x.status); redraw(); } });
+        await removeSubStep(path, at, sub); redraw();
+        toast(t('steps.removed', { step: x.text.slice(0, 60) }), 'ok', 8000, { label: t('delete.undo'), run: async () => { await addSubStep(path, at, x.due ? `${x.text} 📅 ${x.due}` : x.text); for (let k = subs.length - 1; k > j; k--) await moveSubStep(path, at, { i: k, text: x.text }, -1); if (x.status !== 'open') await setSubStepStatus(path, at, sub, x.status); redraw(); } });
       }
     });
     const li = h('li', { class: `step-sub s-${x.status}${x.status === 'done' ? ' done' : ''}` }, dot, h('label', { class: 'step-check' }, box),
-      x.due ? dueChip(x.due, () => editStepDue(path, i, j, x, redraw)) : null, text, more);
+      x.due ? dueChip(x.due, () => editStepDue(path, at, sub, x, redraw)) : null, text, more);
     // 0.47.2: a sub-step can be dragged: beside another sub-step (also of another step) or onto a step (see below)
     draggable(li, { data: { kind: 'sub', path, i, j }, label: x.text });
     dropZone(li, {
       accept: (d) => (d.kind === 'sub' || d.kind === 'step') && d.path === path && !(d.kind === 'sub' && d.i === i && d.j === j) && !(d.kind === 'step' && d.i === i),
       place: (d, e, el) => half(e, el),
-      drop: async (d, place) => { if (await relocateStep(path, { i: d.i, j: d.kind === 'sub' ? d.j : undefined }, { i, j, place })) redraw(); },
+      drop: async (d, place) => { if (await relocateStep(path, dragged(p, d), { i: at, j: sub, place })) redraw(); },
     });
     ul.append(li);
   });
@@ -292,7 +298,7 @@ function subList(p, i, { path, redraw }) {
     const v = input.value;
     kept.done(); fitStepField(input);
     adding.add(foldKey(path, s));
-    await addSubStep(path, i, v);
+    await addSubStep(path, at, v);
     unfolded.add(foldKey(path, s)); folded.delete(foldKey(path, s));
     redraw();
     setTimeout(() => document.querySelector(`.steps-list li[data-step="${i}"] + .steps-sub-wrap .step-sub-input`)?.focus(), 60);
@@ -330,11 +336,12 @@ export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {}
     list.replaceChildren();
     stepOrder(p.steps, sort).forEach((i) => {
       const s = p.steps[i];
+      const at = stepRef(p.steps, i);
       if ((s.status === 'done' && !showDone) || i === skip) return;
       const dot = lightButton(p, i, { path, redraw, after });
       const box = h('input', { type: 'checkbox', checked: s.status === 'done' ? true : null, 'aria-label': s.text });
       box.addEventListener('change', async () => {
-        await toggleStep(path, i);
+        await toggleStep(path, at, box.checked);
         await changed(s.status === 'done' ? 'open' : 'done');
         redraw();
       });
@@ -358,7 +365,7 @@ export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {}
         const k = foldKey(path, s);
         if (unfolded.delete(k)) unfolded.add(`${path}#${v}`);
         if (folded.delete(k)) folded.add(`${path}#${v}`);
-        await renameStep(path, i, v); redraw();
+        await renameStep(path, at, v); redraw();
       });
       const text = stepText(s.text, `${path}#${s.text}`, { onEdit: edit });
       const more = moreBtn(s.text);
@@ -378,16 +385,16 @@ export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {}
         ]);
         if (pick === 'edit') edit();
         else if (pick === 'sub') openAdd();
-        else if (pick === 'copy') copyMenu(p, s, { path, redraw, after: i });
+        else if (pick === 'copy') copyMenu(p, s, { path, redraw, after: at });
         else if (pick === 'ai') openAi();
-        else if (pick === 'indent') { if (await relocateStep(path, { i }, { i: i - 1, place: 'into' })) { const k = foldKey(path, p.steps[i - 1]); unfolded.add(k); folded.delete(k); redraw(); } }
+        else if (pick === 'indent') { if (await relocateStep(path, { i: at }, { i: stepRef(p.steps, i - 1), place: 'into' })) { const k = foldKey(path, p.steps[i - 1]); unfolded.add(k); folded.delete(k); redraw(); } }
         else if (pick === 'move') moveMenu(p, { i }, { path, redraw });
-        else if (pick === 'due') editStepDue(path, i, undefined, s, redraw);
+        else if (pick === 'due') editStepDue(path, at, undefined, s, redraw);
         else if (pick === 'remove') removeWithUndo(path, i, s, redraw);
       });
       const tools = h('span', { class: 'step-tools' }, ai, addSub, del);
       const row = h('li', { class: `step-main s-${s.status}${s.status === 'done' ? ' done' : ''}${subs.length ? ' has-subs' : ''}${aiBusy ? ' ai-busy' : ''}`, dataset: { step: String(i) } }, grip, dot, h('label', { class: 'step-check' }, box),
-        s.due ? dueChip(s.due, () => editStepDue(path, i, undefined, s, redraw)) : null, text, count, tools, more);
+        s.due ? dueChip(s.due, () => editStepDue(path, at, undefined, s, redraw)) : null, text, count, tools, more);
       // drag a step onto another: it goes in front of or behind it (the upper or lower half)
       if (sort !== 'own') grip.hidden = true;
       else draggable(row, { data: { kind: 'step', path, i }, label: s.text });
@@ -397,7 +404,7 @@ export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {}
         accept: (x) => (x.kind === 'step' || x.kind === 'sub') && x.path === path && !(x.kind === 'step' && x.i === i),
         place: (x, e, el) => { const r = el.getBoundingClientRect(); const y = (e.clientY - r.top) / r.height; return y < 0.3 ? 'before' : y > 0.7 ? 'after' : 'into'; },
         drop: async (x, place) => {
-          const ok = x.kind === 'step' && place !== 'into' ? await moveStep(path, x.i, i, place) : await relocateStep(path, { i: x.i, j: x.kind === 'sub' ? x.j : undefined }, { i, place });
+          const ok = x.kind === 'step' && place !== 'into' ? await moveStep(path, stepRef(p.steps, x.i), at, place) : await relocateStep(path, dragged(p, x), { i: at, place });
           if (ok) { if (place === 'into') { unfolded.add(foldKey(path, s)); folded.delete(foldKey(path, s)); } redraw(); }
         },
       });

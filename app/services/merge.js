@@ -257,6 +257,9 @@ function mergeHead(o, a, b) {
 // ------------------------------------------------------------------ a node: head, steps, other lines
 function mergeNode(o, a, b) {
   const [mo, ma, mb] = [o, a, b].map((t) => FRONT.exec(t));
+  // a text without a head (the list of a widget, a part of a project, the text of a note): its steps as steps too. Line by
+  // line, a step taken away here came back as soon as the one beside it was ticked elsewhere (0.56.5).
+  if (!ma && !mb) return mergeBody(mo ? o.slice(mo[0].length) : o, a, b);
   if (!ma || !mb) return mergeLines(o, a, b, true);
   const head = mergeHead(mo?.[2] || '', ma[2] || '', mb[2] || '');
   if (head == null) return null;

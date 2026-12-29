@@ -13,7 +13,7 @@
 // project does not join one by one: pages of a run through a website (their folder does), works kept into a folder of
 // the project, pages of a library of the project.
 import { today } from './day.js';
-import { KNOWLEDGE, exists } from './storage.js';
+import { KNOWLEDGE, exists, inLine } from './storage.js';
 import { createNode, editNode, parseNode, readNodeText, removeField, setField, slugify, splitDue, threadsOfMeta, yamlValue } from './nodes.js';
 import { allNodes, nodeByPath, nodeBySlug, refreshNode } from './search.js';
 import { noteChange, onNoteChange } from './sync.js';
@@ -188,7 +188,8 @@ function sections(text) {
 
 // What the project view shows: { path, slug, title, goal, state, links, steps: [{ text, done }], notes }
 export async function loadProject(path) {
-  const text = await readNodeText(path);
+  // behind the changes that are on their way into the file (0.56.5), so a step you just ticked is never drawn open again
+  const text = await inLine(`${KNOWLEDGE}/${path}`, () => readNodeText(path));
   const node = parseNode(text, path);
   const s = sections(text);
   const steps = [];
@@ -769,10 +770,20 @@ export const addStep = (path, step) => change(path, (text0) => {
   return lines.join('\n');
 });
 
-function stepLine(s, index) {
-  let n = -1;
-  for (let i = s.next + 1; i < s.nextEnd; i++) if (STEP_LINE.test(s.lines[i]) && ++n === index) return i;
-  return -1;
+// Which step is meant (0.56.5): its number, or better { i, text } as the page shows it (stepRef). A sync or a quick tap
+// before may have moved the steps since the page was drawn; then the text finds it, the nearest one if it stands twice.
+// -1: it is gone, and nothing is changed.
+export const stepRef = (list, i) => (list?.[i] ? { i, text: list[i].text } : i);
+const placeOf = (texts, ref) => {
+  if (ref == null || typeof ref !== 'object') return ref;
+  if (texts[ref.i] === ref.text) return ref.i;
+  return texts.reduce((best, x, k) => (x === ref.text && (best < 0 || Math.abs(k - ref.i) < Math.abs(best - ref.i)) ? k : best), -1);
+};
+const textAt = (line) => splitDue((line.match(STEP_LINE) || line.match(SUB_LINE))[2])[0];
+function stepLine(s, ref) {
+  const at = [];
+  for (let i = s.next + 1; i < s.nextEnd; i++) if (STEP_LINE.test(s.lines[i])) at.push(i);
+  return at[placeOf(at.map((i) => textAt(s.lines[i])), ref)] ?? -1;
 }
 // the lines of the sub-steps of the step at line i, as loadProject reads them: all up to the next step, also behind a
 // blank line or a remark (0.56.1: those showed, but ticking and renaming did nothing)
@@ -786,7 +797,8 @@ const blockLength = (s, i) => (subLines(s, i).at(-1) ?? i) - i + 1;
 // the line of sub-step j of step index
 function subLine(s, index, j) {
   const i = stepLine(s, index);
-  return i < 0 ? -1 : subLines(s, i)[j] ?? -1;
+  const at = i < 0 ? [] : subLines(s, i);
+  return at[placeOf(at.map((k) => textAt(s.lines[k])), j)] ?? -1;
 }
 // 0.40.4: sub-steps: add (at the end of the step's list), tick, light, rename, remove
 export const addSubStep = (path, index, step) => change(path, (text) => {
@@ -798,12 +810,13 @@ export const addSubStep = (path, index, step) => change(path, (text) => {
   lines.splice(i + blockLength(s, i), 0, `  - [ ] ${line}`);
   return lines.join('\n');
 });
-export const toggleSubStep = (path, index, j) => change(path, (text) => {
+// done: what the box shows after your tap; without it the step turns over
+export const toggleSubStep = (path, index, j, done = null) => change(path, (text) => {
   const s = sections(text);
   const k = s.next < 0 ? -1 : subLine(s, index, j);
   if (k < 0) return null;
   const lines = [...s.lines];
-  lines[k] = lines[k].replace(/^([ \t]+)- \[([ xX!>])\]/, (all, ind, c) => `${ind}- [${STATUS_OF[c] === 'done' ? ' ' : 'x'}]`);
+  lines[k] = lines[k].replace(/^([ \t]+)- \[([ xX!>])\]/, (all, ind, c) => ((STATUS_OF[c] === 'done') === done ? all : `${ind}- [${STATUS_OF[c] === 'done' ? ' ' : 'x'}]`));
   return lines.join('\n');
 });
 export const setSubStepStatus = (path, index, j, status) => change(path, (text) => {
@@ -827,18 +840,19 @@ export const removeSubStep = (path, index, j) => change(path, (text) => {
 export const moveSubStep = (path, index, j, by) => change(path, (text) => {
   const s = sections(text);
   const a = s.next < 0 ? -1 : subLine(s, index, j);
-  const b = s.next < 0 ? -1 : subLine(s, index, j + by);
+  const subs = a < 0 ? [] : subLines(s, stepLine(s, index));
+  const b = subs[subs.indexOf(a) + by] ?? -1;
   if (a < 0 || b < 0) return null;
   const lines = [...s.lines];
   [lines[a], lines[b]] = [lines[b], lines[a]];
   return lines.join('\n');
 });
-export const toggleStep = (path, index) => change(path, (text) => {
+export const toggleStep = (path, index, done = null) => change(path, (text) => {
   const s = sections(text);
   const i = s.next < 0 ? -1 : stepLine(s, index);
   if (i < 0) return null;
   const lines = [...s.lines];
-  lines[i] = lines[i].replace(/^- \[([ xX!>])\]/, (all, c) => `- [${STATUS_OF[c] === 'done' ? ' ' : 'x'}]`);
+  lines[i] = lines[i].replace(/^- \[([ xX!>])\]/, (all, c) => ((STATUS_OF[c] === 'done') === done ? all : `- [${STATUS_OF[c] === 'done' ? ' ' : 'x'}]`));
   return lines.join('\n');
 });
 // The light of a step (0.28.0): 'open', 'next' (red), 'wait' (handed in, yellow), 'done' (green).
@@ -854,10 +868,10 @@ export const setStepStatus = (path, index, status) => change(path, (text) => {
 // Moves step `from` in front of or behind step `to` (0.28.1: dragging steps); its light goes along.
 export const moveStep = (path, from, to, place = 'before') => change(path, (text) => {
   const s = sections(text);
-  if (s.next < 0 || from === to) return null;
+  if (s.next < 0) return null;
   const i = stepLine(s, from);
   let j = stepLine(s, to);
-  if (i < 0 || j < 0) return null;
+  if (i < 0 || j < 0 || i === j) return null;
   const lines = [...s.lines];
   // the step goes with its sub-steps (0.40.4); behind a step means behind its sub-steps too
   const n = blockLength(s, i);
@@ -972,10 +986,10 @@ export async function copyStep(path, step, { after = -1, fresh = false } = {}) {
     const block = stepBlock(step, fresh);
     const { s } = withNext(text0);
     const lines = [...s.lines];
-    const i = after >= 0 ? stepLine(s, after) : -1;
+    const i = after === -1 ? -1 : stepLine(s, after);
     if (i >= 0) {
       lines.splice(i + blockLength(s, i), 0, ...block);
-      index = after + 1;
+      index = s.lines.slice(s.next + 1, i + 1).filter((l) => STEP_LINE.test(l)).length;
       return lines.join('\n');
     }
     // at the end, like addStep
@@ -1018,9 +1032,13 @@ export const relocateStep = (path, from, to) => change(path, (text) => {
     if (!items.length) return null;   // a sub-step above the first step: nothing here may drop it
     items.at(-1).subs.push({ mark: sub[1], text: sub[2] });
   }
-  const src = items[from.i];
-  const dst = items[to.i];
+  const find = (list, ref) => placeOf(list.map((x) => splitDue(x.text)[0]), ref);
+  const src = items[find(items, from.i)];
+  const dst = items[find(items, to.i)];
   if (!src || !dst) return null;
+  from = { ...from, j: from.j == null ? from.j : find(src.subs, from.j) };
+  to = { ...to, j: to.j == null ? to.j : find(dst.subs, to.j) };
+  if (to.j === -1) return null;
   let moving;
   if (from.j == null) {
     if (src === dst) return null;

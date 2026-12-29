@@ -20,7 +20,7 @@ import { loadClipDoc, keepWork, clipFor } from '../services/research-store.js';
 import { startSearch } from '../services/research.js';
 import { knowledgeFor } from '../services/reader-cards.js';
 import { filterBar } from './filter-bar.js';
-import { projectWorks, addToProject, loadProject, nextUp, setStepStatus, widgetsOf } from '../services/projects.js';
+import { projectWorks, addToProject, loadProject, nextUp, setStepStatus, stepRef, widgetsOf } from '../services/projects.js';
 import { lightButton, stepsEditor } from './steps-ui.js';
 import { mountEditor, sectionOf } from './page-editor.js';
 import { draggable, dropZone } from './drag.js';
@@ -602,7 +602,7 @@ export function mountLibrary(host, opts) {
     const next = nextUp(p.steps);
     if (next) {
       const i = p.steps.indexOf(next);
-      const end = (status) => async () => { await setStepStatus(p.path, i, status); const fresh = await loadProject(p.path).catch(() => null); const n2 = fresh && nextUp(fresh.steps); toast(n2 ? t('steps.goOn', { step: n2.text }) : t('steps.allDone'), 'ok', 6000); drawProject(); };
+      const end = (status) => async () => { await setStepStatus(p.path, stepRef(p.steps, i), status); const fresh = await loadProject(p.path).catch(() => null); const n2 = fresh && nextUp(fresh.steps); toast(n2 ? t('steps.goOn', { step: n2.text }) : t('steps.allDone'), 'ok', 6000); drawProject(); };
       parts.push(h('div', { class: `pult-next lb-project-next s-${next.status}` }, lightButton(p, i, { path: p.path, redraw: () => drawProject() }),
         h('span', { class: 'pult-next-text' }, h('span', { class: 'muted small', text: t('project.next') }), h('b', { text: next.text })),
         h('div', { class: 'btn-row' },

@@ -110,19 +110,16 @@ const BODY = {
 
   // a checklist: tick, take away, add
   check(cfg, api) {
-    let items = checkItems(cfg.content || '');
     const list = h('ul', { class: 'steps-list block-check' });
-    // 0.49.1: what another window or device changed in the list meanwhile stays
-    let base = checkText(items);
-    let line = Promise.resolve();
-    const store = () => {
-      line = line.then(async () => {
-        const sent = checkText(items);
-        const r = await api.saveContent(sent, base);
-        base = r.text;
-        if (r.merged && checkText(items) === sent) { items = checkItems(r.text); draw(); }
-      }).catch((e) => console.warn('Checklist not saved', e));
-    };
+    // 0.56.5: the list is kept like a text you write (drafts.js). Every tap is safe at once, also when the app closes in
+    // the next moment; drawn anew while a tap is still being saved, the list goes on from what you see; and what another
+    // window or device changed meanwhile is merged in.
+    const tidy = (s) => checkText(checkItems(s));
+    const own = keepText({ key: api.draftKey, file: tidy(cfg.content || ''), clean: tidy,
+      store: async (v, base) => { const r = await api.saveContent(v, base); const text = tidy(r.text); return { ...r, text, merged: text !== tidy(v) }; },
+      set: (v) => { items = checkItems(v); draw(); } });
+    let items = checkItems(own.text);
+    const store = () => { own.input(checkText(items)); own.save(); };
     const draw = () => {
       list.replaceChildren(...items.map((it, i) => {
         const box = h('input', { type: 'checkbox', checked: it.done ? true : null, 'aria-label': it.text });
@@ -133,6 +130,7 @@ const BODY = {
       }));
     };
     draw();
+    if (own.restored) own.save();
     const input = h('input', { class: 'field step-input', type: 'text', placeholder: t('block.check.add'), 'aria-label': t('block.check.add'), enterkeyhint: 'done' });
     input.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || !input.value.trim()) return;

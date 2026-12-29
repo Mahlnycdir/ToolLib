@@ -937,3 +937,14 @@ Tests: HK01 bis HK41 in `32-listen.mjs`.
 - **styles.css:** Der Knopf ⋯ eines Widgets auf Heute war unsichtbar, bis die Maus darüber stand, auch am iPhone. Safari dort nimmt einen Tipp, der einen versteckten Knopf erscheinen lässt, als Zeigen statt als Klick, und der Haken kann verloren gehen. Verstecke Knöpfe deshalb nur unter `@media (hover: hover)`.
 - **Kästchen in Notizen:** `.task-box::before` gibt dem Finger Platz um den Kasten.
 - **widget-blocks.js:** Kästchen im Widget „Notiz“ haken jetzt ab (`onTask`), vorher waren sie nur gemalt.
+
+## 0.56.5 Abgleich beim Abhaken und Löschen (29.12.)
+
+Tests: SY01 bis SY60 in `33-abgleich.mjs`.
+
+- **Ursache:** Der Inhalt eines Widgets hat keinen Kopf (`---`). `mergeText` (merge.js) mischte ihn deshalb nur Zeile für Zeile, und wo beide Seiten Nachbarzeilen geändert hatten, blieben beide Fassungen stehen: Gelöschtes kam wieder, Abgehaktes stand doppelt. Texte ohne Kopf gehen jetzt auch durch `mergeBody`, also Schritt für Schritt. Dazu reichte ein Gerät allein: Wurde Heute neu gezeichnet, während ein Tipp noch gespeichert wurde, ging die neue Liste vom alten Stand aus.
+- **Checkliste** (widget-blocks.js `check`): läuft über `keepText` (drafts.js) wie jeder Text. Jeder Tipp steht sofort im Entwurf (localStorage), auch wenn die App gleich zugeht, und eine neu gezeichnete Liste geht von dem aus, was du siehst.
+- **Heute:** `loadStart` liest in der Schlange der Datei (`inLine`). start.js merkt sich den Inhalt, den ein Widget selbst geschrieben hat (`onOwnSaved`), statt 0,6 Sekunden wegzusehen. `loadProject` liest ebenso in der Schlange.
+- **Schritte:** Haken, Licht, Löschen, Umbenennen, Schieben und Frist meinen einen Schritt über `stepRef` (`{ i, text }`), nicht nur über seine Nummer. Neue Stellen bitte auch so. Ist der Schritt weg, passiert nichts. Ein Haken setzt den Zustand, den der Kasten zeigt.
+- **autosync.js:** Nach der letzten Änderung hier vergehen 12 Sekunden, bevor von selbst abgeglichen wird (höchstens 2 Minuten, wenn immer weiter etwas kommt). Das gilt auch für den Blick jede Minute und beim Zurückkommen. Der Sync-Knopf wartet nicht.
+- **shell.js** `busyInMain`: Was ein Abgleich bringt, wird frühestens 1,5 Sekunden nach dem letzten Tipp gezeichnet.

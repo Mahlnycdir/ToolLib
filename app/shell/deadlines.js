@@ -29,8 +29,8 @@ export function collectDeadlines(only = null) {
     // 0.56.1: sub-steps too (j), unless their step is done
     (p.steps?.list || []).forEach((s, i) => {
       if (s.status === 'done') return;
-      if (s.due) out.push({ kind: 'step', p, i, j: null, date: s.due, text: s.text, status: s.status });
-      s.subs.forEach((x, j) => { if (x.due && x.status !== 'done') out.push({ kind: 'step', p, i, j, date: x.due, text: x.text, status: x.status }); });
+      if (s.due) out.push({ kind: 'step', p, i: { i, text: s.text }, j: null, date: s.due, text: s.text, status: s.status });
+      s.subs.forEach((x, j) => { if (x.due && x.status !== 'done') out.push({ kind: 'step', p, i: { i, text: s.text }, j: { i: j, text: x.text }, date: x.due, text: x.text, status: x.status }); });
     });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date) || (a.kind === 'project' ? -1 : 1));

@@ -3,9 +3,10 @@
 // are typing, and after an error it waits five minutes (the status bar shows the error; the Sync button still works).
 // The setting "sync.auto" (default on) is in Settings › Sync.
 import { loadPref } from './prefs.js';
-import { isConfigured, onSyncChange, remoteHasNews, syncKnowledge, syncState } from './sync.js';
+import { isConfigured, onNoteChange, onSyncChange, remoteHasNews, syncKnowledge, syncState } from './sync.js';
 
-const AFTER_CHANGE = 12000;
+const AFTER_CHANGE = 12000;    // so long nothing may have changed here before a sync starts (0.56.5: also for the look every minute)
+const AT_MOST = 120000;        // but while changes keep coming (a timer, a run) it waits no longer than this
 const EVERY = 600000;          // a whole sync at least this often while the app is open
 const LOOK = 60000;            // 0.44.0: this often a cheap look whether GitHub has news (remoteHasNews)
 const MIN_GAP = 45000;
@@ -30,6 +31,8 @@ export function startAutoSync({ onDone } = {}) {
   let lastTry = 0;
   let failedAt = 0;
   let lastInput = 0;
+  let changedAt = 0;             // the last change on this device
+  let waitingSince = 0;          // the first one no sync has taken up yet
   let lastPending = syncState().pending;
   document.addEventListener('input', () => { lastInput = Date.now(); }, true);
 
@@ -42,8 +45,12 @@ export function startAutoSync({ onDone } = {}) {
     if (s.busy || !s.last) return;                                       // not while one runs; the first sync is yours
     if (failedAt && Date.now() - failedAt < BACKOFF) return;
     if (Date.now() - lastInput < TYPING) { schedule(TYPING); return; }   // do not move files under your hands
+    // ticking off a list is one go: it is uploaded once, after the last tap, and nothing is fetched in between (0.56.5)
+    const quiet = Date.now() - changedAt;
+    if (waitingSince && quiet < AFTER_CHANGE && Date.now() - waitingSince < AT_MOST) { schedule(AFTER_CHANGE - quiet); return; }
     if (holds.size && Date.now() - lastTry < HELD_EVERY) { schedule(HELD_EVERY - (Date.now() - lastTry)); return; }
     lastTry = Date.now();
+    waitingSince = 0;
     try {
       const r = await syncKnowledge({ auto: true });
       failedAt = 0;
@@ -53,6 +60,11 @@ export function startAutoSync({ onDone } = {}) {
     }
   }
 
+  onNoteChange(() => {
+    changedAt = Date.now();
+    if (!waitingSince) waitingSince = changedAt;
+    if (!holds.size) schedule(AFTER_CHANGE);
+  });
   onSyncChange((s) => {
     if (!s.busy && s.pending > lastPending) schedule(AFTER_CHANGE);
     lastPending = s.pending;
