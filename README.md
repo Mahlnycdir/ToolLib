@@ -600,9 +600,9 @@ Toollib heißt jetzt **Loom** und sieht aus wie der gewählte Entwurf (J5, „Wa
 
 Seit 0.53.1: Solange „Laut denken“ an ist, trägt der Loom-Knopf einen Punkt, auch bei geschlossenem Gespräch. Nach drei Stunden ohne neue Zeile geht es von selbst aus. Ein Foto bei „Notiz dazu“ hängt an der Karte.
 
-## Tankpreise (0.59.1)
+## Tankpreise (0.59.3)
 
-**Recherche › Daten sammeln › Sammler › Tankpreise:** Ort eingeben oder „Wo ich bin“ antippen, Umkreis und Marke wählen, bis zu sechs Tankstellen ankreuzen. Loom holt die Preise stündlich oder alle 2 Stunden, solange es offen ist, und zeichnet jede Tankstelle als Linie (E10, E5, Diesel; Tag, 3 Tage, Woche). „Für anderen Ort kopieren“ legt eine zweite Abfrage an. Einmal je Gerät brauchst du einen kostenlosen Schlüssel von [Tankerkönig](https://onboarding.tankerkoenig.de/), einzutragen beim ersten Öffnen oder unter Einstellungen › Recherche.
+**Recherche › Daten sammeln › Sammler › Tankpreise:** Ort eingeben oder „Wo ich bin“ antippen, Umkreis und Marke wählen, bis zu sechs Tankstellen ankreuzen. Loom holt die Preise stündlich oder alle 2 Stunden, solange es offen ist, und zeichnet jede Tankstelle als Linie (E10, E5, Diesel; Tag, 3 Tage, Woche). „Für anderen Ort kopieren“ legt eine zweite Abfrage an. Geht ohne Schlüssel je Stadt (mit Holer oder Mac-Helfer); mit kostenlosem Schlüssel von [Tankerkönig](https://onboarding.tankerkoenig.de/) auch nach Umkreis und überall mit Standort. Den Schlüssel trägst du im Fenster der Tankpreise oder unter Einstellungen › Recherche ein.
 
 ## Inbox (0.58.0)
 

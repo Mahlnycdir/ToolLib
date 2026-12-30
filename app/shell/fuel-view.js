@@ -7,7 +7,7 @@ import { h, toast, confirmDialog, loadPref, savePref } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { EVERY, EVERY_MS, collectRunning, onQueries, removeQuery, runQuery, saveQuery } from '../services/collect.js';
-import { MAX_STATIONS, RADII, TYPES, cleanFuel, findPlace, fuelKey, historyOf, isFuelKey, nearby, priceIn } from '../services/fuel.js';
+import { MAX_STATIONS, RADII, TYPES, cleanFuel, findPlace, fuelKey, historyOf, isFuelKey, nearby, priceIn, townNear, townStations } from '../services/fuel.js';
 import { saveResearchSetting } from '../services/research.js';
 import { ago } from './collect-view.js';
 
@@ -41,7 +41,13 @@ export function fuelView(q0, { onOpen = () => {}, onCopy = () => {} } = {}) {
     const box = say.getBoundingClientRect();   // scrolled away: then as a message at the edge
     if (code && (box.top < 60 || box.bottom > window.innerHeight - 60)) toast(say.textContent, 'info', 4000);
   };
-  const fail = (e) => { if (!e?.code || !e?.name) console.warn(e); tell(['key', 'badkey', 'wait', 'busy', 'offline', 'network'].includes(e?.code) ? `fuel.err.${e.code}` : 'fuel.err.network', { n: e?.secs || 0 }); if (e?.code === 'key' || e?.code === 'badkey') drawKey(true); };
+  const hasKey = () => isFuelKey(fuelKey());
+  const fail = (e) => {
+    if (!e?.code || !e?.name) console.warn(e);
+    if (e?.code === 'none') { tell('fuel.err.none', { why: t(`research.err.${e.why}`, { status: e.status }).trim() }); return; }
+    if (e?.code === 'nopage') { tell('fuel.err.nopage'); return; }
+    tell(['key', 'badkey', 'wait', 'busy', 'offline', 'network'].includes(e?.code) ? `fuel.err.${e.code}` : 'fuel.err.network', { n: e?.secs || 0 }); if (e?.code === 'key' || e?.code === 'badkey') drawKey(true);
+  };
 
   let saving = Promise.resolve();
   const keep = () => {
@@ -61,9 +67,11 @@ export function fuelView(q0, { onOpen = () => {}, onCopy = () => {} } = {}) {
 
   // ---------------------------------------------------------------- the key, until there is one
   const keyBox = h('div', { class: 'fu-keybox' });
-  function drawKey(show = !isFuelKey(fuelKey())) {
-    if (!show) { keyBox.replaceChildren(); return; }
-    if (keyBox.firstChild) return;
+  // 0.59.3: without one it works too, so only a line; the form opens on a tap
+  function drawKey(show = false) {
+    rad.hidden = !hasKey(); drawSource();
+    if (!show) { keyBox.replaceChildren(...(hasKey() ? [] : [h('p', { class: 'muted small fu-nokey' }, t('fuel.nokey'), ' ', h('button', { type: 'button', class: 'link-btn small', text: t('fuel.nokey.enter'), onclick: () => { drawKey(true); keyBox.querySelector('input')?.focus(); } }))])); return; }
+    if (keyBox.querySelector('form')) return;
     const input = h('input', { class: 'field fu-key', type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': t('fuel.key.title') });
     const form = h('form', { class: 'cl-card' }, h('h3', { class: 'fu-h', text: t('fuel.key.title') }),
       h('p', { class: 'muted small' }, t('fuel.key.hint'), ' ', h('a', { href: 'https://onboarding.tankerkoenig.de/', target: '_blank', rel: 'noopener noreferrer', text: t('fuel.key.get') })),
@@ -78,6 +86,8 @@ export function fuelView(q0, { onOpen = () => {}, onCopy = () => {} } = {}) {
   }
 
   // ---------------------------------------------------------------- where
+  const source = h('a', { target: '_blank', rel: 'noopener noreferrer' });
+  const drawSource = () => { source.href = hasKey() ? 'https://creativecommons.tankerkoenig.de/' : 'https://www.benzinpreis-aktuell.de/'; source.textContent = t(hasKey() ? 'fuel.source' : 'fuel.source.pages'); };
   const place = h('input', { class: 'field fu-place', type: 'search', enterkeyhint: 'search', value: f.place, placeholder: t('fuel.place'), 'aria-label': t('fuel.place'), autocomplete: 'off' });
   const find = h('button', { type: 'submit', class: 'btn', text: t('fuel.find') });
   const here = h('button', { type: 'button', class: 'btn' }, h('span', { class: 'icon', html: icon('target') }), h('span', { text: t('fuel.here') }));
@@ -90,7 +100,23 @@ export function fuelView(q0, { onOpen = () => {}, onCopy = () => {} } = {}) {
   };
   async function around(lat, lng, name) {
     near = await nearby(lat, lng);
-    f.place = name || near.stations[0]?.place || '';
+    await show(name || near.stations[0]?.place || '');
+  }
+  // without a key: the stations of a town, or of the nearest one that has a page
+  async function town(name) {
+    let km = 0; let found = name;
+    try { near = await townStations(name); } catch (e) {
+      if (e?.code !== 'nopage') throw e;
+      const at = (await findPlace(name))[0];
+      const other = at && townNear(at.lat, at.lng);
+      if (!other) throw e;
+      near = await townStations(other.name); found = other.name; km = other.km;
+    }
+    await show(found);
+    if (found !== name) tell('fuel.nearest', { name, town: found, n: km });
+  }
+  async function show(name) {
+    f.place = name;
     place.value = f.place; towns = []; brand = '';
     retitle(); drawAll(); await keep();
   }
@@ -99,19 +125,20 @@ export function fuelView(q0, { onOpen = () => {}, onCopy = () => {} } = {}) {
     e.preventDefault();
     const name = place.value.trim();
     if (!name) { place.focus(); return; }
-    if (!isFuelKey(fuelKey())) { tell('fuel.err.key'); drawKey(true); keyBox.querySelector('input')?.focus(); return; }
     working(async () => {
+      if (!hasKey()) { await town(name); return; }
       towns = await findPlace(name);
       if (!towns.length) { drawList(); tell('fuel.noplace'); return; }
       if (towns.length === 1) await around(towns[0].lat, towns[0].lng, towns[0].name); else drawList();
     });
   });
   here.addEventListener('click', () => {
-    if (!isFuelKey(fuelKey())) { tell('fuel.err.key'); drawKey(true); keyBox.querySelector('input')?.focus(); return; }
     working(async () => {
       let pos;
       try { pos = await new Promise((ok, no) => { if (!navigator.geolocation) no(new Error('none')); else navigator.geolocation.getCurrentPosition(ok, no, { timeout: 15e3, maximumAge: 120e3 }); }); } catch (e) { tell(e?.code === 1 ? 'fuel.err.denied' : 'fuel.err.position'); return; }
-      await around(pos.coords.latitude, pos.coords.longitude, '');
+      if (hasKey()) { await around(pos.coords.latitude, pos.coords.longitude, ''); return; }
+      const at = townNear(pos.coords.latitude, pos.coords.longitude);
+      if (at) await town(at.name); else tell('fuel.err.far');
     });
   });
 
@@ -125,14 +152,14 @@ export function fuelView(q0, { onOpen = () => {}, onCopy = () => {} } = {}) {
       return;
     }
     if (!near && !f.stations.length) { list.replaceChildren(h('p', { class: 'muted', text: t('fuel.start') })); return; }
-    const within = near ? near.stations.filter((s) => s.dist <= f.rad) : [];
+    const within = near ? near.stations.filter((s) => s.dist == null || s.dist <= f.rad) : [];
     const mine = f.stations.filter((s) => !within.some((x) => x.id === s.id));   // ticked, but elsewhere: always in sight
     const brands = [...new Set(within.map((s) => s.brand))].sort((a, b) => a.localeCompare(b));
     if (!brands.includes(brand)) brand = '';
     const chip = (b, text) => h('button', { type: 'button', class: `chip small${brand === b ? ' ok' : ''}`, 'aria-pressed': String(brand === b), dataset: { key: `b${b}` }, text, onclick: () => { brand = b; drawList(); } });
     const row = (s) => {
       const on = f.stations.find((x) => x.id === s.id);
-      const p = s.dist == null ? latest(s.id)?.prices : s.prices;
+      const p = s.prices === undefined ? latest(s.id)?.prices : s.prices;
       return h('button', { type: 'button', class: `fu-st${on ? ' on' : ''}`, 'aria-pressed': String(!!on), dataset: { key: s.id }, style: on ? { '--c': `var(--fu${on.c})` } : null, onclick: () => toggle(s) },
         h('span', { class: 'fu-box', html: on ? icon('check') : '' }),
         h('span', { class: 'fu-st-t' }, h('strong', { text: s.brand }), h('span', { class: 'muted small', text: [s.street, s.place && s.place !== f.place ? s.place : '', s.dist == null ? '' : `${s.dist.toLocaleString(loc())} km`].filter(Boolean).join(' · ') })),
@@ -259,7 +286,7 @@ export function fuelView(q0, { onOpen = () => {}, onCopy = () => {} } = {}) {
   async function fetchNow(quiet = false) {
     if (collectRunning()) { if (!quiet) toast(t('collect.busy'), 'info'); return; }
     go.disabled = true; tell('');
-    try { await saving; const got = await runQuery(q); if (!quiet && got) tell(got.added ? 'fuel.fetched' : 'fuel.fetched.same'); } catch (e) { fail(e); }
+    try { await saving; const got = await runQuery(q); if (!quiet && got) tell(got.note ? `fuel.note.${got.note}` : got.added ? 'fuel.fetched' : 'fuel.fetched.same'); } catch (e) { fail(e); }
     await load();
   }
   go.addEventListener('click', () => fetchNow());
@@ -284,7 +311,7 @@ export function fuelView(q0, { onOpen = () => {}, onCopy = () => {} } = {}) {
   const root = h('div', { class: `fu${f.stations.length ? ' fu-first' : ''}` }, h('header', { class: 'cl-head' }, h('div', { class: 'cl-kicker small', text: t('research.task.collect') }), title),
     keyBox, say,
     h('div', { class: 'fu-body' }, h('section', { class: 'fu-choice' }, where, list,
-      h('p', { class: 'muted small' }, h('a', { href: 'https://creativecommons.tankerkoenig.de/', target: '_blank', rel: 'noopener noreferrer', text: t('fuel.source') }))), result));
+      h('p', { class: 'muted small' }, source)), result));
   function drawAll() {
     root.classList.toggle('fu-empty', !f.stations.length);
     result.hidden = !f.stations.length && !q.id;

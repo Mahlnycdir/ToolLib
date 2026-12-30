@@ -32,7 +32,7 @@ import { normalizeLink, parseRobots, robotsAllows, sameSite, scopeFor, isPdfUrl,
 import { slugify } from './nodes.js';
 import { compile } from '../shell/plot.js';
 import { onNodesChange } from './search.js';
-import { cleanFuel, dropHistory, fuelKey, isFuelKey, keepMeasurement, lastMeasured, offRound, pricesNow } from './fuel.js';
+import { canFuel, cleanFuel, dropHistory, keepMeasurement, lastMeasured, offRound, pricesNow } from './fuel.js';
 
 export const DIR = 'data';
 export const KINDS = ['text', 'number', 'price', 'link'];
@@ -472,11 +472,12 @@ export async function runQuery(q0, { onProgress } = {}) {
 // fuel prices: one request for all stations, one line in the history
 async function runFuel(q) {
   let added = false;
+  let note = '';
   running = { id: q.id, done: 0, total: 1, abort: new AbortController() };
   tell();
-  try { const got = await pricesNow(q.fuel.stations.map((s) => s.id)); added = (await exists(`${KNOWLEDGE}/${fileOf(q.id)}`)) && await keepMeasurement(q.id, got); } finally { running = null; cache = null; await listQueries(); tell(); }
+  try { const got = await pricesNow(q.fuel.stations, q.fuel.place); note = got.note || ''; added = (await exists(`${KNOWLEDGE}/${fileOf(q.id)}`)) && await keepMeasurement(q.id, got); } finally { running = null; cache = null; await listQueries(); tell(); }
   const now = await loadQuery(q.id);
-  return now && { ...now, added };
+  return now && { ...now, added, note };
 }
 
 // ------------------------------------------------------------------ hiding and deleting (0.37.5)
@@ -534,7 +535,7 @@ export function startCollectSchedule() {
   const look = async () => {
     if (running || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
     if (!(await exists(`${KNOWLEDGE}/.git`))) return;
-    const due = (await listQueries({ fresh: true })).filter((q) => dueAt(q) <= Date.now() && (q.fuel ? q.fuel.stations.length && isFuelKey(fuelKey()) : q.where.pages.length || q.where.search));
+    const due = (await listQueries({ fresh: true })).filter((q) => dueAt(q) <= Date.now() && (q.fuel ? q.fuel.stations.length && canFuel() : q.where.pages.length || q.where.search));
     if (due[0]?.fuel) {
       const ms = offRound();
       if (ms) { await new Promise((ok) => setTimeout(ok, ms)); due[0] = await loadQuery(due[0].id); if (!due[0] || running || dueAt(due[0]) > Date.now()) return; }

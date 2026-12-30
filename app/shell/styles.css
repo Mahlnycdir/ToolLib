@@ -4114,6 +4114,8 @@ select.field, .modal select, .modal input, .modal textarea { max-width: 100%; mi
 .fu-choice, .fu-result { gap: 12px; }
 .fu-where { gap: 8px; }
 .fu-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fu-rad[hidden] { display: none; }
+.fu-nokey { margin: 0 0 10px; }
 .fu-row > .field { width: auto; }
 .fu-row > .fu-key { flex: 1 1 200px; min-width: 0; }
 .fu-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
