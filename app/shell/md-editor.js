@@ -339,6 +339,7 @@ const movingField = StateField.define({
 
 // ------------------------------------------------------------------ the editor
 export function createEditor(host, opts = {}) {
+  let settle = () => {};   // looks at the last dictation once you worked on it (0.59.4)
   const dictating = new Set();   // places of dictations in progress (0.37.2)
   const compartments = { lists: new Compartment(), brackets: new Compartment() };
   const run = (fn) => (view) => { fn(view); return true; };
@@ -386,7 +387,7 @@ export function createEditor(host, opts = {}) {
     EditorView.updateListener.of((u) => {
       if (u.docChanged) opts.onChange?.(u.state.doc.toString(), { external: u.transactions.every((tr) => tr.annotation(External)) });
       if (u.selectionSet || u.docChanged) opts.onSelection?.(u.state.selection.main.head);
-      if (u.focusChanged && !u.view.hasFocus) opts.onBlur?.();
+      if (u.focusChanged && !u.view.hasFocus) { opts.onBlur?.(); settle(); }
     }),
     EditorView.domEventHandlers({
       paste: (e, view) => images(e.clipboardData?.files, view, e),
@@ -459,7 +460,9 @@ export function createEditor(host, opts = {}) {
     // text, one step for Undo; cancel() takes it all back out.
     // 0.37.2: you may type or click elsewhere while you dictate: the place of the dictated words moves with what you
     // change (dictating.map), and the cursor only follows them when it stood at their end
+    // 0.59.4: corrected(fn): fn(as dictated, as it stands) once you leave the text after changing those words
     dictate() {
+      settle(true);
       const at = { from: view.state.selection.main.head, len: 0 };
       const before = view.state.doc.sliceString(Math.max(0, at.from - 1), at.from);
       const lead = at.from > 0 && before && !/\s/.test(before) ? ' ' : '';
@@ -480,6 +483,18 @@ export function createEditor(host, opts = {}) {
         show(firm, moving = '') { put(String(firm || '').trim(), String(moving || '').trim()); },
         end(text) { put('', ''); put(String(text || '').trim(), '', true); dictating.delete(at); },
         cancel() { put('', ''); dictating.delete(at); },
+        corrected(fn) {
+          const now = () => view.state.doc.sliceString(at.from, at.from + at.len).trim();
+          const said = now();
+          dictating.add(at);
+          settle = (last = false) => {
+            const text = now();
+            if (text === said && !last) return;
+            dictating.delete(at);
+            settle = () => {};
+            if (text !== said) fn(said, text);
+          };
+        },
       };
     },
     // A LaTeX template (#1 … #0) at the cursor; outside a formula it comes in $ … $.
@@ -523,7 +538,7 @@ export function createEditor(host, opts = {}) {
     setLists(on) { view.dispatch({ effects: compartments.lists.reconfigure(on ? listKeys() : []) }); },
     focus: () => view.focus(),
     hasFocus: () => view.hasFocus,
-    destroy: () => view.destroy(),
+    destroy: () => { settle(true); view.destroy(); },
   };
   return api;
 }

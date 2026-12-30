@@ -3,7 +3,7 @@ import { h, toast, modal } from '../../services/ui.js';
 import { t, getLang } from '../../i18n/i18n.js';
 import { syncSettings } from '../../services/sync.js';
 import { DEFAULTS } from '../../services/prefs.js';
-import { MIN_PASSWORD, SettingsFileError, applySettings, collectSettings, diffSettings, exportSettings, fileName, readSettingsFile, undoImport, undoInfo } from '../../services/settings-file.js';
+import { MAX_FILE, MIN_PASSWORD, SettingsFileError, applySettings, collectSettings, diffSettings, exportSettings, fileName, readSettingsFile, skippedSettings, undoImport, undoInfo } from '../../services/settings-file.js';
 import { card, iconEl } from './parts.js';
 
 // Your settings as an encrypted file (0.14.4.1): save them with a password, load them on another device.
@@ -19,7 +19,7 @@ export function backupCard() {
   file.addEventListener('change', async () => {
     const f = file.files?.[0];
     if (!f) return;
-    if (f.size > 1024 * 1024) { toast(t('backup.err.too-large'), 'error', 5000); return; }
+    if (f.size > MAX_FILE) { toast(t('backup.err.too-large'), 'error', 5000); return; }
     const opened = await openDialog(await f.text(), f.name);
     if (!opened) return;
     const rows = await previewDialog(opened);
@@ -53,8 +53,10 @@ export function exportDialog() {
   const go = h('button', { type: 'submit', class: 'btn primary', id: 'backup-go' }, iconEl('download'), h('span', { text: t('backup.export.go') }));
   const cancel = h('button', { type: 'button', class: 'btn', text: t('action.cancel') });
   const n = Object.keys(collectSettings()).length;
+  const skipped = skippedSettings();
   const form = h('form', { class: 'form backup-form', method: 'post', action: '#', autocomplete: 'on', novalidate: true },
     h('p', { class: 'muted small', text: t('backup.export.what', { n }) }),
+    skipped.length ? h('p', { class: 'field-error', id: 'backup-skipped', text: t('backup.skipped', { n: skipped.length, names: skipped.map((k) => settingLabel(k) || k).join(', ') }) }) : null,
     formField(t('backup.user'), user, t('backup.user.hint')),
     formField(t('backup.password'), pass, t('backup.password.hint', { n: MIN_PASSWORD })),
     formField(t('backup.password2'), pass2),
@@ -156,10 +158,12 @@ export const SETTING_LABEL = {
   appearance: ['settings.sec.look', 'settings.appearance'],
   'search.learned': ['settings.sec.general', 'settings.finding'],
   'loom.model': ['settings.sec.loom', 'settings.loom.model'], 'loom.claude.model': ['settings.sec.loom', 'backup.claudeModel'],
-  'loom.speechLang': ['settings.loom.speech', 'settings.loom.speech.lang'], 'loom.speechEngine': ['settings.loom.speech', 'settings.loom.speech.engine'],
+  'loom.speechLang': ['settings.loom.speech', 'settings.loom.speech.lang'], 'loom.speechEngine': ['settings.loom.speech', 'settings.loom.speech.engine'], 'loom.words': ['settings.loom.speech', 'backup.words'],
   'pdf.style': ['', 'backup.pdf'], 'note.pdfStyle': ['backup.pdf', 'backup.pdf.note'], 'calcs.pdfStyle': ['backup.pdf', 'backup.pdf.calcs'], 'concept.pdfStyle': ['backup.pdf', 'backup.pdf.concept'],
 };
 
+const KOBRA_NAMED = ['accounts', 'repos', 'label', 'login', 'host', 'proxy', 'token', 'name', 'email'];
+// '' when a setting has no name of its own: it travels all the same, in one row with the others (previewDialog)
 export function settingLabel(key) {
   const k = key.replace(/^toollib\./, '');
   if (SETTING_LABEL[k]) return SETTING_LABEL[k].filter(Boolean).map((x) => t(x)).join(' › ');
@@ -167,8 +171,8 @@ export function settingLabel(key) {
   if (d) return `${t(`settings.defaults.group.${d[2]}`)} › ${t(`settings.defaults.key.${k}`)}`;
   if (k.startsWith('accent.')) return `${t('settings.accents')} › ${t(`module.${k.slice(7)}.name`)}`;
   const m = key.match(/^kobra\.git\.([a-z]+)$/);
-  if (m) return `Kobra › ${t(['accounts', 'repos', 'label', 'login', 'host'].includes(m[1]) ? `settings.kobra.${m[1]}` : `settings.sync.${m[1]}`)}`;
-  return k;
+  if (m && KOBRA_NAMED.includes(m[1])) return `Kobra › ${t(['accounts', 'repos', 'label', 'login', 'host'].includes(m[1]) ? `settings.kobra.${m[1]}` : `settings.sync.${m[1]}`)}`;
+  return '';
 }
 
 export function settingValue(r, v) {
@@ -184,20 +188,29 @@ export function settingValue(r, v) {
 export const isLocal = (v) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(String(v || ''));
 
 export function previewDialog(opened) {
-  const rows = diffSettings(opened.settings);
+  const rows = diffSettings(opened.settings, opened.unset);
   const todo = rows.filter((r) => r.state !== 'same');
   const same = rows.length - todo.length;
   const boxes = new Map();
   const list = h('ul', { class: 'backup-list' });
+  const more = todo.filter((r) => !settingLabel(r.key));
   for (const r of todo) {
+    if (more.includes(r)) continue;
     const helperHere = r.key === 'toollib.research.helper' && isLocal(r.next);
     // the Mac's own address would not reach the helper from another device that already has one
     const box = h('input', { type: 'checkbox', checked: helperHere && r.state === 'changed' ? null : true, dataset: { key: r.key } });
     boxes.set(r, box);
     list.append(h('li', {}, h('label', { class: 'rs-check backup-row' }, box,
       h('span', {}, h('strong', { text: settingLabel(r.key) }), h('span', { class: `rs-tag${r.state === 'new' ? '' : ' muted'}`, text: t(`backup.state.${r.state}`) }),
-        h('span', { class: 'muted small backup-values', text: r.state === 'new' ? settingValue(r, r.next) : `${settingValue(r, r.now)} → ${settingValue(r, r.next)}` }),
+        h('span', { class: 'muted small backup-values', text: r.state === 'new' ? settingValue(r, r.next) : r.state === 'reset' ? `${settingValue(r, r.now)} → ${t('backup.default')}` : `${settingValue(r, r.now)} → ${settingValue(r, r.next)}` }),
         helperHere ? h('span', { class: 'field-hint', text: t('backup.localHint') }) : null))));
+  }
+  if (more.length) {
+    const box = h('input', { type: 'checkbox', checked: true, dataset: { key: 'more' } });
+    for (const r of more) boxes.set(r, box);
+    list.append(h('li', {}, h('label', { class: 'rs-check backup-row' }, box,
+      h('span', {}, h('strong', { text: t('backup.more') }), h('span', { class: 'rs-tag muted', text: t('backup.entries', { n: more.length }) }),
+        h('span', { class: 'muted small backup-values', text: t('backup.more.hint') })))));
   }
   const when = opened.created ? new Date(opened.created) : null;
   const from = t('backup.from', { device: opened.device || '?', date: when && !Number.isNaN(when.getTime()) ? when.toLocaleDateString(getLang()) : '?' });

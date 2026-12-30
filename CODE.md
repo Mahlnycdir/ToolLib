@@ -100,7 +100,19 @@ Farben kommen aus `app/shell/colors.js` (dieselben neun Farben für Werkzeuge, K
 
 ## Eine neue Einstellungsseite
 
-Eine Zeile in `PAGES` (`app/shell/settings/index.js`), die Texte `settings.sec.<id>` und `settings.sec.<id>.hint`, und eine Funktion, die die Karte baut (Beispiel: `helperCard` in `settings/research.js`). Eine Einstellung, die zwischen Geräten wandern soll, kommt zusätzlich in `KEYS` von `app/services/settings-file.js`.
+Eine Zeile in `PAGES` (`app/shell/settings/index.js`), die Texte `settings.sec.<id>` und `settings.sec.<id>.hint`, und eine Funktion, die die Karte baut (Beispiel: `helperCard` in `settings/research.js`). Mit `savePref` gespeichert, ist eine Einstellung von selbst in der Sicherung.
+
+## Sicherung der Einstellungen: alles ist von selbst dabei (30.12., ersetzt die Regel aus 0.59.1)
+
+Tests: `60-sicherung.mjs` (Node, ohne Browser, liest alle Speichernamen aus dem Quelltext) und `61-sicherung-ui.cjs`.
+
+- **Regel:** Was mit `savePref` gespeichert wird (Loom `toollib.*`, Kobra `kobra.*`), kommt in die Datei, auch Schlüssel. Eine neue Einstellung muss sich nirgends anmelden.
+- **Ausnahmen** stehen in `STAYS` (settings-file.js), nach Grund geordnet: gehört zum Gerät, wo du gerade bist, Entwurf, läuft gerade, Inhalt. Wer so etwas neu speichert, trägt es dort ein. Vergessen schadet wenig: es wandert dann mit.
+- **`KEYS`** prüft nur noch die Art bekannter Werte beim Laden. Eintragen ist freiwillig.
+- **Schlüssel** heißen am Ende `…Key`, `…Token`, `…Secret` oder `…Password`, dann zeigt die Vorschau sie nie. Sie liegen nur im Browser und in der verschlüsselten Datei, nie im Wissen.
+- **Name in der Vorschau:** `SETTING_LABEL` (backup.js) oder `DEFAULTS` (prefs.js). Ohne Namen steht die Einstellung in der Sammelzeile „Ansichten und weitere Einstellungen“.
+- **Standard:** Die Datei merkt sich auch, was auf Standard stand (`unset`), und Laden stellt es dahin zurück. Adressen, Konten und Schlüssel, die nur dieses Gerät hat, bleiben. Alte Dateien haben kein `unset` und laden wie bisher.
+- Nicht an `savePref` vorbei speichern (eigene `localStorage`-Namen, IndexedDB): der Test wird dann rot.
 
 ## Regeln, die man nicht brechen sollte
 
@@ -991,3 +1003,34 @@ Tests: TK01 bis TK20 in `36-tank.cjs` (Netz nachgestellt). Plan: Etappe 1 von 2;
 - **Neu `shell/fuel-view.js`:** eigene Fläche statt links/Mitte/rechts, `collect-view.js drawFuel` hängt sie ein, „Deine Abfragen“ bleibt darunter. Linien `--fu0` bis `--fu5`; ab 2,2 h ohne Messung (täglich: 37 h) eine Lücke statt einer Linie.
 - **Sicherung der Einstellungen** (settings-file.js `KEYS`): dazu kamen alle aus `DEFAULTS` (prefs.js), Sprechen und PDF-Stile. Was neu in den Einstellungen steht, gehört auch dorthin; `37-einstellungen.cjs` wird sonst rot. Listen bis 500 Einträge.
 - **Ohne Schlüssel (0.59.3):** `townStations` liest drei Stadtseiten von benzinpreis-aktuell.de (robots.txt wird vorher geprüft), `pricesNow` wählt die Quelle, `canFuel` sagt dem Zeitplan, ob es eine gibt. Stationen tragen dann `town`. `TOWNS` sind die Thüringer Städte mit Seite. Verläufe nur mit `historyOf` und `priceIn` lesen: die acht Zeichen je Station sind bei alten Kennungen eine Prüfsumme (`short`), nicht der Anfang.
+
+## 0.59.4 Satzzeichen beim Diktieren (30.12.)
+
+ENTE: „Satzzeichen und so erkennt es nicht … auch zu erkennen, was ich gerade frage“.
+
+- Warum sie fehlten: beim sofortigen Mitschreiben am iPhone erkennt Safari (Apple), nicht Whisper. Safari liefert nackte Wörter; WebKit schaltet Apples Satzzeichen nicht ein, und eine Web-App kann das nicht ändern.
+- Neu services/punctuate.js: `punctuate(text, { lang, open })` setzt Punkt, Komma, Fragezeichen und Großschreibung am Satzanfang aus Pausen (Marke `PAUSE`) und Satzbau, ohne Modell. Lieber zu wenige Zeichen als falsche; Wort n bleibt Wort n; Text mit eigenen Zeichen bleibt unberührt; Einträge unter 4 Wörtern bekommen keinen Punkt.
+- speech.js `instantWriter` merkt sich Pausen ab 1,1 s ohne neues Wort und Rundenenden. Gilt überall, wo diktiert wird (dictate.js, loom-talk.js). Whisper (Mac, Gerät) setzt seine Zeichen selbst und läuft nicht hier durch.
+- Schalter `loom.punct` (Einstellungen › Loom › Sprechen). Er und das gelernte Wörterbuch (`loom.words`) sind in der Sicherung der Einstellungen (settings-file.js, Texte in shell/settings/backup.js).
+- loom-mind.js `understand`: Der Punkt am Ende eines Befehls („Öffne das Projekt Master Thesis.“) gehört nicht zum Namen oder zur Suche; Notizen behalten ihn. Test: `63-kommandos.cjs`.
+- styles.css: „Wer schreibt ab“ schneidet „Gerät“ am Mac nicht mehr ab.
+
+## 0.59.4 Verbesserte Wörter merken (30.12.)
+
+- Wer in Inbox, Notiz oder Seite ein diktiertes Wort verbessert, wird beim Speichern bzw. Verlassen des Textes gefragt „Künftig so schreiben?“ (dictate.js `offerWords`). Nur nach „Merken“ kommt es ins Wörterbuch `loom.words`: in Notizen ändert man auch den Sinn („Montag“ → „Dienstag“). Der Loom-Chat lernt wie bisher ohne Frage.
+- speech.js: `findWords` sucht, `keepWords` merkt, `learnWords` macht beides. md-editor.js: `dictate().corrected(fn)` verfolgt die diktierte Stelle, bis du den Text verlässt.
+- Einstellungen › Loom › Sprechen zeigt die gelernten Wörter, ein Tipp nimmt eins heraus. Sie sind in der Sicherung der Einstellungen.
+
+## 0.59.4 Beispiele in „Daten sammeln“ (30.12.)
+
+Tests: `35-sammeln.cjs`.
+
+- **collect.js:** `mendExample` bietet das Wiederherstellen an, wenn eine Abfrage aus einem Beispiel nichts mehr finden kann; geändert wird nie von selbst. `getPage` fragt selbst eingetragene Adressen einmal direkt, wenn Helfer oder Holer nichts bekommen. `startPages` fragt den Helfer erst, ob er suchen kann.
+- **collect-match.js:** JSON ohne Ausdruck: Name = Schlüssel, erst ganz, dann Anfang (`keyValues`).
+
+## 0.59.4 Befehle in der Suchleiste am iPhone (30.12.)
+
+Tests: `62-befehle.cjs`.
+
+- **Ursache:** War das Feld schon ausgewählt, nahm der Tipp auf „?“ ihm am iPhone kurz den Fokus. Der Klick gab ihn zurück und zeigte die Befehle, aber der Timer vom Fokusverlust (120 ms) schloss sie wieder. Schon seit 0.48.1.1, nicht durch die Cursor-Korrektur aus 0.56.6.
+- **shell.js:** Der Timer schließt nicht mehr, wenn das Feld den Fokus wieder hat. `keepOpen` gilt beim Tippen mit dem Finger auch für „?“, die Beispiele der Hilfe und den Kopierknopf. Neue Knöpfe in der Liste, die sie offen lassen sollen, gehören dort hinein.

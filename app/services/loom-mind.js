@@ -55,9 +55,11 @@ export function plainQuestion(raw) {
 export function understand(raw) {
   const text = String(raw || '').replace(/\s+/g, ' ').trim();
   if (!text) return { intent: 'none', arg: '' };
-  for (const re of ATTACH) { const m = text.match(re); if (m) return { intent: 'attach', arg: m[1].trim() }; }
+  // 0.59.4: a spoken order may end with a full stop now (punctuate.js); it is no part of the name or the search. Notes keep it.
+  const order = text.replace(/([^.\s])\.$/, '$1');
+  for (const re of ATTACH) { const m = order.match(re); if (m) return { intent: 'attach', arg: m[1].trim() }; }
   for (const [intent, re] of VERBS) {
-    const m = text.match(re);
+    const m = (intent === 'note' ? text : order).match(re);
     if (!m) continue;
     const arg = (m[1] || '').trim();
     if (intent === 'note') { const into = intoProject(arg); return { intent, arg: into.rest, target: into.project }; }

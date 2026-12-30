@@ -11,7 +11,7 @@ import { t, getLang } from '../i18n/i18n.js';
 import {
   EVERY, KINDS, ROWS, cleanQuery, collectRunning, emptyQuery, exprOf, fixedFor, hostOf, listQueries, onQueries, recompute,
   removeQuery, runQuery, saveQuery, stopQuery, tableMarkdown, confirmRows, isHidden, visibleRows, hideRow, deleteRow, restoreRow,
-  nameRegex, spellings, findIn,
+  nameRegex, spellings, findIn, mendExample,
 } from '../services/collect.js';
 import { canWebSearch, hasFetcher, hasHelper } from '../services/research.js';
 import { keepCollected } from '../services/archive.js';
@@ -67,6 +67,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
   const left = h('div', { class: 'cl-left' });
   const mid = h('div', { class: 'cl-mid' });
   const right = h('aside', { class: 'cl-right' });
+  const mendAt = h('div', { class: 'cl-mend-at' });   // 0.59.4: at the top, on the iPhone the result is far below
   const body = h('div', { class: 'cl-body' }, left, mid, right);
   root.append(head, body);
 
@@ -78,7 +79,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     head.replaceChildren(
       h('div', { class: 'cl-kicker small', text: t('research.task.collect') }),
       name,
-      h('div', { class: 'cl-sub' }, h('span', { class: 'muted', text: t('collect.sub') }), h('span', { class: 'muted small cl-meta', text: meta })));
+      h('div', { class: 'cl-sub' }, h('span', { class: 'muted', text: t('collect.sub') }), h('span', { class: 'muted small cl-meta', text: meta })), mendAt);
   }
 
   // ---------------------------------------------------------------- left: where, what, fixed
@@ -232,7 +233,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
       if (plan(q) === before) q = got; else { q = { ...q, result: got.result, hidden: got.hidden }; save(); }
       onOpen(q.id);
       const r = q.result;
-      toast(r.rows.length ? t('collect.done', { n: r.rows.length, pages: r.pages }) : t('collect.none', { pages: r.pages }), r.rows.length ? 'ok' : 'warn', 6000);
+      toast(r.rows.length ? t('collect.done', { n: r.rows.length, pages: r.pages }) : noneText(r), r.rows.length ? 'ok' : 'warn', 6000);
     } catch (e) {
       if (String(e?.message) === 'busy') toast(t('collect.busy'), 'info');
       else { console.warn(e); toast(t('collect.failed'), 'error', 5000); }
@@ -242,7 +243,16 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
   }
 
   // ---------------------------------------------------------------- middle: the result
-  function drawResult() {
+  // 0.59.4: your query from an example that can find nothing any more: Loom offers to set it up again, it never does by itself
+  function mendBox() {
+    const mended = q.id && !progress ? mendExample(cleanQuery(q)) : null;
+    if (!mended) return null;
+    const b = h('button', { type: 'button', class: 'btn small primary cl-mend-go', text: t('collect.mend.go') });
+    b.addEventListener('click', () => { q = mended; drawAll(); fetchNow(); });
+    return h('div', { class: 'cl-mend', role: 'status' }, h('p', { class: 'small', text: t('collect.mend') }), b);
+  }
+  function drawResult() { drawRows(); mendAt.replaceChildren(...[mendBox()].filter(Boolean)); }
+  function drawRows() {
     const r = q.result;
     const sw = h('div', { class: 'segmented small cl-view', role: 'group' }, ...['table', 'chart', 'cards'].map((v) => {
       const b = h('button', { type: 'button', class: view === v ? 'on' : '', 'aria-pressed': String(view === v), dataset: { view: v }, text: t(`collect.view.${v}`) });
@@ -259,12 +269,15 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     hiddenBtn?.addEventListener('click', () => { showHidden = !showHidden; drawResult(); });
     const bar = h('div', { class: 'cl-bar' }, sw, hiddenBtn, h('span', { class: 'grow' }), keep, widget);
     if (!r) { mid.replaceChildren(bar, h('div', { class: 'cl-empty' }, iconEl('vars', 'tile'), h('p', { text: t('collect.empty') }), h('p', { class: 'muted small', text: t('collect.example') }))); return; }
-    if (!r.rows.length) { mid.replaceChildren(bar, h('div', { class: 'cl-empty' }, h('p', { text: t('collect.none', { pages: r.pages }) }), errorsLine(r))); return; }
+    if (!r.rows.length) { mid.replaceChildren(bar, h('div', { class: 'cl-empty' }, h('p', { text: noneText(r) }), errorsLine(r))); return; }
     if (!visibleRows(q).length && !showHidden) { mid.replaceChildren(bar, h('div', { class: 'cl-empty' }, h('p', { text: t('collect.hidden.all') }))); return; }
     const body = view === 'chart' ? chart() : view === 'cards' ? cards() : table();
     mid.replaceChildren(bar, body, errorsLine(r));
   }
-  const errorsLine = (r) => (r.errors.length ? h('details', { class: 'cl-errors small' }, h('summary', { text: t('collect.errors', { n: r.errors.length }) }), h('ul', {}, ...r.errors.slice(0, 20).map((e) => h('li', { class: 'muted', text: `${hostOf(e.url)} · ${t(`collect.err.${e.code}`) === `collect.err.${e.code}` ? e.code : t(`collect.err.${e.code}`)}` })))) : h('span'));
+  // 0.59.4: no page answered: the reason, not "check the expressions"
+  const errText = (code) => (t(`collect.err.${code}`) === `collect.err.${code}` ? code : t(`collect.err.${code}`));
+  const noneText = (r) => (!r.pages && r.errors.length ? t('collect.unread', { why: errText(r.errors[0].code) }) : t('collect.none', { pages: r.pages }));
+  const errorsLine = (r) => (r.errors.length ? h('details', { class: 'cl-errors small' }, h('summary', { text: t('collect.errors', { n: r.errors.length }) }), h('ul', {}, ...r.errors.slice(0, 20).map((e) => h('li', { class: 'muted', text: [hostOf(e.url), errText(e.code)].filter(Boolean).join(' · ') })))) : h('span'));
 
   // the rows to show with their index in the result (hidden ones only while you look at them)
   const shown = () => q.result.rows.map((row, i) => [row, i]).filter(([row]) => showHidden || !isHidden(q, row));
@@ -493,12 +506,14 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     listBox.replaceChildren(h('div', { class: 'cl-list-head small' }, h('span', { text: t('collect.queries') }), fresh),
       ...(list.length ? list.map(row) : [h('p', { class: 'muted small', text: t('collect.queries.none') })]), del || h('span'));
   }
-  async function open(qid) {
+  async function open(qid, again = false) {
     const x = (await listQueries()).find((y) => y.id === qid);
     if (!x) return;
     q = JSON.parse(JSON.stringify(x));
     onOpen(q.id);
     drawAll();
+    // 0.59.4: a tap on an example whose query has nothing to show fetches again
+    if (again && !mendExample(q) && !visibleRows(q).length && !collectRunning()) fetchNow();
   }
 
   // 0.59.0: fuel prices have a window of their own; your queries stay below it
@@ -520,7 +535,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     // an example: the same query again opens it, else it is kept and fetched once
     listQueries().then((list) => {
       const there = list.find((x) => x.title === q.title);
-      if (there) { open(there.id); return; }
+      if (there) { open(there.id, true); return; }
       saveNow().then(() => { if (q.id) fetchNow(); });
     });
   }

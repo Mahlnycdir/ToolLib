@@ -600,6 +600,13 @@ Toollib heißt jetzt **Loom** und sieht aus wie der gewählte Entwurf (J5, „Wa
 
 Seit 0.53.1: Solange „Laut denken“ an ist, trägt der Loom-Knopf einen Punkt, auch bei geschlossenem Gespräch. Nach drei Stunden ohne neue Zeile geht es von selbst aus. Ein Foto bei „Notiz dazu“ hängt an der Karte.
 
+## Diktieren, Daten sammeln, Sicherung (0.59.4)
+
+- **Satzzeichen beim Diktieren:** Loom setzt Punkt, Komma und Fragezeichen aus deinen Pausen und dem Satzbau. Abschalten unter Einstellungen › Loom › Sprechen.
+- **Verbesserte Wörter merken:** Verbesserst du ein diktiertes Wort, fragt Loom „Künftig so schreiben?“. Die gemerkten Wörter stehen unter Einstellungen › Loom › Sprechen.
+- **Beispiele in Daten sammeln:** Findet eine Abfrage aus einem Beispiel nichts mehr, bietet Loom an, sie wiederherzustellen.
+- **Sicherung der Einstellungen:** Alles, was du in Loom und Kobra einstellst, ist von selbst dabei, auch Schlüssel. Beim Laden geht auf Standard zurück, was beim Sichern auf Standard stand; jede Zeile lässt sich abwählen.
+
 ## Tankpreise (0.59.3)
 
 **Recherche › Daten sammeln › Sammler › Tankpreise:** Ort eingeben oder „Wo ich bin“ antippen, Umkreis und Marke wählen, bis zu sechs Tankstellen ankreuzen. Loom holt die Preise stündlich oder alle 2 Stunden, solange es offen ist, und zeichnet jede Tankstelle als Linie (E10, E5, Diesel; Tag, 3 Tage, Woche). „Für anderen Ort kopieren“ legt eine zweite Abfrage an. Geht ohne Schlüssel je Stadt (mit Holer oder Mac-Helfer); mit kostenlosem Schlüssel von [Tankerkönig](https://onboarding.tankerkoenig.de/) auch nach Umkreis und überall mit Standort. Den Schlüssel trägst du im Fenster der Tankpreise oder unter Einstellungen › Recherche ein.

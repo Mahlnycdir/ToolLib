@@ -27,7 +27,7 @@
 import { escapeRe, exprOf, findValues, hasOwnExpr, lookIn, nameRegex, nearName, spellings, toNumber, VALUE } from './collect-match.js';
 import { KNOWLEDGE, editFile, exists, listTree, readText, removeFile } from './storage.js';
 import { noteChange } from './sync.js';
-import { canWebSearch, fetchPage, webSearch } from './research.js';
+import { canWebSearch, fetchPage, hasFetcher, helperReady, webSearch } from './research.js';
 import { normalizeLink, parseRobots, robotsAllows, sameSite, scopeFor, isPdfUrl, skipByName } from './crawl.js';
 import { slugify } from './nodes.js';
 import { compile } from '../shell/plot.js';
@@ -189,7 +189,7 @@ export function offeredPrices(html) {
     if (Array.isArray(x)) { for (const y of x) walk(y, depth + 1); return; }
     const type = [].concat(x['@type'] || []).join(' ');
     if (/Offer/.test(type)) for (const k of ['lowPrice', 'price']) { const n = toNumber(x[k]); if (n != null && n > 0) { out.push(n); break; } }
-    for (const k of ['offers', '@graph', 'mainEntity', 'itemListElement', 'item']) if (x[k]) walk(x[k], depth + 1);
+    for (const k of ['offers', 'hasVariant', '@graph', 'mainEntity', 'itemListElement', 'item']) if (x[k]) walk(x[k], depth + 1);
   };
   for (const sc of dom.querySelectorAll('script[type="application/ld+json"]')) { try { walk(JSON.parse(sc.textContent)); } catch { /* a broken block stays out */ } }
   for (const m of dom.querySelectorAll('[itemprop="price"], [itemprop="lowPrice"], meta[property="product:price:amount"], meta[property="og:price:amount"]')) {
@@ -335,10 +335,23 @@ async function allowed(url, signal) {
 const pause = (ms, signal) => new Promise((ok, no) => { const t = setTimeout(ok, ms); signal?.addEventListener('abort', () => { clearTimeout(t); no(new Error('aborted')); }, { once: true }); });
 
 // The addresses to look at: your pages, the hits of the search, and with depth 1 the links of those pages on their site
+// 0.59.4: an address you typed is asked once more straight from this browser when the helper or the fetcher gets nothing
+// (Open-Meteo turns away busy shared addresses like Cloudflare's, but lets any browser ask). A refusal stays a refusal.
+const ALONE = { worker: '', token: '', helper: '', helperToken: '' };
+const TRY_ALONE = new Set(['network', 'timeout', 'rate', 'helper', 'worker', 'helper-token', 'worker-token', 'helper-origin', 'worker-origin']);
+async function getPage(url, { signal, own }) {
+  try { return await fetchPage(url, { signal }); } catch (e) {
+    if (!own || signal.aborted || !hasFetcher() || !TRY_ALONE.has(e?.code)) throw e;
+    try { return await fetchPage(url, { signal, settings: ALONE }); } catch { throw e; }
+  }
+}
+
 async function startPages(q, { signal }) {
   const list = [...q.where.pages];
   // 0.40.4: no search of its own, but a name: the web is searched for the name (its first spelling, without regex signs)
   const words = q.where.search || (q.name?.text ? q.name.text.split('|')[0].replace(/[\\[\](){}?*+^$]/g, ' ').replace(/\s+/g, ' ').trim() : '');
+  // 0.59.4: whether the helper can search is only known once it answered; right after the start nobody had asked it yet
+  if (words) await helperReady();
   let searchFailed = !!words && !canWebSearch();
   if (words && canWebSearch()) {
     try {
@@ -382,6 +395,7 @@ export async function runQuery(q0, { onProgress } = {}) {
     const mine = new Set(q.where.pages);
     const start = await startPages(q, { signal });
     searchFailed = start.searchFailed;
+    if (searchFailed && !start.list.length) errors.push({ url: '', code: 'search' });
     const queue = start.list.map((url) => ({ url, depth: 0 }));
     running.total = queue.length;
     while (queue.length && pages < q.where.max) {
@@ -396,7 +410,7 @@ export async function runQuery(q0, { onProgress } = {}) {
       // to crawlers in its robots.txt). Pages from the search and the links found on a page still ask robots.txt.
       if (!(depth === 0 && mine.has(url)) && !(await allowed(url, signal))) { errors.push({ url, code: 'robots' }); continue; }
       let page;
-      try { page = await fetchPage(url, { signal }); } catch (e) { if (signal.aborted) break; errors.push({ url, code: e?.code || 'network' }); continue; }
+      try { page = await getPage(url, { signal, own: depth === 0 && mine.has(url) }); } catch (e) { if (signal.aborted) break; errors.push({ url, code: e?.code || 'network' }); continue; }
       pages += 1;
       running.done = pages;
       const ct = page.contentType || '';
@@ -535,7 +549,7 @@ export function startCollectSchedule() {
   const look = async () => {
     if (running || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
     if (!(await exists(`${KNOWLEDGE}/.git`))) return;
-    const due = (await listQueries({ fresh: true })).filter((q) => dueAt(q) <= Date.now() && (q.fuel ? q.fuel.stations.length && canFuel() : q.where.pages.length || q.where.search));
+    const due = (await listQueries({ fresh: true })).filter((q) => dueAt(q) <= Date.now() && (q.fuel ? q.fuel.stations.length && canFuel() : q.vars.length && (q.where.pages.length || q.where.search)));
     if (due[0]?.fuel) {
       const ms = offRound();
       if (ms) { await new Promise((ok) => setTimeout(ok, ms)); due[0] = await loadQuery(due[0].id); if (!due[0] || running || dueAt(due[0]) > Date.now()) return; }
@@ -575,6 +589,27 @@ export const EXAMPLES = [
     vars: [{ name: 'Temperatur', kind: 'number', expr: '"temperature_2m":\\s*(-?\\d+(?:\\.\\d+)?)' }, { name: 'Luftfeuchte', kind: 'number', expr: '"relative_humidity_2m":\\s*(\\d+(?:\\.\\d+)?)' }],
     fixed: [], rows: 'history', every: 'hourly' },
 ];
+
+// 0.59.4: a query under the title of an example that can never find anything any more: no variables, no pages, its page
+// hidden with nothing left to show, or the page answers and your expression fits nowhere (ENTE's had a whole piece of the
+// answer with its clock time in it). Returns it filled up from the example (rows and schedule kept) for Loom to OFFER;
+// null when all is well. Nothing is changed by itself.
+export function mendExample(q) {
+  const x = EXAMPLES.find((e) => e.title === q.title);
+  if (!x || q.fuel) return null;
+  const nothing = !visibleRows(q).length;
+  const noWhere = !q.where.pages.length && !q.where.search;
+  const shut = nothing && x.where.pages.length > 0 && x.where.pages.every((u) => q.hidden.includes(u));
+  const own = JSON.stringify(cleanQuery(q).vars) !== JSON.stringify(cleanQuery(x).vars);
+  const deaf = !q.vars.length || (nothing && own && q.result?.pages > 0);
+  if (!deaf && !noWhere && !shut) return null;
+  return cleanQuery({
+    ...q,
+    where: noWhere ? x.where : q.where,
+    ...(deaf ? { vars: x.vars, fixed: q.fixed.length ? q.fixed : x.fixed, rows: x.rows } : {}),
+    hidden: shut ? q.hidden.filter((u) => !x.where.pages.includes(u)) : q.hidden,
+  });
+}
 
 // ------------------------------------------------------------------ collectors (0.59.1)
 // ENTE: "nicht einfach Beispiele, sondern schon ein bisschen mehr": a collector is a small tool with a window of its own that nobody could

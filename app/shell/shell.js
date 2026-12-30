@@ -911,8 +911,13 @@ export function startShell(root) {
   // 0.44.3: on the phone a tap on a chip of the filter takes the focus from the field, although the chip keeps
   // it with preventDefault on a mouse: the list closed. A tap inside the list now keeps it open and the field focused.
   let keepUntil = 0;
-  results.addEventListener('pointerdown', (e) => { if (e.target.closest('.sf, .sf-none')) keepUntil = Date.now() + 600; }, true);
+  // The same tap on "?", on an example of the help and on the copy button; and whoever already has the focus back when
+  // the timer looks (the iPhone takes it at the tap, the click returns it) keeps the list. hasFocus: another window closes it.
+  const keepOpen = (e) => { if (e.target.closest(e.pointerType === 'mouse' ? '.sf, .sf-none' : '.sf, .sf-none, .cmd-help-btn, .cmd-help-row, .cmd-copy')) keepUntil = Date.now() + 600; };
+  results.addEventListener('pointerdown', keepOpen, true);
+  helpBtn.addEventListener('pointerdown', keepOpen);
   input.addEventListener('blur', () => setTimeout(() => {
+    if (document.activeElement === input && document.hasFocus()) return;
     if (Date.now() < keepUntil) { input.focus({ preventScroll: true }); return; }
     if (results.contains(document.activeElement)) return;   // 0.52.0: Tab leads into the filter
     hideResults();

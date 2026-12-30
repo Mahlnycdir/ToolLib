@@ -12,10 +12,24 @@
 import { h, toast, confirmDialog, loadPref, savePref } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t } from '../i18n/i18n.js';
-import { record, liveEngine, liveWriter, writeDown, vocabulary, speechLang, warmUp, loadHere, MAX_SECONDS, instantOn, instantWriter, instantFailed, preciseOnMac, speechEngine } from '../services/speech.js';
+import { record, liveEngine, liveWriter, writeDown, vocabulary, speechLang, warmUp, loadHere, MAX_SECONDS, instantOn, instantWriter, instantFailed, preciseOnMac, speechEngine, findWords, keepWords, myWords } from '../services/speech.js';
 import { hasHelper } from '../services/research.js';
 
 const clock = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+
+// 0.59.4 (ENTE: "dann sage ich das in der anderen Sprache und das erkennt dann Whisper nicht so gut"): a word you put
+// right in a dictated text can be kept, and is right by itself from then on. Asked, not done silently as in the Loom
+// chat: in a note you also change what you mean ("Montag" → "Dienstag"), and that must not be learned.
+// spoken: the text as it was dictated, now: the same place after you worked on it. → true when something was offered
+export function offerWords(spoken, now) {
+  // what you wrote on behind the dictated words is not a correction
+  const kept = String(now || '').split(/\s+/).filter(Boolean).slice(0, String(spoken || '').split(/\s+/).filter(Boolean).length).join(' ');
+  const known = myWords();
+  const found = findWords(spoken, kept).filter(([w, r]) => known[w] !== r && !/\d/.test(r)).slice(0, 3);
+  if (!found.length) return false;
+  toast(t('dictate.learn', { words: found.map(([w, r]) => `„${w}“ → „${r}“`).join(', ') }), 'info', 12000, { label: t('dictate.learn.yes'), run: () => { keepWords(found); toast(t('dictate.learned'), 'ok'); } });
+  return true;
+}
 
 // the small model on this device: asked once a day at most before it is fetched (about 230 MB), like in Loom
 async function mayLoad() {
@@ -77,7 +91,7 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
         text = res.text;
         if (!text) toast(t(res.later ? 'dictate.nobody' : 'loom.mic.nothing'), 'info', 6000);
       }
-      if (text) s.end(text); else s.cancel();
+      if (text) { s.end(text); s.corrected?.(offerWords); } else s.cancel();
     } catch (e) { console.warn('dictate', e); s?.cancel(); toast(t('loom.mic.failed', { error: e?.name || 'stop' }), 'error', 5000); }
     busy = false;
     btn.classList.remove('writing');

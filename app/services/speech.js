@@ -18,6 +18,7 @@ import { loadPref, savePref } from './prefs.js';
 import { getLang } from '../i18n/i18n.js';
 import { helperFetch, helperReady, hasHelper, researchSettings } from './research.js';
 import { allNodes, nodeByPath } from './search.js';
+import { punctuate, PAUSE } from './punctuate.js';
 
 export const RATE = 16000;
 export const MAX_SECONDS = 300;
@@ -245,14 +246,15 @@ export function applyWords(text) {
 }
 // spoken → sent: the words you replaced (spans of up to three words on both sides), via the longest common
 // subsequence of the two word lists (like difflib.SequenceMatcher)
-export function learnWords(spoken, sent) {
+// 0.59.4: findWords only looks ([[wrong, right], …]), keepWords puts them into the dictionary; learnWords does both
+export function findWords(spoken, sent) {
   const a = tokens(spoken); const b = tokens(sent);
-  if (!a.length || !b.length || a.join(' ') === b.join(' ')) return 0;
+  if (!a.length || !b.length || a.join(' ') === b.join(' ')) return [];
   const n = a.length; const m = b.length;
   const L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
   for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = bare(a[i]) === bare(b[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
   // a text you rewrote rather than corrected teaches nothing
-  if (L[0][0] < Math.max(n, m) * 0.5) return 0;
+  if (L[0][0] < Math.max(n, m) * 0.5) return [];
   const found = [];
   let i = 0; let j = 0; let gi = 0; let gj = 0;
   // one word alone keeps a neighbour as context ("chirale normal" → "chirale Anomalie"), so a word that is right
@@ -272,9 +274,13 @@ export function learnWords(spoken, sent) {
     if (L[i + 1][j] >= L[i][j + 1]) i += 1; else j += 1;
   }
   i = n; j = m; flush();
+  return found;
+}
+export const learnWords = (spoken, sent) => keepWords(findWords(spoken, sent));
+export function keepWords(found) {
   if (!found.length) return 0;
   const words = myWords();
-  for (const [w, r] of found) words[w] = r;
+  for (const [w, r] of found) { delete words[w]; words[w] = r; }   // the newest last: the oldest go first when it is full
   savePref(WORDS, Object.fromEntries(Object.entries(words).slice(-300)));
   return found.length;
 }
@@ -530,10 +536,34 @@ export function instantWriter({ lang = speechLang(), onText = () => {}, holdWord
   let restarts = 0;
   const short = String(lang).slice(0, 2);
   const low = (x) => String(x).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  // 0.59.4: Safari gives bare words; where you paused and how the sentence is built sets the marks (punctuate.js).
+  // A pause: no new word for PAUSE_MS, or a round that ended. pauses = [how many words of this round came before it]
+  const PAUSE_MS = 1100;
+  const marks = loadPref('loom.punct', true) !== false;
+  const count = (x) => String(x || '').split(/\s+/).filter((w) => w && w !== PAUSE).length;
+  let pauses = [];
+  let words = 0;
+  let grown = Date.now();
+  const paused = () => {
+    const n = count(firm) + count(moving);
+    if (n > words) { if (words && Date.now() - grown >= PAUSE_MS) pauses.push(words); grown = Date.now(); }
+    words = n;
+    pauses = pauses.filter((p) => p < n);   // the recognition took words back
+  };
+  // the round's words with the pauses between them; skip = the words that stand before these
+  const spaced = (text, skip = 0) => (marks ? String(text).split(/\s+/).filter(Boolean).map((w, i) => (pauses.includes(skip + i) && skip + i ? `${PAUSE} ${w}` : w)).join(' ') : text);
+  const joined = (list) => list.filter(Boolean).join(marks ? ` ${PAUSE} ` : ' ');
   const show = () => {
-    let stable = clean([...done, firm].filter(Boolean).join(' '));
+    let stable = clean(joined([...done, spaced(firm)]));
     if (holdWord) { const w = waitWord(stable, short); hold = w.hold && !moving; if (w.hold) stable = w.text; }
-    const tentative = moving ? clean(moving) : '';
+    let tentative = moving ? clean(firm ? spaced(moving, count(firm)) : joined([done.length ? ' ' : '', spaced(moving)])) : '';
+    if (marks) {
+      // set over the whole text, then parted again where the moving words begin (word n stays word n)
+      const n = count(stable);
+      const all = punctuate(`${stable} ${tentative}`, { lang: short, open: true }).split(' ').filter(Boolean);
+      stable = all.slice(0, n).join(' ');
+      tentative = all.slice(n).join(' ');
+    }
     onText({ text: [stable, tentative].filter(Boolean).join(' '), stable, tentative, hold });
   };
   function round() {
@@ -558,6 +588,7 @@ export function instantWriter({ lang = speechLang(), onText = () => {}, holdWord
         firm = finals.join(' ');
         // … and an unfinished result may repeat the final ones as well
         moving = firm && low(m).startsWith(low(firm)) ? m.slice(firm.length).trim() : m;
+        paused();
         heard = Date.now();
         onSound();
         show();
@@ -571,9 +602,9 @@ export function instantWriter({ lang = speechLang(), onText = () => {}, holdWord
       };
       rec.onend = () => {
         // the round is over: what was still moving counts as said
-        const last = [firm, moving].filter(Boolean).join(' ').trim();
+        const last = spaced([firm, moving].filter(Boolean).join(' ').trim());
         if (last) done.push(last);
-        firm = ''; moving = '';
+        firm = ''; moving = ''; pauses = []; words = 0;
         show();
         resolve();
         if (active && !broken && restarts < 400) { restarts += 1; setTimeout(() => { if (active) { try { round(); } catch (err) { console.warn('speech: instant again', err); broken = true; reason = err?.name || 'start'; } } }, 60); }
@@ -595,9 +626,10 @@ export function instantWriter({ lang = speechLang(), onText = () => {}, holdWord
       active = false;
       try { rec.stop(); } catch { /* already over */ }
       await Promise.race([ended, new Promise((r) => setTimeout(r, 1500))]);
-      if (firm || moving) { done.push([firm, moving].filter(Boolean).join(' ')); firm = ''; moving = ''; }
-      let text = clean(done.join(' '));
+      if (firm || moving) { done.push(spaced([firm, moving].filter(Boolean).join(' '))); firm = ''; moving = ''; }
+      let text = clean(joined(done));
       if (holdWord) text = waitWord(text, short).text;
+      if (marks) text = punctuate(text, { lang: short });
       return { text, broken: broken && !text, reason };
     },
     cancel() { active = false; try { rec.abort(); } catch { /* over */ } },

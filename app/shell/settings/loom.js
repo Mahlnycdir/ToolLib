@@ -12,7 +12,7 @@ import { t } from '../../i18n/i18n.js';
 import { loadPref, savePref } from '../../services/prefs.js';
 import { card, check } from './parts.js';
 import { MODELS, chosenSize, claudeReady } from '../../services/claude.js';
-import { SPEECH_LANGS, SPEECH_ENGINES, MODEL_NAMES, speechLang, setSpeechLang, speechEngine, setSpeechEngine, activeEngine, forgetHere, macState, hereState, loadHere, waiting, onWaitingChange, instantAvailable } from '../../services/speech.js';
+import { SPEECH_LANGS, SPEECH_ENGINES, MODEL_NAMES, speechLang, setSpeechLang, speechEngine, setSpeechEngine, activeEngine, forgetHere, macState, hereState, loadHere, waiting, onWaitingChange, instantAvailable, myWords, forgetWord } from '../../services/speech.js';
 
 export const LOOM_SUGGEST = ['quiet', 'more', 'off'];
 export const LOOM_MODELS = ['none', 'claude'];
@@ -113,11 +113,23 @@ export function loomSpeechCard() {
     check('loom-instant', 'loom.instant', t('settings.loom.speech.instant'), t('settings.loom.speech.instant.hint'), true),
     // 0.37.2: where this browser's recognition did not work, say so and let it be tried again
     instantNote(),
+    check('loom-punct', 'loom.punct', t('settings.loom.speech.punct'), t('settings.loom.speech.punct.hint'), true),
     check('loom-live', 'loom.live', t('settings.loom.speech.live'), t('settings.loom.speech.live.hint'), true),
     check('loom-autosend', 'loom.autoSend', t('settings.loom.speech.auto'), t('settings.loom.speech.auto.hint'), true),
     row(t('settings.loom.speech.mac'), `${MODEL_NAMES.mac}. ${t('settings.loom.speech.mac.hint')}`, mac),
     row(t('settings.loom.speech.here'), `${MODEL_NAMES.here}. ${t('settings.loom.speech.here.hint')}`, h('div', { class: 'loom-row-actions' }, here, load, forget)),
-    row(t('settings.loom.speech.waiting'), t('settings.loom.speech.waiting.hint'), h('div', { class: 'loom-row-actions' }, wait, now)));
+    row(t('settings.loom.speech.waiting'), t('settings.loom.speech.waiting.hint'), h('div', { class: 'loom-row-actions' }, wait, now)),
+    row(t('settings.loom.speech.words'), t('settings.loom.speech.words.hint'), wordList()));
+  // 0.59.4: what Loom learned from your corrections, each to be taken out again
+  function wordList() {
+    const el = h('div', { class: 'loom-row-actions', id: 'loom-words' });
+    const fill = () => {
+      const all = Object.entries(myWords()).reverse();
+      el.replaceChildren(...(all.length ? all.map(([w, r]) => h('button', { type: 'button', class: 'btn small', 'aria-label': t('settings.loom.speech.words.forget', { word: r }), text: `${w} → ${r} ×`, onclick: () => { forgetWord(w); fill(); } })) : [h('span', { class: 'chip muted', text: t('settings.loom.speech.words.none') })]));
+    };
+    fill();
+    return el;
+  }
   function instantNote() {
     const b = loadPref('loom.instant.broken', null);
     if (!instantAvailable()) return h('p', { class: 'small muted', text: t('settings.loom.speech.instant.none') });

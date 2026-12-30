@@ -78,9 +78,38 @@ export function toNumber(s, { lang = '' } = {}) {
   if (!Number.isFinite(n)) return null;
   return power == null ? n : Number(`${n}e${Number(power)}`);
 }
+// 0.59.4: data for programs (JSON) without an expression of your own: the name is a key, its value the hit. In the text
+// "temperature_2m" gave the 2 of its own name. The key itself first, else the first one that begins with the name
+// ("Temperatur" → "temperature_2m"). A unit under the same key ("°C") is no number. null: no such key, look in the text.
+// For Python readers: json.loads, then a walk through dicts and lists.
+const jsonOf = (text) => { if (!/^\s*[[{]/.test(text)) return null; try { return JSON.parse(text); } catch { return null; } };
+function keyValues(data, v) {
+  const src = spellings(v.name);
+  if (!src) return null;
+  let whole; let begin;
+  try { whole = new RegExp(`^(?:${src})$`, 'i'); begin = new RegExp(`^(?:${src})`, 'i'); } catch { return null; }
+  const hits = new Map();   // key → its values
+  const fits = (x) => (v.kind === 'number' || v.kind === 'price' ? typeof x === 'number' || (typeof x === 'string' && /^\s*[-+−€$£]?\s*\d/.test(x) && toNumber(x, { lang: 'en' }) != null)
+    : v.kind === 'link' ? /^https?:\/\//.test(x) : typeof x === 'string' || typeof x === 'number');
+  const walk = (x, key, depth) => {
+    if (depth > 30) return;
+    if (Array.isArray(x)) { for (const y of x) walk(y, key, depth + 1); return; }
+    if (x && typeof x === 'object') { for (const [k, y] of Object.entries(x)) walk(y, k, depth + 1); return; }
+    if (!begin.test(key) || !fits(x)) return;
+    const list = hits.get(key) || [];
+    if (list.length < 200) list.push(v.kind === 'text' || v.kind === 'link' ? String(x) : typeof x === 'number' ? x : toNumber(x, { lang: 'en' }));
+    hits.set(key, list);
+  };
+  walk(data, '', 0);
+  const key = [...hits.keys()].find((k) => whole.test(k)) ?? [...hits.keys()][0];
+  return key == null ? null : hits.get(key);
+}
 export function findValues(text, vars) {
   const out = {};
+  const data = vars.some((v) => !v.expr) ? jsonOf(text) : null;
   for (const v of vars) {
+    const direct = data && !v.expr ? keyValues(data, v) : null;
+    if (direct) { out[v.name] = direct; continue; }
     let re = exprOf(v);
     out[v.name] = [];
     if (re instanceof Error) continue;

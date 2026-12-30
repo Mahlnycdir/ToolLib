@@ -16,7 +16,7 @@ import { t } from '../i18n/i18n.js';
 import { capture } from '../services/notes.js';
 import { dropDraft, readDraft, writeDraft } from '../services/drafts.js';
 import { nodeHref } from './node-view.js';
-import { dictateButton } from './dictate.js';
+import { dictateButton, offerWords } from './dictate.js';
 
 const KEY = 'inbox#new';
 const LINE = 24;
@@ -32,10 +32,13 @@ export function captureBar({ onSaved } = {}) {
   let on = false;          // a take is running
   let storing = false;     // the note is being written
   let saveAfter = false;   // "Save" was tapped during the take: save once its last words are there
+  let said = '';           // the field as the last take left it (0.59.4: words you put right can be kept)
   let ended = false;       // the take was ended by you (not thrown away with Esc)
 
   const mic = dictateButton({ cls: 'cb-btn cb-mic', session: () => {
     const before = area.value.trim();
+    if (said) offerWords(said, before);
+    said = '';
     let heard = before;      // what the field shows of the take
     on = true; ended = false; saveAfter = false;
     area.hidden = true; live.hidden = false;
@@ -47,6 +50,7 @@ export function captureBar({ onSaved } = {}) {
     const finish = (text) => {
       on = false;
       if (live.hidden) { if (area.value === heard) area.value = text; } else show(text);
+      said = area.value.trim();
       keep();
       fit(true);
       if (saveAfter) { saveAfter = false; store(); }
@@ -105,7 +109,9 @@ export function captureBar({ onSaved } = {}) {
       if (area.value.trim() === text) area.value = '';
       keep();
       fit();
-      toast(t('start.inbox.dictated'), 'ok', 6000, { label: t('note.card.open'), run: () => { location.hash = nodeHref(path); } });
+      const words = said;
+      said = '';
+      if (!(words && offerWords(words, text))) toast(t('start.inbox.dictated'), 'ok', 6000, { label: t('note.card.open'), run: () => { location.hash = nodeHref(path); } });
       onSaved?.(path);
     } catch (e) { console.warn('Quick note', e); toast(t('create.failed'), 'error', 5000); }
     storing = false;

@@ -1152,6 +1152,7 @@ a.rd-cite:hover { background: color-mix(in srgb, var(--accent) 12%, transparent)
 .backup-done { display: flex; align-items: center; gap: 6px; }
 .backup-done .icon { color: var(--ok, #2e7d32); }
 .backup-file-name { overflow-wrap: anywhere; }
+.backup-row > input { flex: none; }
 .backup-list { list-style: none; margin: 8px 0; padding: 0; max-height: 50vh; overflow: auto; }
 .backup-list li { border-bottom: 1px solid var(--border); }
 .backup-row { display: flex; align-items: flex-start; gap: 10px; padding: 8px 2px; cursor: pointer; }
@@ -3386,6 +3387,8 @@ button.focus-rank { cursor: pointer; }
 .btn[hidden], .chip[hidden] { display: none; }
 .loom-row .chip { white-space: nowrap; }
 .loom-row .segmented button { white-space: nowrap; }
+/* 0.59.4: the choice keeps its width beside a long hint ("Gerät" was cut off on the Mac) */
+.loom-row > .segmented { flex-shrink: 0; }
 .chip.speech-active.ok { color: var(--light); border-color: var(--light-line); }
 @media (max-width: 640px) { .focus-row-meter { display: none; } }
 
@@ -3601,6 +3604,9 @@ math[display="block"] { display: block; overflow-x: auto; max-width: 100%; }
 .cl-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cl-bar .grow { flex: 1; }
 .cl-widget.on { border-color: var(--light-line); color: var(--light); }
+.cl-mend-at:empty { display: none; }
+.cl-mend { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; }
+.cl-mend p { margin: 0; flex: 1 1 200px; }
 .cl-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 40px 16px; text-align: center; border: 1px dashed var(--line); border-radius: 16px; }
 .cl-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--glass, var(--panel)); }
 .cl-table { width: 100%; border-collapse: collapse; font-size: var(--f2); font-variant-numeric: tabular-nums; }
@@ -5682,3 +5688,5 @@ p > .rs-src { margin: 3px 4px 3px 0; }
 /* the buttons of a row wait for the mouse only where there is one (0.56.4: never hidden from a finger) */
 @media (hover: hover) and (min-width: 1100px) { .ib-row .ib-acts { opacity: 0; } .ib-row:hover .ib-acts, .ib-row.sel .ib-acts, .ib-row:focus-within .ib-acts { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .cb { transition: none; } }
+/* 0.59.4: up to 300 learned words stay in a box of their own */
+#loom-words { max-height: 220px; overflow-y: auto; }
