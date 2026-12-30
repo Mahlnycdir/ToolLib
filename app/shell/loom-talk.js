@@ -50,7 +50,7 @@ import { inline } from './markdown.js';
 import { loomMark } from './loom.js';
 import { photoButton, imageLine } from './photo.js';
 import { MODULES } from './modules.js';
-import { SPEECH_LANGS, speechLang, setSpeechLang, record, isSilent, writeDown, vocabulary, keepForMac, wavOf, drain, loadHere, learnWords, liveEngine, liveWriter, warmUp, activeEngine, AUTO_SECONDS, MAX_SECONDS, instantOn, instantWriter, instantFailed, preciseOnMac, speechEngine } from '../services/speech.js';
+import { SPEECH_LANGS, speechLang, setSpeechLang, record, isSilent, writeDown, vocabulary, keepForMac, wavOf, drain, loadHere, learnWords, liveEngine, liveWriter, warmUp, activeEngine, AUTO_SECONDS, MAX_SECONDS, instantOn, instantWriter, instantFailed, preciseOnMac, instantAgain, instantAvailable, instantProven, LATE_SECONDS, soon, speechEngine } from '../services/speech.js';
 import { hasHelper as hasHelperNow } from '../services/research.js';
 import { saveNote } from '../services/notes.js';
 import { addMessage, archiveChat, archivedChats, chatById, chatMarkdown, chatTitle, currentChat, deleteChat, editMessage, markSaved, newChat, onChatsChange, openChats, renameChat, selectChat, setWide } from '../services/chats.js';
@@ -854,12 +854,17 @@ export function talkPanel({ go, onClose = null } = {}) {
   let busy = false;
   let tick = 0;
   let hintTimer = 0;
-  const showHint = (key, args, ms = 12000) => {
+  const showHint = (key, args, ms = 12000, action = null) => {
     hint.textContent = t(key, args);
+    if (action) hint.append(' ', h('button', { type: 'button', class: 'btn small', text: action.label, onclick: () => { hint.hidden = true; action.run(); } }));
     hint.hidden = false;
     clearTimeout(hintTimer);
     if (ms) hintTimer = setTimeout(() => { hint.hidden = true; }, ms);
   };
+  // 0.59.5: the device's recognition once more, at once (it must start inside a tap)
+  const retry = { label: t('loom.mic.retry'), run: () => { instantAgain(); instantBroken = false; if (!rec && !busy) startMic(); else showHint('settings.loom.speech.instant.again', {}, 4000); } };
+  const canRetry = () => (instantAvailable() ? retry : null);
+  let told = false;   // this take already said why no word is there
   const clock = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
   const micIdle = () => { field.placeholder = t(listening() ? 'loom.talk.aloud' : 'loom.talk.placeholder'); mic.innerHTML = icon('mic'); mic.setAttribute('aria-pressed', 'false'); mic.title = t('loom.mic'); mic.setAttribute('aria-label', t('loom.mic')); el.classList.remove('listening', 'live-text'); el.style.removeProperty('--level'); field.readOnly = false; liveFirm.textContent = ''; liveMoving.textContent = ''; };
   const autoSend = () => loadPref('loom.autoSend', true) !== false;
@@ -908,10 +913,10 @@ export function talkPanel({ go, onClose = null } = {}) {
   async function instantDone(out, lw, { pcm, lang, prompt, seconds, auto }) {
     if (!out.text) {
       if (out.broken) {
-        instantBroken = true;
+        instantBroken = !pcm && out.reason !== 'not-allowed';
         instantFailed(out.reason);
         if (pcm) { await heard(pcm, seconds, { lang, prompt }); return; }
-        showHint('loom.mic.instantFailed', { error: out.reason || '?' });
+        showHint('loom.mic.instantFailed', { error: out.reason || '?' }, 12000, retry);
       } else showHint('loom.mic.silent', {}, 5000);
       field.value = base;
       showSend();
@@ -919,7 +924,7 @@ export function talkPanel({ go, onClose = null } = {}) {
     }
     const refine = pcm ? preciseOnMac(pcm, { lang, prompt }) : null;
     const go = auto && !lw.hold;
-    if (go && refine) { const p = await refine; await landed(p || out.text, { precise: !!p, later: false, instant: true, pcm, lang, prompt, seconds, auto: true }); return; }
+    if (go && refine) { const p = await soon(refine); await landed(p || out.text, { precise: !!p, later: false, instant: true, pcm, lang, prompt, seconds, auto: true }); return; }
     await landed(out.text, { precise: false, later: false, instant: true, pcm, lang, prompt, seconds, auto: go });
     if (refine && !go) {
       const shown = field.value;
@@ -971,6 +976,7 @@ export function talkPanel({ go, onClose = null } = {}) {
   }
   function begin(r) {
     rec = r;
+    told = false;
     base = field.value.trim();
     field.readOnly = true;
     el.classList.add('listening');
@@ -989,7 +995,10 @@ export function talkPanel({ go, onClose = null } = {}) {
       if (r.again && !live?.said && (quiet >= PAUSE_SECONDS || (r.instant && live?.broken))) { if (r.instant && !r.pcmRec) { drop(); showHint('loom.run.paused'); } else finish(); return; }
       if (r.instant) el.style.setProperty('--level', String(Math.max(0, 0.8 - quiet * 0.8).toFixed(2)));
       // the device's recognition gave up while you spoke (no network, refused): what was recorded is written down
-      if (live && live.engine === 'browser' && live.broken) { if (r.pcmRec && !live.said) fallBack(r); else finish(); return; }
+      // 0.59.5: or it hears nothing while your voice is in the recording: the same take goes on with Whisper
+      if (live && live.engine === 'browser' && !live.said && r.pcmRec && (live.broken || deaf(r))) { fallBack(r); return; }
+      if (live && live.engine === 'browser' && live.broken && !r.recording) { const said = live.said; const why = live.reason; finish().then(() => { if (said) showHint('loom.mic.cut', { error: why || '?' }, 12000, retry); }); return; }
+      if (!told && live?.late > LATE_SECONDS) { told = true; showHint(live.engine === 'mac' ? 'loom.mic.late.mac' : 'loom.mic.late.here', {}, 12000, canRetry()); }
       if (live && live.hold) say(t('loom.hold'));
       else if (live && live.said && autoSend() && quiet >= AUTO_SECONDS - 3) say(t(listening() ? 'loom.autosend.aloud' : 'loom.autosend.in', { n: Math.max(1, Math.ceil(AUTO_SECONDS - quiet)) }));
       else say(t('loom.recording', { time: clock(sec) }));
@@ -1013,7 +1022,8 @@ export function talkPanel({ go, onClose = null } = {}) {
     begin(r);
     field.placeholder = t('loom.listening.instant');
     if (window.matchMedia('(hover: hover) and (pointer: fine)').matches && hasHelperNow() && speechEngine() !== 'here') {
-      record({}).then((pr) => { if (rec === r) r.pcmRec = pr; else pr.cancel(); }).catch(() => {});
+      r.recording = true;   // the microphone is still opening
+      record({}).then((pr) => { if (rec === r) r.pcmRec = pr; else pr.cancel(); }).catch(() => {}).finally(() => { r.recording = false; });
     }
     return true;
   }
@@ -1057,9 +1067,11 @@ export function talkPanel({ go, onClose = null } = {}) {
   }
   // the device's recognition gave up while the recording ran beside it (Vivaldi has it, but nothing behind it):
   // the same take goes on with the recording and Whisper, and this device records from the next tap on
+  // your voice is in the recording for some seconds, but the recognition has not given a word (nor an error)
+  function deaf(r) { const p = r.pcmRec; if (instantProven() || !p.voiced(0, p.samples())) return false; r.voiceAt ||= Date.now(); return Date.now() - r.voiceAt > LATE_SECONDS * 1000; }
   function fallBack(r) {
     const pr = r.pcmRec;
-    instantFailed(live?.reason || 'broken');
+    instantFailed(live?.reason || 'silent');
     live?.cancel();
     live = null;
     clearInterval(tick);

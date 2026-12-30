@@ -442,6 +442,8 @@ export function liveWriter(rec, { engine, lang = speechLang().slice(0, 2), promp
   let broken = false;
   let hold = false;
   let lastInterim = 0;
+  let pace = 0;        // how long the last pass took (ms)
+  let voicedAt = 0;    // when you began to speak, as long as no word is there (0.59.5)
   // the device's small model is slower: it writes along about once a second
   const gap = engine === 'mac' ? every : Math.max(every, 900);
   // the hint: what you said before this piece (not the piece itself, that would be its own answer)
@@ -452,7 +454,10 @@ export function liveWriter(rec, { engine, lang = speechLang().slice(0, 2), promp
     const tentative = (interim ? interim.split(' ') : []).slice(stable ? stable.split(' ').length : 0).join(' ');
     onText({ text: [done, stable, tentative].filter(Boolean).join(' '), stable: [done, stable].filter(Boolean).join(' '), tentative, hold });
   };
-  const write = async (from, to, quick = false) => clean(await run(await rec.slice(from, to), { lang, prompt: hint(), quick }));
+  const write = async (from, to, quick = false) => {
+    const t0 = Date.now();
+    try { return clean(await run(await rec.slice(from, to), { lang, prompt: hint(), quick })); } finally { pace = Date.now() - t0; }
+  };
   async function finalize(cut) {
     const from = seg;
     seg = cut;
@@ -474,7 +479,7 @@ export function liveWriter(rec, { engine, lang = speechLang().slice(0, 2), promp
       const open = (now - seg) / R;
       const voiced = rec.voiced(seg, now);
       if (voiced && (quiet >= 0.7 || open >= 25)) await finalize(quiet >= 0.7 ? Math.max(seg, now - Math.floor((quiet - 0.25) * R)) : now);
-      else if (voiced && open >= 0.6 && Date.now() - lastInterim > gap) {
+      else if (voiced && open >= 0.6 && Date.now() - lastInterim > Math.max(gap, pace > 4000 ? pace * 2 : 0)) {   // a slow Mac gets fewer previews, so the pieces that count come sooner
         lastInterim = Date.now();
         const raw = await write(seg, now, true);
         const pass = (holdWord ? raw.replace(WAIT_WORD[lang] || WAIT_WORD.de, '$1') : raw).trim();
@@ -488,11 +493,17 @@ export function liveWriter(rec, { engine, lang = speechLang().slice(0, 2), promp
       } else if (!voiced && open > 2) seg = now - Math.floor(0.3 * R);
     } catch (e) { console.warn('speech: live', e); broken = true; } finally { busy = false; }
   }
-  const timer = setInterval(step, 150);
+  const timer = setInterval(() => {
+    if (finals.length || interim) voicedAt = 0;
+    else if (!voicedAt && rec.voiced(0, rec.samples())) voicedAt = Date.now();
+    step();
+  }, 150);
   return {
     engine,
     get hold() { return hold; },
     get said() { return finals.length > 0 || !!stable; },
+    // you speak and no word is there yet, for this long (s)
+    get late() { return voicedAt ? (Date.now() - voicedAt) / 1000 : 0; },
     get busy() { return busy; },
     get broken() { return broken; },
     async finish() {
@@ -516,10 +527,23 @@ export function liveWriter(rec, { engine, lang = speechLang().slice(0, 2), promp
 const Recognition = () => (typeof window === 'undefined' ? null : window.SpeechRecognition || window.webkitSpeechRecognition || null);
 export const instantAvailable = () => !!Recognition();
 // a browser that has the recognition but where it does not work (Vivaldi, Brave: no service behind it) is remembered
-// for two weeks, so the next tap records at once (pref loom.instant.broken { at, reason })
-export function instantFailed(reason) { savePref('loom.instant.broken', { at: Date.now(), reason: String(reason || '').slice(0, 40) }); }
-const instantBrokenHere = () => { const b = loadPref('loom.instant.broken', null); return !!(b && Date.now() - Number(b.at) < 14 * 24 * 3600 * 1000 && b.reason !== 'not-allowed'); };
-export const instantOn = () => loadPref('loom.instant', true) !== false && instantAvailable() && !instantBrokenHere();
+// for two weeks, so the next tap records at once (pref loom.instant.broken { at, reason, n, ok }).
+// 0.59.5: one stumble (no network for a moment) must not switch it off: only three failures in a row do, and never
+// where it has worked before (ok). A mark from before 0.59.5 has no n and no longer counts.
+const FAILS = 3;
+export function instantFailed(reason) {
+  const b = loadPref('loom.instant.broken', null) || {};
+  savePref('loom.instant.broken', { at: Date.now(), reason: String(reason || '').slice(0, 40), n: (Number(b.n) || 0) + 1, ok: !!b.ok });
+}
+export function instantWorked() {
+  const b = loadPref('loom.instant.broken', null);
+  if (!b || b.n || !b.ok) savePref('loom.instant.broken', { at: Date.now(), reason: '', n: 0, ok: true });
+}
+export const instantAgain = () => { const b = loadPref('loom.instant.broken', null); savePref('loom.instant.broken', b?.ok ? { at: Date.now(), reason: '', n: 0, ok: true } : null); };
+// it has worked here before: then silence is silence, not a fault
+export const instantProven = () => !!loadPref('loom.instant.broken', null)?.ok;
+export const instantOff = () => { const b = loadPref('loom.instant.broken', null); return !!(b && !b.ok && Number(b.n) >= FAILS && Date.now() - Number(b.at) < 14 * 24 * 3600 * 1000 && b.reason !== 'not-allowed'); };
+export const instantOn = () => loadPref('loom.instant', true) !== false && instantAvailable() && !instantOff();
 export function instantWriter({ lang = speechLang(), onText = () => {}, holdWord = true, onSound = () => {} } = {}) {
   const R = Recognition();
   const started = Date.now();
@@ -532,8 +556,10 @@ export function instantWriter({ lang = speechLang(), onText = () => {}, holdWord
   let reason = '';
   let hold = false;
   let rec = null;
+  let worked = false;
   let ended = null;     // resolves when the last round ended
   let restarts = 0;
+  let stumbles = 0;     // failures in a row without a word (0.59.5: tried again within the take)
   const short = String(lang).slice(0, 2);
   const low = (x) => String(x).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   // 0.59.4: Safari gives bare words; where you paused and how the sentence is built sets the marks (punctuate.js).
@@ -589,6 +615,7 @@ export function instantWriter({ lang = speechLang(), onText = () => {}, holdWord
         // … and an unfinished result may repeat the final ones as well
         moving = firm && low(m).startsWith(low(firm)) ? m.slice(firm.length).trim() : m;
         paused();
+        if (firm || moving) { stumbles = 0; if (!worked) { worked = true; instantWorked(); } }
         heard = Date.now();
         onSound();
         show();
@@ -598,6 +625,8 @@ export function instantWriter({ lang = speechLang(), onText = () => {}, holdWord
       rec.onerror = (e) => {
         if (e.error === 'no-speech' || e.error === 'aborted') return;
         reason = e.error || 'error';
+        // a moment without network or microphone in the middle of a take: the next round tries again, twice
+        if (worked && ['network', 'audio-capture'].includes(reason) && stumbles < 2) { stumbles += 1; return; }
         if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network', 'language-not-supported'].includes(reason)) { broken = true; active = false; }
       };
       rec.onend = () => {
@@ -607,7 +636,7 @@ export function instantWriter({ lang = speechLang(), onText = () => {}, holdWord
         firm = ''; moving = ''; pauses = []; words = 0;
         show();
         resolve();
-        if (active && !broken && restarts < 400) { restarts += 1; setTimeout(() => { if (active) { try { round(); } catch (err) { console.warn('speech: instant again', err); broken = true; reason = err?.name || 'start'; } } }, 60); }
+        if (active && !broken && restarts < 400) { restarts += 1; setTimeout(() => { if (active) { try { round(); } catch (err) { console.warn('speech: instant again', err); broken = true; reason = err?.name || 'start'; } } }, stumbles ? 400 : 60); }
       };
     });
     rec.start();
@@ -635,6 +664,9 @@ export function instantWriter({ lang = speechLang(), onText = () => {}, holdWord
     cancel() { active = false; try { rec.abort(); } catch { /* over */ } },
   };
 }
+// 0.59.5: the text is there already; it waits for the Mac's better one only this long
+export const LATE_SECONDS = 5;
+export const soon = (promise, ms = 3000) => Promise.race([promise, new Promise((r) => setTimeout(() => r(''), ms))]);
 // The precise text of a recording from the Mac, or '' (not in reach, nothing said). For the end of an instant take.
 export async function preciseOnMac(pcm, { lang = speechLang().slice(0, 2), prompt = '' } = {}) {
   if (!pcm || isSilent(pcm)) return '';

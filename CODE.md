@@ -1034,3 +1034,10 @@ Tests: `62-befehle.cjs`.
 
 - **Ursache:** War das Feld schon ausgewählt, nahm der Tipp auf „?“ ihm am iPhone kurz den Fokus. Der Klick gab ihn zurück und zeigte die Befehle, aber der Timer vom Fokusverlust (120 ms) schloss sie wieder. Schon seit 0.48.1.1, nicht durch die Cursor-Korrektur aus 0.56.6.
 - **shell.js:** Der Timer schließt nicht mehr, wenn das Feld den Fokus wieder hat. `keepOpen` gilt beim Tippen mit dem Finger auch für „?“, die Beispiele der Hilfe und den Kopierknopf. Neue Knöpfe in der Liste, die sie offen lassen sollen, gehören dort hinein.
+
+## 0.59.5: Mitschreiben hört nicht mehr einfach auf
+- Anlass: In Vivaldi gibt es `SpeechRecognition`, aber keinen Dienst dahinter. Loom fiel auf Whisper am Mac zurück, der war langsam, und nichts stand da.
+- speech.js: Merker `loom.instant.broken` { at, reason, n, ok }. Erst drei Fehler hintereinander schalten die Erkennung ab (`instantOff`), und nie dort, wo sie schon ging (`instantWorked`, `ok`). Alte Merker ohne `n` zählen nicht. `instantAgain` löscht. Netz weg mitten im Diktat: zwei neue Versuche in derselben Aufnahme.
+- `liveWriter`: `late` = so lange (s) sprichst du schon ohne ein Wort; braucht ein Durchgang über 4 s, gibt es weniger Vorschauen.
+- dictate.js `goOn`, loom-talk.js `fallBack`: gibt die Erkennung auf oder bleibt sie stumm (`deaf`, nur wo sie noch nie ging), geht dieselbe Aufnahme mit Whisper weiter. Nach 5 s ohne Wort steht der Grund da, mit Knopf. Auf den genauen Text vom Mac wird höchstens 3 s gewartet (`soon`).
+- Test vor jeder Version: loom-pruefung/tests/62-mitschreiben.cjs.

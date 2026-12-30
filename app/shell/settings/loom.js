@@ -12,7 +12,7 @@ import { t } from '../../i18n/i18n.js';
 import { loadPref, savePref } from '../../services/prefs.js';
 import { card, check } from './parts.js';
 import { MODELS, chosenSize, claudeReady } from '../../services/claude.js';
-import { SPEECH_LANGS, SPEECH_ENGINES, MODEL_NAMES, speechLang, setSpeechLang, speechEngine, setSpeechEngine, activeEngine, forgetHere, macState, hereState, loadHere, waiting, onWaitingChange, instantAvailable, myWords, forgetWord } from '../../services/speech.js';
+import { SPEECH_LANGS, SPEECH_ENGINES, MODEL_NAMES, speechLang, setSpeechLang, speechEngine, setSpeechEngine, activeEngine, forgetHere, macState, hereState, loadHere, waiting, onWaitingChange, instantAvailable, instantOff, instantAgain, myWords, forgetWord } from '../../services/speech.js';
 
 export const LOOM_SUGGEST = ['quiet', 'more', 'off'];
 export const LOOM_MODELS = ['none', 'claude'];
@@ -133,9 +133,9 @@ export function loomSpeechCard() {
   function instantNote() {
     const b = loadPref('loom.instant.broken', null);
     if (!instantAvailable()) return h('p', { class: 'small muted', text: t('settings.loom.speech.instant.none') });
-    if (!b) return null;
+    if (!b || !instantOff()) return null;
     return h('div', { class: 'loom-row-actions small', id: 'instant-broken' }, h('span', { class: 'muted', text: t('settings.loom.speech.instant.broken', { reason: b.reason || '?' }) }),
-      h('button', { type: 'button', class: 'btn small', text: t('settings.loom.speech.instant.retry'), onclick: (e) => { savePref('loom.instant.broken', null); e.currentTarget.parentElement.replaceChildren(h('span', { class: 'muted', text: t('settings.loom.speech.instant.again') })); } }));
+      h('button', { type: 'button', class: 'btn small', text: t('settings.loom.speech.instant.retry'), onclick: (e) => { instantAgain(); e.currentTarget.parentElement.replaceChildren(h('span', { class: 'muted', text: t('settings.loom.speech.instant.again') })); } }));
   }
   follow(onWaitingChange, box, () => { draw(); });
   draw();
