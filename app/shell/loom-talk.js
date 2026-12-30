@@ -50,9 +50,11 @@ import { inline } from './markdown.js';
 import { loomMark } from './loom.js';
 import { photoButton, imageLine } from './photo.js';
 import { MODULES } from './modules.js';
-import { SPEECH_LANGS, speechLang, setSpeechLang, record, isSilent, writeDown, vocabulary, keepForMac, wavOf, drain, loadHere, learnWords, liveEngine, liveWriter, warmUp, activeEngine, AUTO_SECONDS, MAX_SECONDS, instantOn, instantWriter, instantFailed, preciseOnMac, instantAgain, instantAvailable, instantProven, LATE_SECONDS, soon, speechEngine } from '../services/speech.js';
+import { SPEECH_LANGS, speechLang, setSpeechLang, record, isSilent, writeDown, vocabulary, keepForMac, wavOf, drain, loadHere, learnWords, liveEngine, liveWriter, warmUp, activeEngine, AUTO_SECONDS, MAX_SECONDS, INSTANT_SECONDS, RATE, resample, instantOn, instantWriter, instantFailed, preciseOnMac, instantAgain, instantAvailable, instantProven, LATE_SECONDS, soon, speechEngine } from '../services/speech.js';
 import { hasHelper as hasHelperNow } from '../services/research.js';
 import { saveNote } from '../services/notes.js';
+import { dropDraft, readDraft, writeDraft } from '../services/drafts.js';
+import { leftTakes } from '../services/takes.js';
 import { addMessage, archiveChat, archivedChats, chatById, chatMarkdown, chatTitle, currentChat, deleteChat, editMessage, markSaved, newChat, onChatsChange, openChats, renameChat, selectChat, setWide } from '../services/chats.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
@@ -131,7 +133,25 @@ if (typeof window !== 'undefined' && new URLSearchParams(location.search).get('s
   window.addEventListener('online', () => drainSoon());
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') drainSoon(); });
   setInterval(() => drainSoon(0), 5 * 60 * 1000);
-  drainSoon(8000);
+  setTimeout(() => rescue().catch((e) => console.warn('speech: rescue', e)).finally(() => drainSoon(2000)), 6000);
+}
+
+// 30.12.: a recording Loom was closed in (the phone does that in the background): written down now, as a note in the
+// inbox, or it waits for the Mac like a voice message. It is only taken out of takes.js once it is safe elsewhere.
+async function rescue() {
+  let n = 0;
+  for (const x of await leftTakes()) {
+    const pcm = await resample(x.pcm, x.rate);
+    if (!isSilent(pcm)) {
+      const { project = '', prompt = '', lang = speechLang().slice(0, 2) } = x.meta;
+      const res = await writeDown(pcm, { lang, prompt });
+      if (res.text) await capture(res.text, { inbox: true });
+      else await keepForMac({ wav: wavOf(pcm), lang, prompt, rough: '', msg: '', note: '', project, seconds: pcm.length / RATE });
+      n += 1;
+    }
+    await x.drop();
+  }
+  if (n) toast(t('loom.voice.rescued', { n }), 'info', 12000);
 }
 
 let lastMade = '';   // the note or card Loom made last: "als Karte", "häng das an …" mean it
@@ -785,12 +805,19 @@ export function talkPanel({ go, onClose = null } = {}) {
   });
   panels.add(el);
 
+  // what is in the field is safe while you speak and until it is sent (30.12.)
+  const FIELD = 'loom.talk.field';
+  const keepField = () => { if (field.value.trim()) writeDraft(FIELD, { text: field.value }); else dropDraft(FIELD); };
+  const kept = readDraft(FIELD);
+  if (kept && !kept.own && typeof kept.text === 'string') setTimeout(() => { if (field.value) return; field.value = kept.text; fitField(); showSend(); }, 0);
+
   // → { msg, note, project }: the id of your message, the note it became (if any), where you were (0.33.4)
   let pending = null;   // what was spoken into the field: { text, precise, later, keep }
   async function send(value, { spoken = '' } = {}) {
     const text = String(value || '').trim();
     if (!text) return null;
     field.value = '';
+    keepField();
     fitField();
     showSend();
     // spoken text you corrected: Loom learns the words; unchanged rough text waits for the Mac to make it precise
@@ -832,7 +859,7 @@ export function talkPanel({ go, onClose = null } = {}) {
   }
   el.send = send;
   const fitField = () => { field.style.height = 'auto'; field.style.height = `${Math.min(Math.max(120, Math.round(window.innerHeight * 0.32)), field.scrollHeight)}px`; };
-  field.addEventListener('input', () => { fitField(); showSend(); if (!field.value.trim()) pending = null; });
+  field.addEventListener('input', () => { keepField(); fitField(); showSend(); if (!field.value.trim()) pending = null; });
   const showSend = () => { sendBtn.hidden = !field.value.trim(); };
   sendBtn.addEventListener('click', () => send(field.value));
   field.addEventListener('keydown', (e) => {
@@ -885,6 +912,7 @@ export function talkPanel({ go, onClose = null } = {}) {
     pending = { text: field.value, precise, later: keep, keep: keep ? { wav: wavOf(pcm), lang, prompt, seconds } : null };
     fitField();
     showSend();
+    keepField();
     if (auto) { await send(field.value); return; }
     if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) { field.focus({ preventScroll: true }); field.setSelectionRange(field.value.length, field.value.length); }
     if (!precise && !later && !instant) showHint('loom.mic.roughOnly', {}, 6000);
@@ -906,8 +934,10 @@ export function talkPanel({ go, onClose = null } = {}) {
       await keepForMac({ wav: wavOf(pcm), lang, prompt, rough: kept ? text : '', msg, note: kept?.note || '', project: at, seconds });
       return;
     }
-    showHint('loom.mic.nothing');
+    await waitForMac(pcm, prompt, lang);
+    showHint('dictate.kept');
   }
+  const waitForMac = (pcm, prompt, lang) => keepForMac({ wav: wavOf(pcm), lang, prompt, rough: '', msg: '', note: '', project: chat().topic || placeNow().project, seconds: pcm.length / RATE });
   // the end of an instant take: the text at once; where the Mac heard it too, its precise text replaces it (when you
   // have not changed it yet), or is waited for when it is sent by itself
   async function instantDone(out, lw, { pcm, lang, prompt, seconds, auto }) {
@@ -948,16 +978,22 @@ export function talkPanel({ go, onClose = null } = {}) {
     say(t('loom.writing'));
     const lang = speechLang().slice(0, 2);
     const prompt = r.prompt;
+    let pcm = null;
     try {
       const seconds = r.seconds();
-      const pcm = await r.stop();
+      pcm = await r.stop();
       const out = lw ? await lw.finish() : null;
       if (lw && lw.engine === 'browser') await instantDone(out, lw, { pcm, lang, prompt, seconds, auto });
       else if (out && !out.broken) {
         if (out.text) await landed(out.text, { precise: lw.engine === 'mac', later: lw.engine === 'here' && !!r.canLater, pcm, lang, prompt, seconds, auto: auto && !lw.hold });
         else { field.value = base; showSend(); showHint('loom.mic.silent', {}, 5000); }
       } else await heard(pcm, seconds, { lang, prompt });
-    } catch (e) { console.warn('speech', e); showHint('loom.mic.failed', { error: e?.name || 'stop' }); }
+      r.done?.();
+    } catch (e) {
+      console.warn('speech', e);
+      const safe = pcm && !isSilent(pcm) ? await waitForMac(pcm, prompt, lang).then(() => { r.done?.(); return true; }, () => false) : false;
+      showHint(safe ? 'dictate.kept' : 'loom.mic.failed', { error: e?.name || 'stop' });
+    }
     busy = false;
     mic.disabled = false;
     say();
@@ -972,6 +1008,7 @@ export function talkPanel({ go, onClose = null } = {}) {
     const firm = tentative && field.value.endsWith(tentative) ? field.value.slice(0, field.value.length - tentative.length).trimEnd() : field.value;
     liveFirm.textContent = firm;
     liveMoving.textContent = tentative && firm ? ` ${tentative}` : tentative || '';
+    keepField();
     fitField();
   }
   function begin(r) {
@@ -986,6 +1023,7 @@ export function talkPanel({ go, onClose = null } = {}) {
     mic.setAttribute('aria-label', t('loom.mic.stop'));
     say(t('loom.recording', { time: '0:00' }));
     r.prompt = vocabulary({ project: placeNow().project, lang: speechLang().slice(0, 2) });
+    r.about?.({ project: placeNow().project, prompt: r.prompt, lang: speechLang().slice(0, 2) });
     tick = setInterval(() => {
       if (rec !== r) return;
       if (!el.isConnected) { drop(); return; }
@@ -1003,7 +1041,9 @@ export function talkPanel({ go, onClose = null } = {}) {
       else if (live && live.said && autoSend() && quiet >= AUTO_SECONDS - 3) say(t(listening() ? 'loom.autosend.aloud' : 'loom.autosend.in', { n: Math.max(1, Math.ceil(AUTO_SECONDS - quiet)) }));
       else say(t('loom.recording', { time: clock(sec) }));
       if (live && live.said && !live.hold && !live.busy && autoSend() && quiet >= AUTO_SECONDS) { finish({ auto: true }); return; }
-      if (sec >= MAX_SECONDS) finish({ auto: listening() });
+      if (r.instant && r.pcmRec && live?.said && r.pcmRec.seconds() >= MAX_SECONDS) { r.pcmRec.cancel(); r.pcmRec = null; }
+      if (r.lost) { const why = r.lost; finish().then(() => showHint('dictate.lost', { error: why })); return; }
+      if (sec >= (r.instant && !r.pcmRec ? INSTANT_SECONDS : MAX_SECONDS)) { const aloud = listening(); finish({ auto: aloud }).then(() => { if (!aloud) showHint('dictate.full', { n: Math.round(sec / 60) }); }); }
     }, 250);
   }
   // 0.37.1 (ENTE: "wie in Claude … sofort transkribiert"): the device's own recognition, started inside the tap.
@@ -1017,13 +1057,14 @@ export function talkPanel({ go, onClose = null } = {}) {
     r.seconds = iw.seconds;
     r.silence = iw.silence;
     r.stop = async () => (r.pcmRec ? r.pcmRec.stop() : null);
+    r.done = () => r.pcmRec?.done();
     r.cancel = () => { iw.cancel(); r.pcmRec?.cancel(); };
     live = iw;
     begin(r);
     field.placeholder = t('loom.listening.instant');
     if (window.matchMedia('(hover: hover) and (pointer: fine)').matches && hasHelperNow() && speechEngine() !== 'here') {
       r.recording = true;   // the microphone is still opening
-      record({}).then((pr) => { if (rec === r) r.pcmRec = pr; else pr.cancel(); }).catch(() => {}).finally(() => { r.recording = false; });
+      record({ keep: false }).then((pr) => { if (rec === r) r.pcmRec = pr; else pr.cancel(); }).catch(() => {}).finally(() => { r.recording = false; });
     }
     return true;
   }
@@ -1071,6 +1112,7 @@ export function talkPanel({ go, onClose = null } = {}) {
   function deaf(r) { const p = r.pcmRec; if (instantProven() || !p.voiced(0, p.samples())) return false; r.voiceAt ||= Date.now(); return Date.now() - r.voiceAt > LATE_SECONDS * 1000; }
   function fallBack(r) {
     const pr = r.pcmRec;
+    pr.keep();
     instantFailed(live?.reason || 'silent');
     live?.cancel();
     live = null;
@@ -1090,6 +1132,7 @@ export function talkPanel({ go, onClose = null } = {}) {
     clearInterval(tick);
     micIdle();
     field.value = base;
+    keepField();
     showSend();
     say();
   };

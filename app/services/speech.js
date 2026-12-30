@@ -19,9 +19,12 @@ import { getLang } from '../i18n/i18n.js';
 import { helperFetch, helperReady, hasHelper, researchSettings } from './research.js';
 import { allNodes, nodeByPath } from './search.js';
 import { punctuate, PAUSE } from './punctuate.js';
+import { keepAwake } from './awake.js';
+import { openTake } from './takes.js';
 
 export const RATE = 16000;
-export const MAX_SECONDS = 300;
+export const MAX_SECONDS = 300;            // a recording (it stays in memory whole)
+export const INSTANT_SECONDS = 3600;       // only the device's own recognition: nothing but text
 
 // ------------------------------------------------------------------ the language Loom listens in
 // Its own, not the language of the surface (0.33.2): ENTE reads Loom in English and speaks German. First the pref,
@@ -49,13 +52,22 @@ export const setSpeechEngine = (v) => { if (SPEECH_ENGINES.includes(v)) savePref
 //     rate, samples(), silence() (seconds since your voice was last heard), voiced(from, to), slice(from, to) }.
 // onLevel(0…1) about ten times a second (the wave). Your voice is told from silence by its loudness against the
 // quietest the room has been (like a simple noise gate).
-export async function record({ onLevel } = {}) {
+// 30.12.: the screen stays on meanwhile (awake.js), and the recording is kept on this device while it runs (takes.js),
+// until done() says that its text is in place. keep: false (a recording beside the device's own recognition, which has
+// the text already) keeps nothing before keep() is called. After another app or a call the microphone goes on by
+// itself; where it does not come back, `lost` says why and what was recorded is written down.
+const AUDIO = { audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
+export async function record(opts = {}) {
   if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('no microphone'), { name: 'NotSupportedError' });
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  const release = keepAwake();
+  try { return await recordAwake(opts, release); } catch (e) { release(); throw e; }
+}
+async function recordAwake({ onLevel, keep = true }, release) {
+  let stream = await navigator.mediaDevices.getUserMedia(AUDIO);
   const AC = window.AudioContext || window.webkitAudioContext;
   const ctx = new AC();
   try { await ctx.resume(); } catch { /* already running */ }
-  const src = ctx.createMediaStreamSource(stream);
+  let src = ctx.createMediaStreamSource(stream);
   const proc = ctx.createScriptProcessor(4096, 1, 1);
   const rate = ctx.sampleRate;
   const chunks = [];   // [start, Float32Array]
@@ -76,15 +88,47 @@ export async function record({ onLevel } = {}) {
       lastVoice = n + d.length;
     }
     n += d.length;
+    if (take && n - kept >= rate * 2) store();
     if (onLevel) onLevel(Math.min(1, rms * 5));
   };
   src.connect(proc);
   proc.connect(ctx.destination);   // the processor only runs when it leads somewhere; it writes silence
-  const started = Date.now();
   let closed = false;
+  let lost = '';
+  let mending = false;
+  // the chunks not yet kept on this device
+  let take = null;
+  let kept = 0;
+  const store = () => { if (!take || n <= kept) return; const from = kept; kept = n; take.add(copy(from, n)); };
+  const startKeeping = () => { if (take || closed) return; take = openTake(rate); store(); };
+  // another app or a call took the microphone: on again when Loom is back
+  const mend = async () => {
+    if (closed || mending || document.visibilityState !== 'visible') return;
+    mending = true;
+    try {
+      if (ctx.state !== 'running') await Promise.race([ctx.resume(), new Promise((ok) => setTimeout(ok, 1500))]);
+      if (!closed && stream.getTracks().every((x) => x.readyState === 'ended')) {
+        const fresh = await navigator.mediaDevices.getUserMedia(AUDIO);
+        if (closed) { for (const x of fresh.getTracks()) x.stop(); return; }
+        try { src.disconnect(); } catch { /* gone */ }
+        stream = fresh;
+        src = ctx.createMediaStreamSource(stream);
+        src.connect(proc);
+        watch();
+      }
+    } catch (e) { console.warn('speech: microphone gone', e); lost = e?.name || 'microphone'; } finally { mending = false; }
+  };
+  const watch = () => { for (const x of stream.getTracks()) x.addEventListener('ended', mend); };
+  watch();
+  const onSight = () => { if (document.visibilityState === 'visible') mend(); else store(); };
+  document.addEventListener('visibilitychange', onSight);
+  window.addEventListener('pagehide', store);
   const close = () => {
     if (closed) return;
     closed = true;
+    document.removeEventListener('visibilitychange', onSight);
+    window.removeEventListener('pagehide', store);
+    release();
     try { proc.disconnect(); src.disconnect(); } catch { /* gone */ }
     for (const tr of stream.getTracks()) tr.stop();
     try { ctx.close(); } catch { /* gone */ }
@@ -98,19 +142,24 @@ export async function record({ onLevel } = {}) {
     }
     return out;
   };
+  if (keep) startKeeping();
   return {
     rate,
-    seconds: () => (Date.now() - started) / 1000,
+    get lost() { return lost; },
+    seconds: () => n / rate,   // what was recorded; the time in another app does not count
     samples: () => n,
     silence: () => (n - Math.max(0, lastVoice)) / rate,
     voiced: (from, to = n) => spans.some(([a, b]) => b > from && a < to),
     slice: (from, to = n) => resample(copy(from, to), rate),
-    async stop() { close(); return resample(copy(0, n), rate); },
-    cancel: close,
+    keep: startKeeping,
+    about: (meta) => take?.about(meta),
+    done: () => take?.done(),
+    async stop() { close(); store(); return resample(copy(0, n), rate); },
+    cancel() { close(); take?.done(); },
   };
 }
 
-async function resample(data, rate) {
+export async function resample(data, rate) {
   if (!data.length || rate === RATE) return data;
   try {
     const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
@@ -546,7 +595,8 @@ export const instantOff = () => { const b = loadPref('loom.instant.broken', null
 export const instantOn = () => loadPref('loom.instant', true) !== false && instantAvailable() && !instantOff();
 export function instantWriter({ lang = speechLang(), onText = () => {}, holdWord = true, onSound = () => {} } = {}) {
   const R = Recognition();
-  const started = Date.now();
+  const release = keepAwake();
+  let started = Date.now();
   let heard = Date.now();
   let done = [];        // what earlier rounds made final (Safari ends a round after a pause; it starts again)
   let firm = '';        // final in this round
@@ -579,7 +629,15 @@ export function instantWriter({ lang = speechLang(), onText = () => {}, holdWord
   // the round's words with the pauses between them; skip = the words that stand before these
   const spaced = (text, skip = 0) => (marks ? String(text).split(/\s+/).filter(Boolean).map((w, i) => (pauses.includes(skip + i) && skip + i ? `${PAUSE} ${w}` : w)).join(' ') : text);
   const joined = (list) => list.filter(Boolean).join(marks ? ` ${PAUSE} ` : ' ');
-  const show = () => {
+  // all: the moving words count as said
+  const show = (all = false) => {
+    if (all) {
+      let text = clean(joined([...done, spaced([firm, moving].filter(Boolean).join(' '))]));
+      if (holdWord) { const w = waitWord(text, short); if (w.hold) text = w.text; }
+      if (marks) text = punctuate(text, { lang: short, open: true });
+      onText({ text, stable: text, tentative: '', hold });
+      return;
+    }
     let stable = clean(joined([...done, spaced(firm)]));
     if (holdWord) { const w = waitWord(stable, short); hold = w.hold && !moving; if (w.hold) stable = w.text; }
     let tentative = moving ? clean(firm ? spaced(moving, count(firm)) : joined([done.length ? ' ' : '', spaced(moving)])) : '';
@@ -592,14 +650,57 @@ export function instantWriter({ lang = speechLang(), onText = () => {}, holdWord
     }
     onText({ text: [stable, tentative].filter(Boolean).join(' '), stable, tentative, hold });
   };
+  // 30.12.: the iPhone ends the recognition when the screen goes off or another app comes up. What was said stands at
+  // once (the moving words count as said, so the text is safe should Loom be closed there), and it goes on as soon as
+  // Loom is in sight again. Chrome on a Mac listens on in the background; nothing changes there.
+  let sleeps = 0;
+  let asleep = false;     // ended out of sight: the next round begins when Loom is back
+  let backAt = 0;
+  let heardWord = 0;
+  let hiddenAt = 0;
+  let asked = Date.now();
+  const away = () => document.visibilityState !== 'visible' || Date.now() - backAt < 3000;
+  const again = (ms) => setTimeout(() => {
+    if (!active) return;
+    if (asleep && document.visibilityState !== 'visible') return;
+    asleep = false;
+    try { round(); } catch (err) { console.warn('speech: instant again', err); broken = true; reason = err?.name || 'start'; }
+  }, ms);
+  const settleRound = () => {
+    const last = spaced([firm, moving].filter(Boolean).join(' ').trim());
+    if (last) done.push(last);
+    firm = ''; moving = ''; pauses = []; words = 0;
+  };
+  const onSight = () => {
+    if (!active) return;
+    if (document.visibilityState !== 'visible') { hiddenAt = Date.now(); show(true); return; }
+    if (!hiddenAt) return;
+    backAt = Date.now();
+    heard = Date.now();
+    if (asleep) { started += Date.now() - hiddenAt; again(300); return; }
+    // the round may have died in the background without a word about it: a new one, unless it ended or spoke meanwhile
+    const was = rec; const since = hiddenAt;
+    setTimeout(() => {
+      if (!active || rec !== was || asleep || heardWord > since) return;
+      settleRound();
+      show();
+      rec = null;
+      try { was.abort(); } catch { /* over */ }
+      again(200);
+    }, 900);
+  };
+  document.addEventListener('visibilitychange', onSight);
+  const over = () => { active = false; document.removeEventListener('visibilitychange', onSight); release(); };
   function round() {
-    rec = new R();
+    const mine = new R();
+    rec = mine;
     rec.lang = lang;
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
     ended = new Promise((resolve) => {
       rec.onresult = (e) => {
+        if (rec !== mine) return;
         const finals = []; let m = '';
         for (let i = 0; i < e.results.length; i++) {
           const r = e.results[i];
@@ -615,7 +716,7 @@ export function instantWriter({ lang = speechLang(), onText = () => {}, holdWord
         // … and an unfinished result may repeat the final ones as well
         moving = firm && low(m).startsWith(low(firm)) ? m.slice(firm.length).trim() : m;
         paused();
-        if (firm || moving) { stumbles = 0; if (!worked) { worked = true; instantWorked(); } }
+        if (firm || moving) { stumbles = 0; restarts = 0; sleeps = 0; heardWord = Date.now(); if (!worked) { worked = true; instantWorked(); } }
         heard = Date.now();
         onSound();
         show();
@@ -623,25 +724,33 @@ export function instantWriter({ lang = speechLang(), onText = () => {}, holdWord
       rec.onsoundstart = () => { heard = Date.now(); onSound(); };
       rec.onspeechstart = () => { heard = Date.now(); };
       rec.onerror = (e) => {
+        if (rec !== mine) return;
+        if (e.error === 'aborted' && active && document.visibilityState !== 'visible') asleep = true;
         if (e.error === 'no-speech' || e.error === 'aborted') return;
+        // refused because Loom is out of sight, or was a moment ago: tried again, not given up
+        if (worked && away() && sleeps < 5) { sleeps += 1; asleep = document.visibilityState !== 'visible'; return; }
         reason = e.error || 'error';
         // a moment without network or microphone in the middle of a take: the next round tries again, twice
         if (worked && ['network', 'audio-capture'].includes(reason) && stumbles < 2) { stumbles += 1; return; }
         if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network', 'language-not-supported'].includes(reason)) { broken = true; active = false; }
       };
       rec.onend = () => {
+        if (rec !== mine) { resolve(); return; }
         // the round is over: what was still moving counts as said
-        const last = spaced([firm, moving].filter(Boolean).join(' ').trim());
-        if (last) done.push(last);
-        firm = ''; moving = ''; pauses = []; words = 0;
+        settleRound();
         show();
         resolve();
-        if (active && !broken && restarts < 400) { restarts += 1; setTimeout(() => { if (active) { try { round(); } catch (err) { console.warn('speech: instant again', err); broken = true; reason = err?.name || 'start'; } } }, stumbles ? 400 : 60); }
+        if (active && !broken && !asleep) {
+          // 400 rounds without a single word: something is wrong, and it is said instead of listening on for nothing
+          if (restarts >= 400) { broken = true; reason = 'silent'; return; }
+          restarts += 1;
+          again(stumbles || away() ? 400 : 60);
+        }
       };
     });
     rec.start();
   }
-  round();   // throws when the browser refuses at once (the caller falls back to recording)
+  try { round(); } catch (e) { over(); throw e; }   // throws when the browser refuses at once (the caller falls back to recording)
   return {
     engine: 'browser',
     get hold() { return hold; },
@@ -650,18 +759,19 @@ export function instantWriter({ lang = speechLang(), onText = () => {}, holdWord
     get broken() { return broken; },
     get reason() { return reason; },
     seconds: () => (Date.now() - started) / 1000,
-    silence: () => (Date.now() - heard) / 1000,
+    // the phone stood still meanwhile (screen off, another app): that was no silence
+    silence: () => { const now = Date.now(); if (now - asked > 3000 && asked > heard) heard = now; asked = now; return (now - heard) / 1000; },
     async finish() {
-      active = false;
-      try { rec.stop(); } catch { /* already over */ }
-      await Promise.race([ended, new Promise((r) => setTimeout(r, 1500))]);
+      over();
+      try { rec?.stop(); } catch { /* already over */ }
+      await Promise.race([asleep || !rec ? null : ended, new Promise((r) => setTimeout(r, 1500))]);
       if (firm || moving) { done.push(spaced([firm, moving].filter(Boolean).join(' '))); firm = ''; moving = ''; }
       let text = clean(joined(done));
       if (holdWord) text = waitWord(text, short).text;
       if (marks) text = punctuate(text, { lang: short });
       return { text, broken: broken && !text, reason };
     },
-    cancel() { active = false; try { rec.abort(); } catch { /* over */ } },
+    cancel() { over(); try { rec?.abort(); } catch { /* over */ } },
   };
 }
 // 0.59.5: the text is there already; it waits for the Mac's better one only this long

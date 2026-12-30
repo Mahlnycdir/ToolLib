@@ -12,8 +12,10 @@
 import { h, toast, confirmDialog, loadPref, savePref } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t } from '../i18n/i18n.js';
-import { record, liveEngine, liveWriter, writeDown, vocabulary, speechLang, warmUp, loadHere, MAX_SECONDS, instantOn, instantWriter, instantFailed, instantAgain, instantAvailable, instantProven, LATE_SECONDS, soon, preciseOnMac, speechEngine, findWords, keepWords, myWords } from '../services/speech.js';
+import { RATE, record, liveEngine, liveWriter, writeDown, vocabulary, speechLang, warmUp, loadHere, MAX_SECONDS, INSTANT_SECONDS, isSilent, keepForMac, wavOf, instantOn, instantWriter, instantFailed, instantAgain, instantAvailable, instantProven, LATE_SECONDS, soon, preciseOnMac, speechEngine, findWords, keepWords, myWords } from '../services/speech.js';
 import { hasHelper } from '../services/research.js';
+import { capture } from '../services/notes.js';
+import { nodeHref } from './node-view.js';
 
 const clock = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 
@@ -47,6 +49,7 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
   let tick = 0;
   let busy = false;
   let instantBroken = false;   // the recognition failed just now and nothing was recorded: the next tap records
+  let last = { all: '', moving: '' };   // what the take shows right now
   let told = false;            // this take already said why no word is there
   // 0.59.5: the button on such a message: the device's recognition once more, at once (it must start inside a tap)
   const retry = { label: t('loom.mic.retry'), run: () => { instantAgain(); instantBroken = false; if (!rec && !busy) btn.click(); else toast(t('settings.loom.speech.instant.again'), 'info', 4000); } };
@@ -75,6 +78,32 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
     rec = null; live = null; ses = null;
     idle();
   }
+  const waitForMac = (pcm, r) => keepForMac({ wav: wavOf(pcm), lang: speechLang().slice(0, 2), prompt: r.prompt, rough: '', msg: '', note: '', project, seconds: pcm.length / RATE });
+  // 30.12.: the note or page is gone while you speak (a swipe back is enough): the microphone stops, but what you said
+  // stays. The words that stood are in the text already (and in its draft); those still moving follow, or, where the
+  // text is closed, become a note in the inbox. A recording without words waits for the Mac.
+  async function leave() {
+    const r = rec; const lw = live; const s = ses; const seen = last;
+    rec = null; live = null; ses = null;
+    idle();
+    try {
+      if (seen.all) {
+        if (s.open?.() === false) {
+          if (seen.moving) {
+            const path = await capture(seen.moving, { project, inbox: true });
+            toast(t('dictate.left'), 'info', 10000, { label: t('note.card.open'), run: () => { location.hash = nodeHref(path); } });
+          }
+        } else s.show(seen.all, '');
+        lw?.cancel();
+        r.cancel();
+      } else {
+        lw?.cancel();
+        const pcm = await r.stop();
+        if (pcm && !isSilent(pcm)) { await waitForMac(pcm, r); toast(t('dictate.kept'), 'info', 10000); }
+        r.done?.();
+      }
+    } catch (e) { console.warn('dictate: left', e); }
+  }
   async function stop() {
     const r = rec;
     const lw = live;
@@ -86,8 +115,9 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
     btn.classList.add('writing');
     btn.disabled = true;
     label.textContent = t('loom.writing');
+    let pcm = null;
     try {
-      const pcm = await r.stop();
+      pcm = await r.stop();
       const out = lw ? await lw.finish() : null;
       let text = out && !out.broken ? out.text : '';
       // 0.37.1: an instant take: the Mac's precise text where it heard it too
@@ -98,12 +128,20 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
       if ((!out || out.broken) && pcm) {
         const res = await writeDown(pcm, { lang: speechLang().slice(0, 2), prompt: r.prompt, mayLoad });
         text = res.text;
-        if (!text) toast(t(res.later ? 'dictate.nobody' : 'loom.mic.nothing'), 'info', 6000);
+        // 30.12.: nobody can write it down now: the recording waits on this device and becomes a note in the inbox
+        if (!text) { if (isSilent(pcm)) toast(t('loom.mic.silent'), 'info', 6000); else { await waitForMac(pcm, r); toast(t('dictate.kept'), 'info', 10000); } }
       }
       // it gave up in the middle: what stands is kept, and you are told
       if (text && lw?.engine === 'browser' && lw.broken) toast(t('loom.mic.cut', { error: lw.reason || '?' }), 'info', 10000, retry);
       if (text) { s.end(text); s.corrected?.(offerWords); } else s.cancel();
-    } catch (e) { console.warn('dictate', e); s?.cancel(); toast(t('loom.mic.failed', { error: e?.name || 'stop' }), 'error', 5000); }
+      r.done?.();
+    } catch (e) {
+      console.warn('dictate', e);
+      s?.cancel();
+      // the recording is not lost with it; where even that fails, the next start finds it (takes.js)
+      const safe = pcm && !isSilent(pcm) ? await waitForMac(pcm, r).then(() => { r.done?.(); return true; }, () => false) : false;
+      if (safe) toast(t('dictate.kept'), 'info', 10000); else toast(t('loom.mic.failed', { error: e?.name || 'stop' }), 'error', 5000);
+    }
     busy = false;
     btn.classList.remove('writing');
     btn.disabled = false;
@@ -116,20 +154,29 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
     ses = s;
     told = !!r.goesOn;
     r.prompt = vocabulary({ project, lang: speechLang().slice(0, 2) });
+    r.about?.({ project, prompt: r.prompt, lang: speechLang().slice(0, 2) });
+    if (!r.goesOn) last = { all: '', moving: '' };
     btn.classList.add('on');
     btn.setAttribute('aria-pressed', 'true');
     btn.querySelector('.icon').innerHTML = icon('stop');
     document.addEventListener('keydown', onKey, true);
     tick = setInterval(() => {
       if (rec !== r) return;
-      // 0.37.2: the note or page closed while you dictate: the microphone stops, the take is thrown away
-      if (!btn.isConnected) { onKey({ key: 'Escape', preventDefault() {}, stopPropagation() {} }); return; }
+      // 0.37.2: the note or page closed while you dictate: the microphone stops (30.12.: what you said stays)
+      if (!btn.isConnected) { leave(); return; }
       if (s.time) { label.textContent = t('dictate.stop'); s.time(clock(r.seconds())); } else label.textContent = t('dictate.on', { time: clock(r.seconds()) });
       if (r.instant) btn.style.setProperty('--level', String(Math.max(0, 0.8 - r.silence() * 0.8).toFixed(2)));
       late();
       // 0.59.5: the recognition gave up, or hears nothing while you speak: the same take goes on with the recording
       if (r.instant && r.pcmRec && !live?.said && (live?.broken || deaf(r))) { goOn(r, s); return; }
-      if (r.seconds() >= MAX_SECONDS || (r.instant && live?.broken && !r.recording)) stop();
+      // the recording beside the recognition is full: the words go on without it (then without the Mac's last pass)
+      if (r.instant && r.pcmRec && live?.said && r.pcmRec.seconds() >= MAX_SECONDS) { r.pcmRec.cancel(); r.pcmRec = null; }
+      const full = r.seconds() >= (r.instant && !r.pcmRec ? INSTANT_SECONDS : MAX_SECONDS);
+      if (full || r.lost || (r.instant && live?.broken && !r.recording)) {
+        if (full) toast(t('dictate.full', { n: Math.round(r.seconds() / 60) }), 'info', 12000);
+        else if (r.lost) toast(t('dictate.lost', { error: r.lost }), 'info', 12000);
+        stop();
+      }
     }, 250);
   }
   // your voice is in the recording for some seconds, but the recognition has not given a word (nor an error)
@@ -142,10 +189,12 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
     document.removeEventListener('keydown', onKey, true);
     const pr = r.pcmRec;
     pr.goesOn = true;
+    pr.keep();
     begin(pr, s);
     told = false;
     writeAlong(pr, s);
   }
+  const write = (s, { text, stable, tentative }) => { last = { all: text, moving: tentative }; s.show(stable, tentative); };
   // who writes along is found out while you already speak (the recording keeps everything from the start)
   function writeAlong(r, s) {
     const lang = speechLang().slice(0, 2);
@@ -154,7 +203,7 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
       if (!engine) { toast(t('loom.mic.late.none'), 'info', 10000, instantAvailable() ? retry : null); return; }
       warmUp(engine);
       if (loadPref('loom.live', true) === false) return;
-      live = liveWriter(r, { engine, lang, prompt: r.prompt, holdWord: false, onText: ({ stable, tentative }) => { if (rec === r) s.show(stable, tentative); } });
+      live = liveWriter(r, { engine, lang, prompt: r.prompt, holdWord: false, onText: (x) => { if (rec === r) write(s, x); } });
     }).catch(() => {});
   }
   // 0.37.1: at once with the device's own recognition (started inside the tap); on the Mac with the helper the
@@ -162,16 +211,17 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
   function atOnce(s) {
     const r = { instant: true, pcmRec: null };
     let iw;
-    try { iw = instantWriter({ lang: speechLang(), holdWord: false, onText: ({ stable, tentative }) => { if (rec === r) s.show(stable, tentative); } }); } catch (e) { console.warn('dictate: instant', e); instantBroken = true; return false; }
+    try { iw = instantWriter({ lang: speechLang(), holdWord: false, onText: (x) => { if (rec === r) write(s, x); } }); } catch (e) { console.warn('dictate: instant', e); instantBroken = true; return false; }
     r.seconds = iw.seconds;
     r.silence = iw.silence;
     r.stop = async () => (r.pcmRec ? r.pcmRec.stop() : null);
+    r.done = () => r.pcmRec?.done();
     r.cancel = () => { iw.cancel(); r.pcmRec?.cancel(); };
     live = iw;
     begin(r, s);
     if (window.matchMedia('(hover: hover) and (pointer: fine)').matches && hasHelper() && speechEngine() !== 'here') {
       r.recording = true;   // the microphone is still opening
-      record({}).then((pr) => { if (rec === r) r.pcmRec = pr; else pr.cancel(); }).catch(() => {}).finally(() => { r.recording = false; });
+      record({ keep: false }).then((pr) => { if (rec === r) r.pcmRec = pr; else pr.cancel(); }).catch(() => {}).finally(() => { r.recording = false; });
     }
     return true;
   }

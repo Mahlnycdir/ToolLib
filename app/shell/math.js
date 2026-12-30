@@ -112,10 +112,35 @@ export const allMacros = () => ({ ...MACROS, ...ownMacros() });
 const tidyTex = (tex) => String(tex)
   .replace(/\\(tag|label)\*?\{[^{}]*\}/g, '').replace(/\\(?:eq|[cC])?ref\{([^{}]*)\}/g, '\\text{$1}').replace(/\\(nonumber|notag)\b/g, '')
   .replace(/\\1(?![0-9])/g, '\\mathbb{1}').replace(/\\bf\b/g, '\\boldsymbol').trim();
+// Commutative diagrams (30.12.): KaTeX hangs the labels of vertical arrows beside the arrow without giving them room, so
+// a label wider than its column was cut off at the edge of the diagram: at the right the formula scrolled in a box that
+// was too narrow, at the left the label could not be reached at all. The diagram gets the missing room at its edges.
+// Measured on a copy out of sight, because the formula itself may not be on the page yet; in em, so it fits any size.
+async function roomForLabels(el) {
+  const tables = () => [...new Set([...el.querySelectorAll('.cd-vert-arrow')].map((x) => x.closest('.mtable')))];
+  const real = tables();
+  if (!real.length) return;
+  const copies = real.map((x) => x.cloneNode(true));
+  const off = h('div', { class: 'cd-measure', 'aria-hidden': 'true' }, copies.map((x) => h('div', {}, h('span', { class: 'katex' }, x))));
+  document.body.append(off);
+  off.getBoundingClientRect();   // the layout asks for the fonts
+  try {
+    await document.fonts?.ready;
+    copies.forEach((x, i) => {
+      const box = x.getBoundingClientRect();
+      const em = parseFloat(getComputedStyle(x).fontSize) || 16;
+      const over = [...x.querySelectorAll('.cd-label-left, .cd-label-right')].filter((y) => y.textContent).map((y) => y.getBoundingClientRect());
+      const left = Math.max(0, ...over.map((r) => box.left - r.left));
+      const right = Math.max(0, ...over.map((r) => r.right - box.right));
+      if (left > 0.5) real[i].style.paddingLeft = `${(left / em + 0.1).toFixed(2)}em`;
+      if (right > 0.5) real[i].style.paddingRight = `${(right / em + 0.1).toFixed(2)}em`;
+    });
+  } finally { off.remove(); }
+}
 function draw(el, tex, display) {
   const opts = { displayMode: display, throwOnError: true, trust: onlyChoiceSpots, strict: 'ignore', maxExpand: 1000, macros: allMacros(), output: 'htmlAndMathml' };
   for (const src of [tex, tidyTex(tex)]) {
-    try { katex.render(src, el, opts); el.classList.add('typeset'); el.classList.remove('tex-error'); return; } catch { /* next try */ }
+    try { katex.render(src, el, opts); roomForLabels(el).catch((e) => console.warn('diagram', e)); el.classList.add('typeset'); el.classList.remove('tex-error'); return; } catch { /* next try */ }
   }
   el.textContent = tex;
   el.classList.add('tex-error');

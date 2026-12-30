@@ -5690,3 +5690,19 @@ p > .rs-src { margin: 3px 4px 3px 0; }
 @media (prefers-reduced-motion: reduce) { .cb { transition: none; } }
 /* 0.59.4: up to 300 learned words stay in a box of their own */
 #loom-words { max-height: 220px; overflow-y: auto; }
+/* 30.12.: the contents of the writing view close and open; on the phone they are a tab of their own */
+.lb-place-top { display: flex; align-items: center; gap: 4px; }
+.lb-place-top .lb-place-btn { flex: 1; min-width: 0; }
+.lb-toc-btn.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--mix)); }
+@media (min-width: 760px) {
+  .lb.toc-closed .lb-toc { display: none; }
+  .lb.toc-closed .lb-body { grid-template-columns: minmax(0, 1fr); }
+  .lb.toc-closed.side-open .lb-body { grid-template-columns: minmax(0, 1fr) var(--lb-side, 320px); }
+  .lb.toc-closed .grip-toc { display: none !important; }
+}
+@media (max-width: 1100px) { .lb-toc-btn span:not(.icon) { display: none; } }
+@media (min-width: 760px) and (max-width: 1100px) { .lb.toc-closed.side-open .lb-body { grid-template-columns: minmax(0, 1fr) var(--lb-side, 280px); } }
+@media (max-width: 759px) { .lb-toc-btn, .lb-toc-shut { display: none; } }
+/* 30.12.: where the labels of a diagram are measured (math.js roomForLabels) */
+.cd-measure { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; white-space: nowrap; contain: layout; }
+.cd-measure > div { width: max-content; }

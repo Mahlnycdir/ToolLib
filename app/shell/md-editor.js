@@ -339,6 +339,7 @@ const movingField = StateField.define({
 
 // ------------------------------------------------------------------ the editor
 export function createEditor(host, opts = {}) {
+  let gone = false;
   let settle = () => {};   // looks at the last dictation once you worked on it (0.59.4)
   const dictating = new Set();   // places of dictations in progress (0.37.2)
   const compartments = { lists: new Compartment(), brackets: new Compartment() };
@@ -480,6 +481,7 @@ export function createEditor(host, opts = {}) {
         at.len = ins.length;
       };
       return {
+        open: () => !gone,   // false once the editor is closed: nothing can be written in any more
         show(firm, moving = '') { put(String(firm || '').trim(), String(moving || '').trim()); },
         end(text) { put('', ''); put(String(text || '').trim(), '', true); dictating.delete(at); },
         cancel() { put('', ''); dictating.delete(at); },
@@ -538,7 +540,7 @@ export function createEditor(host, opts = {}) {
     setLists(on) { view.dispatch({ effects: compartments.lists.reconfigure(on ? listKeys() : []) }); },
     focus: () => view.focus(),
     hasFocus: () => view.hasFocus,
-    destroy: () => { settle(true); view.destroy(); },
+    destroy: () => { settle(true); gone = true; view.destroy(); },
   };
   return api;
 }

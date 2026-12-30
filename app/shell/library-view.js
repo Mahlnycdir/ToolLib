@@ -48,6 +48,16 @@ export function mountLibrary(host, opts) {
   // "Only the page" hides the contents as well. Both are remembered.
   root.classList.toggle('side-open', loadPref('library.sideOpen', false));
   root.classList.toggle('focus', loadPref('library.focus', false));
+  // 30.12.: the contents close and open by themselves, so the text gets their room (on the phone they are a tab)
+  root.classList.toggle('toc-closed', loadPref('library.tocOpen', true) === false);
+  const tocShown = () => !root.classList.contains('focus') && !root.classList.contains('toc-closed');
+  function showToc(on) {
+    root.classList.toggle('toc-closed', !on);
+    savePref('library.tocOpen', on);
+    if (on && root.classList.contains('focus')) { root.classList.remove('focus'); savePref('library.focus', false); }
+    drawBar();
+  }
+  const keepCursor = (e) => e.preventDefault();   // the cursor stays in the text
   const bar = h('header', { class: 'lb-bar rd-bar' });
   const tabs = h('div', { class: 'lb-tabs segmented', role: 'tablist' });
   const toc = h('nav', { class: 'lb-toc', 'aria-label': t('library.toc') });
@@ -114,6 +124,8 @@ export function mountLibrary(host, opts) {
     const title = h('div', { class: 'rd-title' }, h('span', { text: proj ? t('write.title', { project: proj.title }) : state.lib?.title || '' }));
     const view = state.lib ? h('a', { class: 'btn small', href: nodeHref(state.page?.path || state.lib.path), onclick: () => flush() }, iconEl('book'), h('span', { text: t('library.view') })) : null;
     const more = proj ? null : h('button', { type: 'button', class: 'btn small', 'aria-label': t('library.more'), title: t('library.more'), onclick: libMenu }, iconEl('more'));
+    const tocOn = tocShown();
+    const contents = h('button', { type: 'button', class: `btn small lb-toc-btn${tocOn ? ' on' : ''}`, 'aria-pressed': String(tocOn), title: t(tocOn ? 'library.toc.close' : 'library.toc.open'), 'aria-label': t(tocOn ? 'library.toc.close' : 'library.toc.open'), onmousedown: keepCursor, onclick: () => showToc(!tocShown()) }, iconEl('panelLeft'), h('span', { text: t('library.toc') }));
     const focusOn = root.classList.contains('focus');
     const focus = h('button', { type: 'button', class: `btn small lb-focus${focusOn ? ' on' : ''}`, 'aria-pressed': String(focusOn), title: t(focusOn ? 'library.focus.off' : 'library.focus') }, iconEl(focusOn ? 'minimize' : 'maximize'), h('span', { text: t(focusOn ? 'library.focus.off' : 'library.focus') }));
     focus.addEventListener('click', () => { const on = root.classList.toggle('focus'); savePref('library.focus', on); drawBar(); });
@@ -123,7 +135,7 @@ export function mountLibrary(host, opts) {
     // 0.45: the whole book as A4 pages and PDF (book-pdf.js)
     const pdf = state.lib ? h('button', { type: 'button', class: 'btn small lb-pdf', title: t('book.pdf.hint') }, iconEl('download'), h('span', { text: t('book.pdf') })) : null;
     pdf?.addEventListener('click', async () => { await flush(); (await import('./book-pdf.js')).openBookPdf(state.lib.path); });
-    bar.replaceChildren(...[back, title, focus, side, view, pdf, more].filter(Boolean));
+    bar.replaceChildren(...[back, contents, title, focus, side, view, pdf, more].filter(Boolean));
   }
   function drawTabs() {
     // 0.36: the middle tab names what it shows (a page, or the overview, sources, concept document)
@@ -198,7 +210,8 @@ export function mountLibrary(host, opts) {
       type: 'button', class: `lb-place-btn${!state.page && state.place === id ? ' on' : ''}`, dataset: { place: id }, 'aria-current': !state.page && state.place === id ? 'true' : null,
       onclick: () => showPlace(id),
     }, iconEl(ic), h('span', { text: t(key) }), n != null ? h('span', { class: 'lb-place-n', text: String(n) }) : null);
-    const places = h('div', { class: 'lb-places' }, place('overview', 'outline', 'library.place.overview'), place('sources', 'bookmark', 'library.place.sources', cites.size),
+    const shut = h('button', { type: 'button', class: 'icon-btn lb-toc-shut', title: t('library.toc.close'), 'aria-label': t('library.toc.close'), html: icon('chevronLeft'), onmousedown: keepCursor, onclick: () => showToc(false) });
+    const places = h('div', { class: 'lb-places' }, h('div', { class: 'lb-place-top' }, place('overview', 'outline', 'library.place.overview'), shut), place('sources', 'bookmark', 'library.place.sources', cites.size),
       proj ? place('concept', 'board', 'library.place.concept') : null);
     toc.replaceChildren(places, h('div', { class: 'rs-head' }, h('h2', { text: t('library.toc') })), h('ol', { class: 'lb-chapters' }, ...[...items, loose].filter(Boolean)), h('div', { class: 'btn-row' }, addCh),
       h('p', { class: 'muted small lb-drag-hint', text: t(narrow() ? 'library.drag.touch' : 'library.drag') }));

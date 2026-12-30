@@ -477,7 +477,7 @@ export async function renderNote(main, path, ctx) {
     box.classList.add('dictating');
     const s = editor.dictate();
     const done = () => { dictating = false; box.classList.remove('dictating'); editor.focus(); };
-    return { show: s.show, corrected: s.corrected, end: (x) => { s.end(x); done(); }, cancel: () => { s.cancel(); done(); } };
+    return { open: s.open, show: s.show, corrected: s.corrected, end: (x) => { s.end(x); done(); }, cancel: () => { s.cancel(); done(); } };
   } });
   showRead();
   view.addEventListener('click', (e) => {

@@ -1045,3 +1045,15 @@ Tests: `62-befehle.cjs`.
 ## 0.59.6: Tankpreise und Zurück
 - Tankpreise: `testFuelKey` prüft den Schlüssel für `testResearch` (eine Anfrage, zählt in `research.tankAsked`). `keepPrices` schreibt beim Ankreuzen die Preise der Liste; `keepMeasurement` ergänzt in einer Minute, die es schon gibt, nur fehlende Tankstellen.
 - back.js: Eine Ansicht, die unter einer Adresse etwas offen hält (Leser in Research), merkt sich mit `setEntryWay` am Eintrag im Verlauf, ob sie von einer anderen Seite geöffnet wurde (`handed`) oder nicht (`own`). Wer ein Werk zum Lesen gibt, setzt nur `research.read`; `research.readFrom` und `library.open.from` gibt es nicht mehr.
+
+## 0.59.7: Lange Aufnahmen: Bildschirm bleibt an, nichts geht verloren (30.12.)
+- Neu services/awake.js: `keepAwake()` hält den Bildschirm wach, solange jemand es hält (Zähler), fragt nach App-Wechsel und beim nächsten Tippen wieder. `record` und `instantWriter` in speech.js rufen es selbst auf; neue Diktier-Stellen brauchen nichts weiter. Geht es nicht, sagt es ein Handy einmal (auch iOS vor 18.4 als Home-Bildschirm-App: Sperre ohne Wirkung, `lockIsEmpty`).
+- Neu services/takes.js: Eine Tonaufnahme liegt schon beim Aufnehmen in IndexedDB `toollib-takes`, alle 2 s und beim Verlassen. Wer `record()` benutzt, ruft `about(meta)` und am Ende `done()`, wenn der Text sicher ist. Was liegen bleibt, holt `rescue` (loom-talk.js) beim nächsten Start: abschreiben und in die Inbox, sonst Warteliste für den Mac. Neben der Browser-Erkennung läuft `record({ keep: false })`; `keep()` schaltet es ein, wenn Whisper übernimmt.
+- speech.js `instantWriter`: außer Sicht steht das Gesagte sofort fest (auch bewegliche Wörter), zurück in Loom hört es weiter. Ohne Tonaufnahme bis `INSTANT_SECONDS` (60 min), mit Tonaufnahme weiter 5 min. Läuft beides, fällt nach 5 min nur die Tonaufnahme weg, der Text geht weiter.
+- dictate.js `leave`: Notiz oder Seite verlassen verwirft nichts mehr. Kann niemand abschreiben, wartet die Aufnahme auf den Mac, statt verloren zu gehen. Esc verwirft weiter.
+- loom-talk.js: Das Feld hat einen Entwurf (`draft.loom.talk.field`).
+- Test: 70-wach.cjs. 62-mitschreiben.cjs löscht jetzt auch diesen Entwurf zwischen den Schritten.
+
+## Schreibansicht: Inhalt zuklappen, Diagramme mit Platz (30.12.)
+- library-view.js `showToc`: Klasse `toc-closed` an `.lb`, Einstellung `library.tocOpen`. Knopf „Inhalt“ oben neben „Zurück“ und Pfeil in der Leiste. „Nur der Abschnitt“ (`focus`) bleibt für sich; „Inhalt“ beendet es. Am Handy ist der Inhalt weiter ein Reiter, dort gilt die Einstellung nicht.
+- math.js `roomForLabels`: KaTeX hängt die Beschriftung senkrechter Pfeile (`\begin{CD}`) ohne eigenen Platz neben den Pfeil. Gemessen wird an einer unsichtbaren Kopie (`.cd-measure`), der fehlende Platz kommt als Rand in em an das Diagramm. Test: 71-schreiben.cjs.
