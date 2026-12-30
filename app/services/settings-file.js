@@ -23,7 +23,7 @@ const KEYS = {
   lang: 'string',
   'sync.repo': 'string', 'sync.branch': 'string', 'sync.token': 'secret', 'sync.proxy': 'string', 'sync.name': 'string', 'sync.email': 'string', 'sync.auto': 'boolean',
   'research.worker': 'string', 'research.token': 'secret', 'research.helper': 'string', 'research.helperToken': 'secret',
-  'research.openalexKey': 'secret', 'research.s2Key': 'secret', 'research.off': 'list', 'research.on': 'list',
+  'research.openalexKey': 'secret', 'research.s2Key': 'secret', 'research.tankKey': 'secret', 'research.off': 'list', 'research.on': 'list',
   'crawl.depth': 'number', 'crawl.max': 'number', 'crawl.gap': 'number', 'crawl.pdfs': 'boolean',
   // 0.17.0: how you write (editor, own commands and macros), your keys, the learning sources and the start mode
   'editor.fontSize': 'number', 'editor.shorthand': 'boolean', 'editor.lists': 'boolean', 'editor.brackets': 'boolean',
@@ -37,6 +37,14 @@ const KEYS = {
   'net.maxDepth': 'number', 'net.maxNodes': 'number',
   // 0.32.0 (Loom): whether the light breathes, and what Loom may do
   'look.motion': 'boolean', 'loom.suggest': 'string', 'loom.attach': 'boolean', 'loom.model': 'string', 'loom.claude.model': 'string',
+  // 0.59.1 (ENTE: "müssen alles genauso geladen werden"): everything of Settings › Defaults (prefs.js) and the rest of the
+  // settings page, so a new device is like the old one. Not `loom.aloud`: listening is switched on by hand, per device.
+  'loom.live': 'boolean', 'loom.autoSend': 'boolean', 'loom.instant': 'boolean', 'loom.speechLang': 'string', 'loom.speechEngine': 'string',
+  'search.scope': 'list', 'reader.size': 'string', 'cheatsheet.show': 'string', 'shelf.tab': 'string',
+  'library.src.style': 'string', 'library.src.sort': 'string', 'library.src.filter': 'string',
+  'research.sort': 'string', 'research.kind': 'string', 'research.onlyFree': 'boolean',
+  'net.spin': 'boolean', 'grow.minutes': 'number', 'grow.strict': 'boolean',
+  'pdf.style': 'json', 'note.pdfStyle': 'json', 'calcs.pdfStyle': 'json', 'concept.pdfStyle': 'json',
 };
 const ACCENT = /^accent\.[a-z0-9-]{1,40}$/;
 // kobra.git.*; 0.20.0: Kobras Konten (mit ihren Tokens, also geheim) und die Liste deiner Repositorys
@@ -63,7 +71,7 @@ function valid(kind, v) {
   if (kind === 'secret') return typeof v === 'string' && v.length <= 4000;
   if (kind === 'boolean') return typeof v === 'boolean';
   if (kind === 'number') return typeof v === 'number' && Number.isFinite(v);
-  if (kind === 'list') return Array.isArray(v) && v.length <= 50 && v.every((x) => typeof x === 'string' && x.length <= 100);
+  if (kind === 'list') return Array.isArray(v) && v.length <= 500 && v.every((x) => typeof x === 'string' && x.length <= 100);
   if (kind === 'json' || kind === 'secret-json') return plainJson(v, 0) && JSON.stringify(v).length <= 60000;
   return false;
 }

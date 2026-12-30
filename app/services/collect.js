@@ -18,7 +18,7 @@
 //             or a history (0.37.4): every fetch adds one row per page with its date, the rows before stay (a price
 //             or a temperature over time; with "every" it grows by itself)
 //   result    each row keeps its page; everything is unchecked until you confirm it (ok); "every" fetches again by
-//             itself (hourly, daily, weekly) while Loom is open
+//             itself (hourly, every two hours, daily, weekly) while Loom is open
 //
 // A query is a JSON file in your knowledge, data/<id>.json, so it syncs to your other devices. robots.txt is read
 // and kept to, and requests to one site keep a distance (fetchPage keeps one per host, this file one more second).
@@ -32,11 +32,12 @@ import { normalizeLink, parseRobots, robotsAllows, sameSite, scopeFor, isPdfUrl,
 import { slugify } from './nodes.js';
 import { compile } from '../shell/plot.js';
 import { onNodesChange } from './search.js';
+import { cleanFuel, dropHistory, fuelKey, isFuelKey, keepMeasurement, lastMeasured, offRound, pricesNow } from './fuel.js';
 
 export const DIR = 'data';
 export const KINDS = ['text', 'number', 'price', 'link'];
-export const EVERY = ['off', 'hourly', 'daily', 'weekly'];
-const EVERY_MS = { hourly: 3600e3, daily: 864e5, weekly: 7 * 864e5 };
+export const EVERY = ['off', 'hourly', '2h', 'daily', 'weekly'];
+export const EVERY_MS = { hourly: 3600e3, '2h': 2 * 3600e3, daily: 864e5, weekly: 7 * 864e5 };
 const MAX_PAGES = 60;
 const str = (v, max = 300) => (typeof v === 'string' ? v.replace(/[\r\n\t]+/g, ' ').trim().slice(0, max) : '');
 const num = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
@@ -67,6 +68,7 @@ export function cleanQuery(q = {}) {
     // 0.37.5: what you hid (a page, or one hit of a page) stays away, also in later fetches
     hidden: [...new Set((Array.isArray(q.hidden) ? q.hidden : []).map((k) => str(k, 700)).filter(Boolean))].slice(0, 300),
     result: cleanResult(q.result),
+    ...(q.fuel ? { fuel: cleanFuel(q.fuel) } : {}),   // 0.59.0: a query of fuel prices (fuel.js)
   };
 }
 function cleanResult(r) {
@@ -98,14 +100,17 @@ const fileOf = (id) => `${DIR}/${id}.json`;
 export async function listQueries({ fresh = false } = {}) {
   if (cache && !fresh) return cache;
   const out = [];
-  for (const f of await listTree(`${KNOWLEDGE}/${DIR}`).catch(() => [])) {
-    if (f.type !== 'file' || !/^[a-z0-9-]+\.json$/.test(f.path)) continue;
-    try { const q = cleanQuery(JSON.parse(await readText(`${KNOWLEDGE}/${DIR}/${f.path}`))); q.id = f.path.replace(/\.json$/, ''); out.push(q); } catch { /* a broken file stays out */ }
+  const files = (await listTree(`${KNOWLEDGE}/${DIR}`).catch(() => [])).filter((f) => f.type === 'file');
+  for (const f of files) {
+    if (!/^[a-z0-9-]+\.json$/.test(f.path)) continue;
+    try { const q = cleanQuery(JSON.parse(await readText(`${KNOWLEDGE}/${DIR}/${f.path}`))); q.id = f.path.replace(/\.json$/, ''); if (q.fuel) q.result = await fuelResult(q.id, files.map((x) => x.path)); out.push(q); } catch { /* a broken file stays out */ }
   }
   out.sort((a, b) => (b.result?.fetched || '').localeCompare(a.result?.fetched || '') || a.title.localeCompare(b.title));
   cache = out;
   return out;
 }
+// fuel prices keep their measurements in files of their own; the query only learns when the last one was
+async function fuelResult(id, files) { const fetched = await lastMeasured(id, files); return fetched ? cleanResult({ fetched }) : null; }
 export async function loadQuery(id) { return (await listQueries()).find((q) => q.id === id) || null; }
 export const queryNow = (id) => cache?.find((q) => q.id === id) || null;
 
@@ -115,6 +120,7 @@ async function freeId(title) {
 }
 export async function saveQuery(q0) {
   const q = cleanQuery(q0);
+  if (q.fuel) q.result = null;
   if (!q.title) q.title = q.where.search || hostOf(q.where.pages[0]) || 'Abfrage';
   let r;
   if (q.id) r = await editFile(`${KNOWLEDGE}/${fileOf(q.id)}`, () => `${JSON.stringify(q, null, 1)}\n`);
@@ -133,6 +139,7 @@ export async function removeQuery(id) {
   if (!(await exists(file))) return false;
   await removeFile(file);
   await noteChange(fileOf(id), 'removed');
+  await dropHistory(id);
   cache = null;
   await listQueries();
   tell();
@@ -355,6 +362,7 @@ export function stopQuery() { running?.abort.abort(); }
 // Returns the saved query; rows you confirmed before stay confirmed when their values did not change.
 export async function runQuery(q0, { onProgress } = {}) {
   if (running) throw new Error('busy');
+  if (q0.fuel) return runFuel(q0);
   let q = await saveQuery(q0);
   const abort = new AbortController();
   const signal = abort.signal;
@@ -461,6 +469,16 @@ export async function runQuery(q0, { onProgress } = {}) {
   return q;
 }
 
+// fuel prices: one request for all stations, one line in the history
+async function runFuel(q) {
+  let added = false;
+  running = { id: q.id, done: 0, total: 1, abort: new AbortController() };
+  tell();
+  try { const got = await pricesNow(q.fuel.stations.map((s) => s.id)); added = (await exists(`${KNOWLEDGE}/${fileOf(q.id)}`)) && await keepMeasurement(q.id, got); } finally { running = null; cache = null; await listQueries(); tell(); }
+  const now = await loadQuery(q.id);
+  return now && { ...now, added };
+}
+
 // ------------------------------------------------------------------ hiding and deleting (0.37.5)
 // ENTE: "Bei den Cards hätte ich gerne die Möglichkeit, gewisse Produkte auszublenden oder zu löschen, zum Beispiel
 // wenn das gar nichts damit zu tun hatte." Hiding remembers the row's key in the query: a page (one row per page,
@@ -505,7 +523,7 @@ export async function confirmRows(id, index = -1, ok = true) {
 }
 
 // ------------------------------------------------------------------ fetching again by itself
-export const dueAt = (q) => (q.every === 'off' || !EVERY_MS[q.every] ? Infinity : (Date.parse(q.result?.fetched || '') || 0) + EVERY_MS[q.every]);
+export const dueAt = (q) => (q.every === 'off' || !EVERY_MS[q.every] ? Infinity : (Date.parse(q.result?.fetched || '') || 0) + EVERY_MS[q.every] - (q.fuel ? 5 * 60e3 : 0));   // looked at every ten minutes: fuel prices keep to the hour
 let timer = 0;
 // Called once when the app starts (shell.js); looks every ten minutes, one query at a time, only online and with a
 // knowledge that is there already (a fresh device first clones).
@@ -516,7 +534,11 @@ export function startCollectSchedule() {
   const look = async () => {
     if (running || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
     if (!(await exists(`${KNOWLEDGE}/.git`))) return;
-    const due = (await listQueries({ fresh: true })).filter((q) => dueAt(q) <= Date.now() && (q.where.pages.length || q.where.search));
+    const due = (await listQueries({ fresh: true })).filter((q) => dueAt(q) <= Date.now() && (q.fuel ? q.fuel.stations.length && isFuelKey(fuelKey()) : q.where.pages.length || q.where.search));
+    if (due[0]?.fuel) {
+      const ms = offRound();
+      if (ms) { await new Promise((ok) => setTimeout(ok, ms)); due[0] = await loadQuery(due[0].id); if (!due[0] || running || dueAt(due[0]) > Date.now()) return; }
+    }
     if (due.length) { try { await runQuery(due[0]); } catch (e) { console.warn('Collect', e); } }
   };
   timer = setInterval(look, 10 * 60e3);
@@ -551,4 +573,12 @@ export const EXAMPLES = [
     where: { pages: ['https://api.open-meteo.com/v1/forecast?latitude=50.93&longitude=11.59&current=temperature_2m,relative_humidity_2m'], search: '', depth: 0, max: 1 },
     vars: [{ name: 'Temperatur', kind: 'number', expr: '"temperature_2m":\\s*(-?\\d+(?:\\.\\d+)?)' }, { name: 'Luftfeuchte', kind: 'number', expr: '"relative_humidity_2m":\\s*(\\d+(?:\\.\\d+)?)' }],
     fixed: [], rows: 'history', every: 'hourly' },
+];
+
+// ------------------------------------------------------------------ collectors (0.59.1)
+// ENTE: "nicht einfach Beispiele, sondern schon ein bisschen mehr": a collector is a small tool with a window of its own that nobody could
+// put together from pages and expressions. research-view.js shows them before the examples; the texts are
+// collect.own.<id> and collect.own.<id>.s. `is` finds the queries made from it, so a tap opens the one you have.
+export const COLLECTORS = [
+  { id: 'fuel', icon: 'history', is: (q) => !!q.fuel, preset: { title: '', fuel: { place: 'Jena' }, every: 'hourly' } },
 ];

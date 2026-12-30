@@ -2,6 +2,7 @@
 import { h, toast, modal } from '../../services/ui.js';
 import { t, getLang } from '../../i18n/i18n.js';
 import { syncSettings } from '../../services/sync.js';
+import { DEFAULTS } from '../../services/prefs.js';
 import { MIN_PASSWORD, SettingsFileError, applySettings, collectSettings, diffSettings, exportSettings, fileName, readSettingsFile, undoImport, undoInfo } from '../../services/settings-file.js';
 import { card, iconEl } from './parts.js';
 
@@ -146,7 +147,7 @@ export const SETTING_LABEL = {
   lang: ['', 'settings.language'], 'sync.repo': ['settings.sync', 'settings.sync.repo'], 'sync.branch': ['settings.sync', 'settings.sync.branch'], 'sync.token': ['settings.sync', 'settings.sync.token'],
   'sync.proxy': ['settings.sync', 'settings.sync.proxy'], 'sync.name': ['settings.sync', 'settings.sync.name'], 'sync.email': ['settings.sync', 'settings.sync.email'], 'sync.auto': ['settings.sync', 'settings.sync.auto'],
   'research.worker': ['settings.research', 'settings.research.worker'], 'research.token': ['settings.research', 'settings.research.token'], 'research.helper': ['settings.research', 'settings.research.helper'],
-  'research.helperToken': ['settings.research', 'settings.research.helperToken'], 'research.openalexKey': ['settings.research', 'settings.research.openalex'], 'research.s2Key': ['settings.research', 'settings.research.s2'],
+  'research.helperToken': ['settings.research', 'settings.research.helperToken'], 'research.openalexKey': ['settings.research', 'settings.research.openalex'], 'research.s2Key': ['settings.research', 'settings.research.s2'], 'research.tankKey': ['settings.research', 'settings.research.tank'],
   'research.off': ['settings.research', 'backup.sourcesOff'], 'research.on': ['settings.research', 'backup.sourcesOn'], 'crawl.depth': ['settings.crawl', 'crawl.depth'], 'crawl.max': ['settings.crawl', 'crawl.max'], 'crawl.gap': ['settings.crawl', 'settings.crawl.gap'], 'crawl.pdfs': ['settings.crawl', 'crawl.pdfs'],
   'editor.fontSize': ['settings.sec.write', 'settings.write.size'], 'editor.shorthand': ['settings.sec.write', 'settings.write.shorthand'], 'editor.lists': ['settings.sec.write', 'settings.write.lists'],
   'editor.brackets': ['settings.sec.write', 'settings.write.brackets'], 'editor.spellcheck': ['settings.sec.write', 'settings.write.spell'], 'editor.mode': ['settings.sec.write', 'settings.write.mode'],
@@ -154,11 +155,16 @@ export const SETTING_LABEL = {
   'learn.off': ['settings.research', 'backup.learnOff'], 'research.mode': ['settings.research', 'backup.researchMode'],
   appearance: ['settings.sec.look', 'settings.appearance'],
   'search.learned': ['settings.sec.general', 'settings.finding'],
+  'loom.model': ['settings.sec.loom', 'settings.loom.model'], 'loom.claude.model': ['settings.sec.loom', 'backup.claudeModel'],
+  'loom.speechLang': ['settings.loom.speech', 'settings.loom.speech.lang'], 'loom.speechEngine': ['settings.loom.speech', 'settings.loom.speech.engine'],
+  'pdf.style': ['', 'backup.pdf'], 'note.pdfStyle': ['backup.pdf', 'backup.pdf.note'], 'calcs.pdfStyle': ['backup.pdf', 'backup.pdf.calcs'], 'concept.pdfStyle': ['backup.pdf', 'backup.pdf.concept'],
 };
 
 export function settingLabel(key) {
   const k = key.replace(/^toollib\./, '');
   if (SETTING_LABEL[k]) return SETTING_LABEL[k].filter(Boolean).map((x) => t(x)).join(' › ');
+  const d = DEFAULTS.find(([x]) => x === k);   // the names of Settings › Defaults
+  if (d) return `${t(`settings.defaults.group.${d[2]}`)} › ${t(`settings.defaults.key.${k}`)}`;
   if (k.startsWith('accent.')) return `${t('settings.accents')} › ${t(`module.${k.slice(7)}.name`)}`;
   const m = key.match(/^kobra\.git\.([a-z]+)$/);
   if (m) return `Kobra › ${t(['accounts', 'repos', 'label', 'login', 'host'].includes(m[1]) ? `settings.kobra.${m[1]}` : `settings.sync.${m[1]}`)}`;

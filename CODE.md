@@ -978,3 +978,15 @@ Tests: IB01 bis IB44 in `35-inbox.cjs`.
 - **dictate.js:** Die Sitzung hat `time` (Knopf „Stopp“ mit Zeit daneben) und `stopping()`.
 - **start.js:** Heute zeichnet nicht neu, solange du diktierst (`catchUp`), und holt es nach, sobald das Diktat zu Ende ist.
 - **trash.js:** Rückgängig nach dem Löschen legte eine Inbox-Notiz ins Projekt im Fokus, weil sie als neu galt (schon vor dieser Version). `restore` ruft jetzt `skipAutoLink`.
+
+## 0.59.1 Tankpreise in „Daten sammeln“, Sicherung der Einstellungen (30.12.)
+
+Tests: TK01 bis TK20 in `36-tank.cjs` (Netz nachgestellt). Plan: Etappe 1 von 2; Etappe 2 lässt den Holer (fetch-proxy) rund um die Uhr messen.
+
+- **Neu `services/fuel.js`:** fragt Tankerkönig direkt aus dem Browser (CORS erlaubt, kein Holer nötig): `nearby` (list.php, immer 25 km, Umkreis und Marke filtert die Oberfläche), `pricesNow` (prices.php, eine Anfrage für alle; ist die Liste jünger als 3 min, ohne Anfrage). Höchstens eine Anfrage pro Minute (`research.tankAsked`). Orte über Open-Meteo (`findPlace`, kein PLZ).
+- **Schlüssel** `research.tankKey`: nur auf dem Gerät, in der Sicherung der Einstellungen als geheim. Nie im Wissen. Der Standort wird nicht gespeichert.
+- **Abfrage** bleibt `data/<id>.json`, mit `fuel: { place, rad, type, stations }`; `result` steht nicht in der Datei, `listQueries` setzt `result.fetched` aus der letzten Messung.
+- **Verlauf** `data/<id>/<Montag>.csv`: eine Zeile je Messung, eine Datei je Woche, damit jeder Abgleich klein bleibt. Zusammenführen als Menge (merge.js `mergeMeasured`). Löschen der Abfrage nimmt ihn mit.
+- **collect.js:** `runQuery` geht bei `fuel` in `runFuel`; der Zeitplan meidet runde Minuten (`offRound`, Bitte von Tankerkönig); `dueAt` ist dort 5 min früher; ohne Schlüssel holt der Zeitplan nichts. `COLLECTORS` (0.59.1) sind kleine Werkzeuge mit eigenem Fenster; research-view.js zeigt sie vor den Beispielen (`rs-own`, Texte `collect.own.<id>`), `is` findet die schon angelegte Abfrage. ‚Vorlage‘ bleibt frei für spätere echte Vorlagen je Datenart. `EVERY` kennt auch `2h`.
+- **Neu `shell/fuel-view.js`:** eigene Fläche statt links/Mitte/rechts, `collect-view.js drawFuel` hängt sie ein, „Deine Abfragen“ bleibt darunter. Linien `--fu0` bis `--fu5`; ab 2,2 h ohne Messung (täglich: 37 h) eine Lücke statt einer Linie.
+- **Sicherung der Einstellungen** (settings-file.js `KEYS`): dazu kamen alle aus `DEFAULTS` (prefs.js), Sprechen und PDF-Stile. Was neu in den Einstellungen steht, gehört auch dorthin; `37-einstellungen.cjs` wird sonst rot. Listen bis 500 Einträge.

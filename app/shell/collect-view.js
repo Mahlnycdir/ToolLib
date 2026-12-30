@@ -19,6 +19,7 @@ import { focusPath } from '../services/projects.js';
 import { addStartBlock } from '../services/start-store.js';
 import { newBlockId } from '../services/widget-store.js';
 import { cardDialog } from './card-dialog.js';
+import { fuelView } from './fuel-view.js';
 import { createCard } from '../services/reader-cards.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
@@ -66,7 +67,8 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
   const left = h('div', { class: 'cl-left' });
   const mid = h('div', { class: 'cl-mid' });
   const right = h('aside', { class: 'cl-right' });
-  root.append(head, h('div', { class: 'cl-body' }, left, mid, right));
+  const body = h('div', { class: 'cl-body' }, left, mid, right);
+  root.append(head, body);
 
   function drawHead() {
     const name = h('input', { class: 'cl-title', type: 'text', value: q.title, placeholder: t('collect.title.placeholder'), 'aria-label': t('collect.title.placeholder'), maxlength: '100' });
@@ -499,11 +501,22 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     drawAll();
   }
 
-  function drawAll() { drawHead(); drawLeft(); drawResult(); drawLoom(); drawQueries(); }
+  // 0.59.0: fuel prices have a window of their own; your queries stay below it
+  let fuelEl = null;
+  function drawFuel() {
+    fuelEl = fuelView(q, { onOpen: (qid) => { q.id = qid; onOpen(qid); drawQueries(); }, onCopy: (next) => { q = { ...cleanQuery(next), id: '' }; onOpen(''); drawAll(); } });
+    root.replaceChildren(fuelEl, listBox);
+    drawQueries();
+  }
+  function drawAll() {
+    if (q.fuel) { drawFuel(); return; }
+    if (fuelEl) { fuelEl = null; loomBox.after(listBox); root.replaceChildren(head, body); }
+    drawHead(); drawLeft(); drawResult(); drawLoom(); drawQueries();
+  }
   const stop = onQueries(() => { if (!root.isConnected) { stop(); return; } if (!progress) drawQueries(); });
   drawAll();
   if (id) open(id);
-  else if (preset) {
+  else if (preset && !q.fuel) {
     // an example: the same query again opens it, else it is kept and fetched once
     listQueries().then((list) => {
       const there = list.find((x) => x.title === q.title);

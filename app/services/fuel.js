@@ -1,0 +1,166 @@
+// Fuel prices for "Daten sammeln" (0.59.0, ENTE: "eine Vorlage, dass ich das für jede Tankstelle machen kann, wie ich
+// will, wo ich gerade bin"): the stations around a place, and the prices of those you picked, once an hour.
+//
+//   source    Tankerkönig (creativecommons.tankerkoenig.de), free with a key of your own; it passes on what the
+//             stations must report to the state (MTS-K). The browser may ask it directly, no fetcher or helper needed.
+//             Its rules: one request a minute, 25 km around, ten stations at once, the data not handed on.
+//   key       research.tankKey, on this device only; never in a query, never in your knowledge
+//   query     data/<id>.json like any other, with `fuel`: { place, rad, type, stations: [{ id, brand, street, place, c }] }
+//             (c is the colour of its line). Your own position is used once for the search and never written down.
+//   history   data/<id>/<monday>.csv, one short line a measurement, one file a week: a year stays small, and two
+//             devices' lines merge as a set (merge.js)
+//               2026-12-29T12:03Z 635b10ae=2029/1969/2159 ad0c27c2=-
+//             time (UTC), then per station E5/E10/diesel in tenths of a cent; "-" when it was closed
+//
+// For Python readers: `prices` below is a dict station → { e5, e10, diesel } in euros, a missing price is None.
+import { KNOWLEDGE, editFile, listTree, readText, removeFile } from './storage.js';
+import { noteChange } from './sync.js';
+import { loadPref, savePref } from './prefs.js';
+
+export const TYPES = ['e10', 'e5', 'diesel'];
+export const RADII = [3, 7, 12, 25];
+export const MAX_STATIONS = 6;      // more lines cannot be told apart
+const ORDER = ['e5', 'e10', 'diesel'];   // in the file
+const API = 'https://creativecommons.tankerkoenig.de/json/';
+const GAP = 61e3;
+const KEY = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const WEEK = /^(\d{4}-\d\d-\d\d)\.csv$/;
+const str = (v, max) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+
+export class FuelError extends Error { constructor(code, secs = 0) { super(code); this.code = code; this.secs = secs; } }
+export const fuelKey = () => String(loadPref('research.tankKey', '') || '').trim();
+export const isFuelKey = (k) => KEY.test(String(k || '').trim());
+
+export function cleanFuel(f) {
+  const seen = new Set();
+  const used = new Set();
+  const stations = [];
+  for (const s of Array.isArray(f?.stations) ? f.stations : []) {
+    const id = String(s?.id || '').toLowerCase();
+    if (!KEY.test(id) || seen.has(id) || stations.length >= MAX_STATIONS) continue;
+    seen.add(id);
+    let c = Number.isInteger(s.c) && s.c >= 0 && s.c < MAX_STATIONS ? s.c : -1;
+    if (c < 0 || used.has(c)) for (c = 0; used.has(c);) c++;
+    used.add(c);
+    stations.push({ id, brand: str(s.brand, 60), street: str(s.street, 100), place: str(s.place, 60), c });
+  }
+  return { place: str(f?.place, 80), rad: RADII.includes(f?.rad) ? f.rad : 7, type: TYPES.includes(f?.type) ? f.type : 'e10', stations };
+}
+
+// "CAMBURGER STR." → "Camburger Str.", "ARAL" → "Aral"; JET and HEM are names
+const calm = (s) => (s === s.toUpperCase() && s.length > 3 ? s.toLowerCase().replace(/(^|[\s\-(/])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()) : s);
+const price = (v) => (typeof v === 'number' && v > 0.2 && v < 9 ? v : null);
+const pricesOf = (x) => (ORDER.some((k) => price(x?.[k]) != null) ? Object.fromEntries(ORDER.map((k) => [k, price(x[k])])) : null);
+
+// ------------------------------------------------------------------ asking
+async function json(url, signal) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new FuelError('offline');
+  let r;
+  try { r = await fetch(url, { signal: signal || AbortSignal.timeout(20e3), credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' }); } catch { throw new FuelError('network'); }
+  const body = await r.json().catch(() => null);
+  if (r.status === 429) throw new FuelError('busy');
+  if (!body) throw new FuelError('network');
+  return body;
+}
+// one request a minute, also when the window was opened again in between
+let asking = false;
+async function ask(path, params) {
+  const key = fuelKey();
+  if (!isFuelKey(key)) throw new FuelError('key');
+  const left = Number(loadPref('research.tankAsked', 0)) + GAP - Date.now();
+  if (asking || (left > 0 && left <= GAP)) throw new FuelError('wait', Math.max(1, Math.ceil(left / 1000)));
+  asking = true;
+  try {
+    savePref('research.tankAsked', Date.now());
+    const body = await json(`${API}${path}?${new URLSearchParams({ ...params, apikey: key })}`);
+    if (body.ok !== true) throw new FuelError(/key/i.test(String(body.message || '')) ? 'badkey' : 'busy');
+    return body;
+  } finally { asking = false; }
+}
+
+// Towns of that name in Germany: [{ name, region, lat, lng }] (Open-Meteo, no key)
+export async function findPlace(name) {
+  const r = await json(`https://geocoding-api.open-meteo.com/v1/search?${new URLSearchParams({ name, count: 6, language: 'de', countryCode: 'DE' })}`);
+  const list = (Array.isArray(r.results) ? r.results : []).filter((x) => Number.isFinite(x?.latitude) && Number.isFinite(x?.longitude))
+    .map((x) => ({ name: str(x.name, 60), region: [x.admin3 || x.admin2, x.admin1].map((y) => str(y, 40)).filter(Boolean).join(', '), lat: x.latitude, lng: x.longitude }));
+  const exact = list.filter((x) => x.name.toLowerCase() === name.trim().toLowerCase());
+  return exact.length ? exact : list;
+}
+
+// All stations within 25 km, the nearest first; the radius and the brand are chosen in the window without asking again.
+let last = null;   // { lat, lng, time, stations }: in memory only
+export async function nearby(lat, lng) {
+  const near = (a, b) => Math.abs(a - b) < 0.003;
+  if (last && near(last.lat, lat) && near(last.lng, lng) && Date.now() - last.time < 10 * 60e3) return last;
+  const body = await ask('list.php', { lat: lat.toFixed(4), lng: lng.toFixed(4), rad: 25, type: 'all', sort: 'dist' });
+  const stations = (Array.isArray(body.stations) ? body.stations : []).filter((s) => KEY.test(s?.id || '')).map((s) => ({
+    id: s.id.toLowerCase(), brand: calm(str(s.brand, 60) || str(s.name, 60)), street: calm([str(s.street, 80), str(s.houseNumber, 12)].filter(Boolean).join(' ')), place: calm(str(s.place, 60)),
+    dist: Number(s.dist) || 0, open: s.isOpen !== false, prices: s.isOpen === false ? null : pricesOf(s),
+  })).sort((a, b) => a.dist - b.dist);
+  last = { lat, lng, time: Date.now(), stations };
+  return last;
+}
+
+// The prices of these stations now: { time, prices: Map id → { e5, e10, diesel } or null (closed) }
+export async function pricesNow(ids) {
+  // the list you just opened has them already
+  if (last && Date.now() - last.time < 3 * 60e3 && ids.every((id) => last.stations.some((s) => s.id === id))) {
+    return { time: last.time, prices: new Map(ids.map((id) => [id, last.stations.find((s) => s.id === id).prices])) };
+  }
+  const body = await ask('prices.php', { ids: ids.join(',') });
+  return { time: Date.now(), prices: new Map(ids.map((id) => { const x = body.prices?.[id]; return [id, x?.status === 'open' ? pricesOf(x) : null]; })) };
+}
+
+// Tankerkönig asks what runs by itself not to come at round times, when everybody else does: how long to wait (ms) so
+// that the minute is none of :00, :05, :10 … A random wait, so two devices do not come together either.
+export const offRound = (now = Date.now()) => (new Date(now).getMinutes() % 5 ? 0 : 61e3 + Math.random() * 119e3);
+
+// ------------------------------------------------------------------ the history
+const short = (id) => id.slice(0, 8);
+export function weekOf(ms) { const d = new Date(ms); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); }
+export const lineOf = (ms, prices) => [`${new Date(ms).toISOString().slice(0, 16)}Z`, ...[...prices].map(([id, p]) => `${short(id)}=${p ? ORDER.map((k) => (p[k] == null ? '' : Math.round(p[k] * 1000))).join('/') : '-'}`)].join(' ');
+export function parseLines(text) {
+  const out = [];
+  for (const l of String(text).split(/\r?\n/)) {
+    const [at, ...cells] = l.trim().split(' ');
+    const time = /^\d{4}-\d\d-\d\dT\d\d:\d\dZ$/.test(at) ? Date.parse(at) : NaN;
+    if (!Number.isFinite(time)) continue;
+    const prices = {};
+    for (const c of cells) {
+      const m = c.match(/^([0-9a-f]{8})=(?:-|(\d*)\/(\d*)\/(\d*))$/);
+      if (m) prices[m[1]] = m[2] == null ? null : Object.fromEntries(ORDER.map((k, i) => [k, m[i + 2] ? Number(m[i + 2]) / 1000 : null]));
+    }
+    out.push({ time, prices });
+  }
+  return out.sort((a, b) => a.time - b.time);
+}
+const dirOf = (id) => `data/${id}`;
+// `files`: the paths under data/ when the caller has just listed them (listQueries)
+async function weeksOf(id, files) {
+  const list = files ? files.filter((p) => p.startsWith(`${id}/`)).map((p) => p.slice(id.length + 1))
+    : (await listTree(`${KNOWLEDGE}/${dirOf(id)}`).catch(() => [])).filter((f) => f.type === 'file').map((f) => f.path);
+  return list.filter((n) => WEEK.test(n)).sort();
+}
+export async function keepMeasurement(id, { time, prices }) {
+  const file = `${dirOf(id)}/${weekOf(time)}.csv`;
+  const line = lineOf(time, prices);
+  const r = await editFile(`${KNOWLEDGE}/${file}`, (now) => ((now || '').split('\n').some((l) => l.slice(0, 17) === line.slice(0, 17)) ? null : `${now ? `${now.trimEnd()}\n` : ''}${line}\n`));
+  if (r.changed) await noteChange(file, r.had ? 'edited' : 'added');
+  return r.changed;
+}
+// measurements since a time: [{ time, station id → prices }]
+export async function historyOf(id, since = 0) {
+  const from = since ? weekOf(since) : '';
+  const out = [];
+  for (const n of await weeksOf(id)) if (n.slice(0, 10) >= from) out.push(...parseLines(await readText(`${KNOWLEDGE}/${dirOf(id)}/${n}`).catch(() => '')));
+  return out.filter((m) => m.time >= since).sort((a, b) => a.time - b.time);
+}
+export const priceIn = (m, stationId) => m.prices[short(stationId)];
+export async function lastMeasured(id, files) {
+  const n = (await weeksOf(id, files)).pop();
+  const all = n ? parseLines(await readText(`${KNOWLEDGE}/${dirOf(id)}/${n}`).catch(() => '')) : [];
+  return all.length ? new Date(all[all.length - 1].time).toISOString() : '';
+}
+export async function dropHistory(id) {
+  for (const n of await weeksOf(id)) { await removeFile(`${KNOWLEDGE}/${dirOf(id)}/${n}`); await noteChange(`${dirOf(id)}/${n}`, 'removed'); }
+}

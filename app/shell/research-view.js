@@ -38,7 +38,7 @@ import { crawlDialog, crawlPanel, pageTree } from './crawl-view.js';
 import { projectAccent } from './projects-view.js';
 import { ownHelp } from './problem-ui.js';
 import { collectView, ago } from './collect-view.js';
-import { EXAMPLES, collectRunning, listQueries, onQueries } from '../services/collect.js';
+import { EXAMPLES, COLLECTORS, collectRunning, listQueries, onQueries } from '../services/collect.js';
 import { knowledgeFor, madeFrom } from '../services/reader-cards.js';
 import { trail } from '../services/trail.js';
 import { typeTile } from './node-view.js';
@@ -318,8 +318,18 @@ export function renderResearch(main) {
   const exampleList = (task) => t(`research.ex.${task === 'search' && st.mode === 'learn' ? 'learn' : task}`).split('|').map((x) => x.trim()).filter(Boolean);
   function drawExamples() {
     const task = st.task;
-    examples.replaceChildren(h('span', { class: 'muted small rs-ex-label', text: t('research.ex') }), ...exampleList(task).map((x) => h('button', { type: 'button', class: 'chip small rs-ex', text: x, onclick: () => useExample(task, x) })),
+    // 0.59.1: collectors come first and look like more than an example
+    const owns = task === 'collect' ? [h('span', { class: 'muted small rs-ex-label', text: t('collect.own') }), ...COLLECTORS.map((x) => h('button', { type: 'button', class: 'rs-own', onclick: () => useCollector(x) }, iconEl(x.icon), h('span', { class: 'rs-own-t' }, h('strong', { text: t(`collect.own.${x.id}`) }), h('span', { class: 'muted small rs-own-s', text: t(`collect.own.${x.id}.s`) })))), h('span', { class: 'rs-own-end' })] : [];
+    examples.replaceChildren(...owns, h('span', { class: 'muted small rs-ex-label', text: t('research.ex') }), ...exampleList(task).map((x) => h('button', { type: 'button', class: 'chip small rs-ex', text: x, onclick: () => useExample(task, x) })),
       h('span', { class: 'muted small rs-ex-how', text: t(`research.ex.${task}.how`) }));
+  }
+  // the query you have from it (the one fetched last), else a new one
+  async function useCollector(x) {
+    const have = (await listQueries().catch(() => [])).find(x.is);
+    if (st.task !== 'collect') return;
+    collectEl = collectView({ ...(have ? { id: have.id } : { preset: x.preset }), onOpen: (qid) => savePref('collect.last', qid) });
+    if (have) savePref('collect.last', have.id);
+    collectHost.replaceChildren(collectEl);
   }
   function useExample(task, x) {
     if (task === 'search') { input.value = x; run(x); return; }

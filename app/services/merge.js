@@ -15,6 +15,7 @@
 //                      text, its deadline and its place are merged one by one
 //       other lines    line by line; where both changed the same lines, both stay, GitHub's first
 //   data/*.json        rows by page, number and time; confirmed rows stay confirmed
+//   data/<id>/*.csv    measurements of fuel prices: one line each, as a set in the order of time (0.59.0)
 //   focus/garden.md    one line a session, as a set
 //   *.ink              one line a stroke, as a set
 //   *.canvas           cards and groups by their id
@@ -52,6 +53,7 @@ function mergeKind(path, o, a, b) {
   if (path === 'focus/garden.md') return mergeGarden(o, a, b);
   if (/\.canvas$/.test(path)) return mergeCanvas(o, a, b);
   if (/^data\/[^/]+\.json$/.test(path)) return mergeQuery(o, a, b);
+  if (/^data\/[^/]+\/[^/]+\.csv$/.test(path)) return mergeMeasured(o, a, b);
   if (NODE.test(path)) return mergeNode(o, a, b);
   if (BOOK.test(path)) return mergeBook(o, a, b);
   const text = mergeLines(o, a, b);
@@ -484,6 +486,13 @@ function mergeGarden(o, a, b) {
   if (sorted(ga.rows) && sorted(gb.rows)) rows.sort((x, y) => (when(x) < when(y) ? -1 : when(x) > when(y) ? 1 : 0));
   const head = pick(go.head, ga.head, gb.head, (x, y, z) => mergeLines(`${x}\n`, `${y}\n`, `${z}\n`, true).trimEnd());
   return `${head ? `${head}\n\n` : ''}${rows.map((l) => `${l}\n`).join('')}`;
+}
+
+// ------------------------------------------------------------------ data/<id>/<monday>.csv (fuel.js)
+// every line begins with its time, so sorting the lines sorts the measurements
+function mergeMeasured(o, a, b) {
+  const lines = [o, a, b].map((t) => t.split('\n').filter((l) => l.trim()));
+  return `${mergeCounted(...lines).sort().join('\n')}\n`;
 }
 
 // ------------------------------------------------------------------ data/<id>.json (collect.js)

@@ -3997,11 +3997,20 @@ math[display="block"] { display: block; overflow-x: auto; max-width: 100%; }
 .rs[data-mode="read"] .rs-examples { display: none; }
 .rs-ex { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rs-ex-how { flex-basis: 100%; }
+/* 0.59.1: a collector is more than an example: a card of its own above them, on the phone the first in the row */
+.rs-own { margin: 0; display: flex; align-items: center; gap: 12px; max-width: 100%; min-height: 44px; padding: 8px 16px 8px 12px; border: 1px solid var(--light); border-radius: 14px; background: var(--light-soft); color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.rs-own:hover { background: color-mix(in srgb, var(--light) 22%, transparent); }
+.rs-own > .icon { flex: none; color: var(--light); }
+.rs-own-t { display: flex; flex-direction: column; min-width: 0; }
+.rs-own-t strong { font-weight: 650; }
+.rs-own-end { flex-basis: 100%; }
 @media (max-width: 759px) {
   .rs-examples { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
   .rs-examples::-webkit-scrollbar { display: none; }
   .rs-ex { flex: none; }
   .rs-ex-how { display: none; }
+  .rs-own { flex: none; min-height: 40px; padding: 4px 14px 4px 10px; gap: 8px; border-radius: 999px; }
+  .rs-own-s, .rs-own-end { display: none; }
   .rs-task-ex { display: none; }
 }
 .rs-taskzone { grid-area: tasks; min-width: 0; }
@@ -4089,6 +4098,60 @@ select.field, .modal select, .modal input, .modal textarea { max-width: 100%; mi
 .cl-time .line { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; }
 .cl-time circle { fill: var(--c); }
 .cl-time .name { fill: var(--c); font-size: var(--f1); text-anchor: end; }
+/* 0.59.0 Tankpreise (fuel-view.js) --------------------------------------------------------------------------------
+   Six lines, in an order that stays apart also for colour-blind eyes; every line is named below the chart. */
+.fu { --fu0: #257de0; --fu1: #f47230; --fu2: #00b894; --fu3: #f2a600; --fu4: #ee7fac; --fu5: #008a17; display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }
+:root[data-theme="dark"] .fu { --fu0: #338ced; --fu1: #e76624; --fu2: #00a888; --fu3: #d28e05; --fu4: #e24d8b; --fu5: #0aac23; }
+.fu [hidden] { display: none; }
+.fu-say { margin: 0; color: var(--light); }
+.fu-say:empty { display: none; }
+.fu-h { margin: 0; font-size: var(--f3); }
+.fu-keybox .cl-card { max-width: 560px; }
+.fu-keybox p { margin: 0; }
+.fu-body { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: 28px; align-items: start; }
+.fu-empty .fu-body { grid-template-columns: minmax(0, 560px); }
+.fu-choice, .fu-result, .fu-where, .fu-list { display: flex; flex-direction: column; min-width: 0; }
+.fu-choice, .fu-result { gap: 12px; }
+.fu-where { gap: 8px; }
+.fu-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fu-row > .field { width: auto; }
+.fu-row > .fu-key { flex: 1 1 200px; min-width: 0; }
+.fu-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.fu-st { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; min-height: 56px; padding: 8px 4px; border: 0; border-top: 1px solid var(--line); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fu-st:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); }
+.fu-box { display: grid; place-items: center; width: 20px; height: 20px; border: 2px solid var(--muted); border-radius: 6px; }
+.fu-st.on .fu-box { border-color: var(--c); background: var(--c); color: #10160f; }
+.fu-box .ic { width: 14px; height: 14px; stroke-width: 3; }
+.fu-st-t { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.fu-st-t strong { font-weight: 600; }
+.fu-price { font-size: var(--f4); font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fu-price sup { font-size: 0.6em; line-height: 0; }
+.fu-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+.fu-now:empty { display: none; }
+.fu-now strong, .fu-now .fu-price { font-size: var(--f6); font-weight: 650; line-height: 1.1; }
+.fu-bar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin-bottom: 10px; }
+.fu-chart { display: block; width: 100%; height: 340px; touch-action: pan-y; }
+.fu-chart text { fill: var(--muted); font-size: var(--f1); }
+.fu-chart .grid { stroke: var(--line); }
+.fu-chart .cross { stroke: var(--muted); }
+.fu-chart .line { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; }
+.fu-chart circle { fill: var(--c); }
+.fu-chart .dot { stroke: var(--panel); stroke-width: 2; }
+.fu-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }
+.fu-legend span::before { content: ""; display: inline-block; width: 14px; height: 3px; margin-right: 6px; border-radius: 2px; background: var(--c); vertical-align: middle; }
+.fu-tip { min-height: 3em; margin: 8px 0 0; }
+.fu-note { margin: 0; }
+.fu-result > .link-btn { align-self: flex-start; }
+@media (max-width: 899px) {
+  .fu-body, .fu-empty .fu-body { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .fu-first .fu-result { order: -1; }
+  .fu-chart { height: 260px; }
+}
+@media (max-width: 759px), (pointer: coarse) {
+  .fu .btn, .fu .field { min-height: 44px; }
+  .fu .field { font-size: 16px; }
+  .fu .chip, .fu .segmented button { min-height: 40px; }
+}
 .cl-when { white-space: nowrap; color: var(--muted); }
 /* 0.37.5 hide or delete a row (table and cards) */
 .cl-acts { display: flex; align-items: center; gap: 2px; }

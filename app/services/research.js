@@ -24,6 +24,7 @@ export function researchSettings() {
     helperToken: String(loadPref('research.helperToken', '') || '').trim(),
     openalexKey: String(loadPref('research.openalexKey', '') || '').trim(),
     s2Key: String(loadPref('research.s2Key', '') || '').trim(),
+    tankKey: String(loadPref('research.tankKey', '') || '').trim(),   // fuel.js
     off: loadPref('research.off', []),
     on: loadPref('research.on', []),
   };

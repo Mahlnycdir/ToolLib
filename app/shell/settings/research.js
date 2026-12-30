@@ -46,14 +46,15 @@ export function researchCard() {
   const token = researchField(s, 'token', t('settings.research.token'), { type: 'password', autocomplete: 'off' }, t('settings.research.token.hint'));
   const oa = researchField(s, 'openalexKey', t('settings.research.openalex'), { type: 'password', autocomplete: 'off' }, t('settings.research.openalex.hint'), { href: 'https://openalex.org/settings/api', text: 'openalex.org/settings/api' });
   const s2 = researchField(s, 's2Key', t('settings.research.s2'), { type: 'password', autocomplete: 'off' }, t('settings.research.s2.hint'), { href: 'https://www.semanticscholar.org/product/api', text: 'semanticscholar.org/product/api' });
+  const tank = researchField(s, 'tankKey', t('settings.research.tank'), { type: 'password', autocomplete: 'off' }, t('settings.research.tank.hint'), { href: 'https://onboarding.tankerkoenig.de/', text: 'onboarding.tankerkoenig.de' });
   const lines = testLines();
-  const test = testButton([worker, token, oa, s2], () => testResearch(lines.show));
+  const test = testButton([worker, token, oa, s2, tank], () => testResearch(lines.show));
   return h('section', { class: 'card', id: 'settings-research' },
     h('h2', { text: t('settings.research') }),
     h('p', { class: 'muted', text: t('settings.research.hint') }),
     worker.row, token.row,
     h('h3', { class: 'set-sub', text: t('settings.research.keys') }),
-    oa.row, s2.row,
+    oa.row, s2.row, tank.row,
     h('div', { class: 'btn-row' }, test), lines.result);
 }
 
