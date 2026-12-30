@@ -26,7 +26,6 @@ import { projectAccent } from './projects-view.js';
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 export const SHELVES = ['continue', 'texts', 'docs', 'works'];
 const SHELF_ICON = { continue: 'history', texts: 'file', docs: 'globe', works: 'book' };
-const HERE = '#/m/shelf';
 const ROW_MAX = 10;   // books per shelf in the overview
 
 // Covers in fixed deep colours (white letters stay readable in light and dark), chosen by a name: the same work,
@@ -86,10 +85,10 @@ export function renderShelf(main, mod, { go }) {
   filter.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { st.filter = filter.value.trim(); drawAll(); }, 160); });
 
   // ---------------------------------------------------------------- opening a book
-  const readClip = (path) => { savePref('research.read', path); savePref('research.readFrom', HERE); go('#/m/scraper'); };
+  const readClip = (path) => { savePref('research.read', path); go('#/m/scraper'); };
   async function openText(lib, page = '', project = null) {
-    if (project) { await openWriting(project.path, { page, go, from: HERE }); return; }
-    savePref('library.open', { path: lib, page, at: Date.now(), from: HERE });
+    if (project) { await openWriting(project.path, { page, go }); return; }
+    savePref('library.open', { path: lib, page, at: Date.now() });
     go('#/m/library');
   }
   const openDoc = (key) => { st.doc = key; drawAll(); main.scrollTop = 0; };
@@ -332,7 +331,7 @@ export function renderShelf(main, mod, { go }) {
     const f = focusProject();
     if (!f || projectLibrary(f) || (st.project && st.project !== f.slug)) return null;
     const b = h('button', { type: 'button', class: 'book-cover book-new' }, iconEl('plus'), h('span', { class: 'book-title', text: t('shelf.write', { project: f.title }) }));
-    b.addEventListener('click', () => openWriting(f.path, { go, from: HERE }));
+    b.addEventListener('click', () => openWriting(f.path, { go }));
     return h('article', { class: 'book book-text new' }, b);
   }
 

@@ -84,6 +84,13 @@ async function ask(path, params) {
   } finally { asking = false; }
 }
 
+// The connection test in the settings: what Tankerkönig says to the key, with one request that counts like any other.
+// { code, secs }: ok, none (no key), format, badkey, wait (its minute is not over: nothing was asked), else no answer
+export async function testFuelKey() {
+  if (!isFuelKey(fuelKey())) return { code: fuelKey() ? 'format' : 'none' };
+  try { await ask('list.php', { lat: '50.9270', lng: '11.5860', rad: 1, type: 'all', sort: 'dist' }); return { code: 'ok' }; } catch (e) { return { code: e?.code || 'network', secs: e?.secs || 0 }; }
+}
+
 // Towns of that name in Germany: [{ name, region, lat, lng }] (Open-Meteo, no key)
 export async function findPlace(name) {
   const r = await json(`https://geocoding-api.open-meteo.com/v1/search?${new URLSearchParams({ name, count: 6, language: 'de', countryCode: 'DE' })}`);
@@ -221,10 +228,19 @@ async function weeksOf(id, files) {
     : (await listTree(`${KNOWLEDGE}/${dirOf(id)}`).catch(() => [])).filter((f) => f.type === 'file').map((f) => f.path);
   return list.filter((n) => WEEK.test(n)).sort();
 }
+// A minute that has a line already keeps what stands there and takes on the stations it lacks: those you ticked since.
 export async function keepMeasurement(id, { time, prices }) {
   const file = `${dirOf(id)}/${weekOf(time)}.csv`;
-  const line = lineOf(time, prices);
-  const r = await editFile(`${KNOWLEDGE}/${file}`, (now) => ((now || '').split('\n').some((l) => l.slice(0, 17) === line.slice(0, 17)) ? null : `${now ? `${now.trimEnd()}\n` : ''}${line}\n`));
+  const [at, ...cells] = lineOf(time, prices).split(' ');
+  const r = await editFile(`${KNOWLEDGE}/${file}`, (now) => {
+    const lines = (now || '').split('\n').filter((l) => l.trim());
+    const same = lines.map((l, i) => (l.split(' ')[0] === at ? i : -1)).filter((i) => i >= 0);   // two devices may each have one
+    const had = new Set(same.flatMap((i) => lines[i].trim().split(' ').slice(1).map((c) => c.split('=')[0])));
+    const more = cells.filter((c) => !had.has(c.split('=')[0]));
+    if (!more.length) return null;
+    if (same.length) lines[same[0]] = [lines[same[0]].trim(), ...more].join(' '); else lines.push([at, ...more].join(' '));
+    return `${lines.join('\n')}\n`;
+  });
   if (r.changed) await noteChange(file, r.had ? 'edited' : 'added');
   return r.changed;
 }

@@ -494,6 +494,14 @@ async function runFuel(q) {
   return now && { ...now, added, note };
 }
 
+// prices the open list knows already, for the stations just ticked: { time, prices }, no request
+export async function keepPrices(id, got) {
+  if (!got.prices.size || !(await exists(`${KNOWLEDGE}/${fileOf(id)}`))) return false;
+  const added = await keepMeasurement(id, got);
+  if (added) { cache = null; await listQueries(); tell(); }
+  return added;
+}
+
 // ------------------------------------------------------------------ hiding and deleting (0.37.5)
 // ENTE: "Bei den Cards hätte ich gerne die Möglichkeit, gewisse Produkte auszublenden oder zu löschen, zum Beispiel
 // wenn das gar nichts damit zu tun hatte." Hiding remembers the row's key in the query: a page (one row per page,

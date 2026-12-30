@@ -589,6 +589,14 @@ export async function testResearch(onLine, { only = '' } = {}) {
       }
     })());
   }
+  // the key for the fuel prices: loaded here only, fuel.js itself needs this file
+  set('tank', 'busy', 'research.test.busy', { name: 'Tankerkönig' });
+  checks.push((async () => {
+    const { testFuelKey } = await import('./fuel.js');
+    const { code, secs } = await testFuelKey();
+    const [status, key] = { ok: ['ok', 'ok'], none: ['info', 'none'], format: ['fail', 'format'], badkey: ['fail', 'bad'], wait: ['warn', 'wait'] }[code] || ['warn', 'away'];
+    set('tank', status, `research.test.tank.${key}`, { n: secs });
+  })().catch(() => set('tank', 'warn', 'research.test.tank.away')));
   const learnOff = loadPref('learn.off', []);
   const probe = (id, req, ok, extra) => {
     const own = LEARN_ONLY.find((x) => x.id === id);

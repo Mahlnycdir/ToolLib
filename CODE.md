@@ -1041,3 +1041,7 @@ Tests: `62-befehle.cjs`.
 - `liveWriter`: `late` = so lange (s) sprichst du schon ohne ein Wort; braucht ein Durchgang über 4 s, gibt es weniger Vorschauen.
 - dictate.js `goOn`, loom-talk.js `fallBack`: gibt die Erkennung auf oder bleibt sie stumm (`deaf`, nur wo sie noch nie ging), geht dieselbe Aufnahme mit Whisper weiter. Nach 5 s ohne Wort steht der Grund da, mit Knopf. Auf den genauen Text vom Mac wird höchstens 3 s gewartet (`soon`).
 - Test vor jeder Version: loom-pruefung/tests/62-mitschreiben.cjs.
+
+## 0.59.6: Tankpreise und Zurück
+- Tankpreise: `testFuelKey` prüft den Schlüssel für `testResearch` (eine Anfrage, zählt in `research.tankAsked`). `keepPrices` schreibt beim Ankreuzen die Preise der Liste; `keepMeasurement` ergänzt in einer Minute, die es schon gibt, nur fehlende Tankstellen.
+- back.js: Eine Ansicht, die unter einer Adresse etwas offen hält (Leser in Research), merkt sich mit `setEntryWay` am Eintrag im Verlauf, ob sie von einer anderen Seite geöffnet wurde (`handed`) oder nicht (`own`). Wer ein Werk zum Lesen gibt, setzt nur `research.read`; `research.readFrom` und `library.open.from` gibt es nicht mehr.

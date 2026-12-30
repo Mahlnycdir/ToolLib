@@ -29,7 +29,7 @@ export const STAYS = {
     'toollib.kladde.last', 'toollib.kladde.open*', 'toollib.kladde.attach', 'toollib.kladde.lupe', 'toollib.library.open*', 'toollib.library.place',
     'toollib.library.places', 'toollib.library.target', 'toollib.archive.target', 'toollib.archive.closed.*', 'toollib.board.collapsed',
     'toollib.collect.open*', 'toollib.collect.last', 'toollib.collect.title', 'toollib.crawl.open*', 'toollib.research.task', 'toollib.research.query',
-    'toollib.research.read', 'toollib.research.read.aside', 'toollib.research.readFrom', 'toollib.research.reading*', 'toollib.research.showFolder',
+    'toollib.research.read', 'toollib.research.read.aside', 'toollib.research.reading*', 'toollib.research.showFolder',
     'toollib.project.station', 'toollib.projects.used', 'toollib.thread.active', 'toollib.ws.tab', 'toollib.focus', 'toollib.dive', 'toollib.trail',
     'toollib.recent', 'toollib.shelf.project', 'kobra.open', 'kobra.project', 'kobra.view', 'kobra.expanded', 'kobra.tabs.*', 'kobra.active.*'],
   // text not saved yet

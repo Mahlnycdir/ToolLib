@@ -31,6 +31,7 @@ import { nodeHref } from './node-view.js';
 import { renderMarkdown } from './markdown.js';
 import { planFor } from '../services/reader.js';
 import { mountReader } from './reader-view.js';
+import { cameFrom, entryWay, setEntryWay } from './back.js';
 import { createFromWork } from './card-dialog.js';
 import { crawlState, onCrawl, pageWork, parseStart } from '../services/crawl.js';
 import { nlabTitle } from '../services/nlab.js';
@@ -455,7 +456,8 @@ export function renderResearch(main) {
   // ---------------------------------------------------------------- the reader (0.14.1)
   let reading = null;
   // from a page of the nLab to the next: "Back" leads to the one before, not out of the reader
-  const onward = () => { if (st.read && nlabTitle(st.read.work.versions?.[0]?.url)) st.readBack = [...st.readBack, st.read].slice(-30); };
+  // (and from any page you came from by a link in the reader)
+  const onward = () => { if (st.read) st.readBack = [...st.readBack, st.read].slice(-30); };
   function showReader() {
     reading?.destroy();
     reading = null;
@@ -485,10 +487,12 @@ export function renderResearch(main) {
     if (clipPath) mark('read', { path: clipPath, title: st.read.work.title });
     st.read = null;
     showReader();
-    // came from your pages (0.16.0) or the library (0.29.0): back there, unless you go on searching here
-    const from = loadPref('research.readFrom', '');
-    if (from) savePref('research.readFrom', '');
-    if (from && !stay) { location.hash = from; return; }
+    // opened from another page (a project, the library, Heute): back there, unless you go on searching here. Only on the
+    // history entry it was opened on: who left and clicked Research again stays in Research (ENTE 30.12.; before, the
+    // page stood in a setting that outlived the visit, and Back led to the library).
+    const handed = entryWay() === 'handed' && cameFrom();
+    setEntryWay('own');
+    if (handed && !stay) { history.back(); return; }
     if (st.kept?.clip && clipPath === st.kept.clip.path) { try { st.kept = await workFromClip(clipPath) || st.kept; } catch { /* keep what is shown */ } }
     view.drawAll();
   }
@@ -503,10 +507,19 @@ export function renderResearch(main) {
     const path = loadPref('research.read', '');
     if (!path) return;
     savePref('research.read', '');
+    // a new visit of Research for this work: Back leads to the page it was opened on. Already in Research: to what was open.
+    const visit = !entryWay();
+    setEntryWay(visit ? 'handed' : entryWay());
     try {
       const work = await workFromClip(path);
-      if (work) { st.kept = work; st.selected = null; openReader(work); view.drawAll(); }
+      if (work) {
+        if (visit) st.readBack = [];
+        else if (st.read && st.read.work.clip?.path !== path) onward();
+        st.kept = work; st.selected = null; openReader(work); view.drawAll();
+        return;
+      }
     } catch (e) { console.warn('Could not open the reader', e); }
+    if (visit && root.isConnected) setEntryWay('own');   // nothing opened: what is open here belongs to Research
   }
 
   // ---------------------------------------------------------------- where what you keep goes
@@ -1252,6 +1265,7 @@ export function renderResearch(main) {
   const pendingCrawl = loadPref('crawl.open', '');
   if (pendingCrawl) { savePref('crawl.open', ''); setTimeout(() => openCrawl(pendingCrawl), 50); }
   showReader();
+  if (!loadPref('research.read', '') && (!entryWay() || !st.read)) setEntryWay('own');
   readQueued();
   if (st.queued) { st.queued = false; run(st.query); } else if (!st.result && !st.learn && st.query) input.focus();
   return view;

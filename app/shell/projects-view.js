@@ -339,7 +339,7 @@ export async function renderProject(main, path, ctx) {
     goOn.addEventListener('click', async () => { (await import('./grow-ui.js')).openGrowSheet({ path, step: next.text, go }); });
     nextBox = h('div', { class: 'lp-next' }, h('span', { class: 'lp-next-text' }, h('span', { class: 'lp-next-k', text: t('lp.next') }), h('span', { class: 'lp-next-t', text: next.text })), goOn);
   }
-  const back = h('button', { type: 'button', class: 'icon-btn back-btn project-back', 'aria-label': t('module.projects.name'), title: t('module.projects.name'), html: icon('chevronLeft'), onclick: () => go('#/m/projects') });
+  const back = backButton(path, go, { small: true });   // where you were before; hold: all projects
   const head = h('header', { class: 'project-top' },
     back,
     ringSvg(partOf(p), 56),

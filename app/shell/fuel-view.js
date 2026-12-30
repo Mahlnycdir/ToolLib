@@ -6,7 +6,7 @@
 import { h, toast, confirmDialog, loadPref, savePref } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { EVERY, EVERY_MS, collectRunning, onQueries, removeQuery, runQuery, saveQuery } from '../services/collect.js';
+import { EVERY, EVERY_MS, collectRunning, keepPrices, onQueries, removeQuery, runQuery, saveQuery } from '../services/collect.js';
 import { MAX_STATIONS, RADII, TYPES, cleanFuel, findPlace, fuelKey, historyOf, isFuelKey, nearby, priceIn, townNear, townStations } from '../services/fuel.js';
 import { saveResearchSetting } from '../services/research.js';
 import { ago } from './collect-view.js';
@@ -180,10 +180,16 @@ export function fuelView(q0, { onOpen = () => {}, onCopy = () => {} } = {}) {
       f.stations = cleanFuel({ stations: [...f.stations, { ...s, c: -1 }] }).stations;
     }
     const first = !q.id;
+    const from = near;
     drawAll();
     await keep();
-    // the list has the prices already: the first measurement costs no request
-    if (first && q.id && near) fetchNow(true);
+    if (at >= 0 || !q.id || !from) return;
+    // the list has the prices already: every ticked station gets its value at once, with the time of the list and
+    // without a request. All of them, not only the new one: the schedule counts from the last line.
+    const known = f.stations.map((x) => from.stations.find((y) => y.id === x.id)).filter((x) => x && x.prices !== undefined);
+    try { await keepPrices(q.id, { time: from.time, prices: new Map(known.map((x) => [x.id, x.prices])) }); } catch (e) { fail(e); }
+    await load();
+    if (first && Date.now() - from.time > 3 * 60e3) fetchNow(true);   // the list stood open for a while
   }
 
   // ---------------------------------------------------------------- the price now and the chart

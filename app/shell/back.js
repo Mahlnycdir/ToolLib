@@ -32,19 +32,29 @@ function nameOf(hash) {
   if (kind === 'settings') return t('nav.settings');
   return !kind || kind === 'home' ? t('nav.home') : '';
 }
-const cameFrom = () => { const f = history.state?.from; return typeof f === 'string' && f && f !== location.hash && history.length > 1 ? f : ''; };
+export const cameFrom = () => { const f = history.state?.from; return typeof f === 'string' && f && f !== location.hash && history.length > 1 ? f : ''; };
 
 // Back: where you came from, else the main window of the tool
 export function goBack(path, go) { if (cameFrom()) history.back(); else go(homeOf(path)); }
 
-export function backButton(path, go) {
+// A view that keeps something open under one address (the reader in Research) notes on the history entry how it came
+// there: 'handed' = opened from another page, so Back leads to that page; 'own' = Back stays in the view; '' = a new
+// visit. It belongs to the entry, not to the device: a later visit of the same view knows nothing of it.
+export const entryWay = () => history.state?.way || '';
+export function setEntryWay(way) {
+  if (entryWay() === way) return;
+  try { history.replaceState({ ...(history.state || {}), way }, ''); } catch { /* keeps working without */ }
+}
+
+// small: only the arrow (the head of a project)
+export function backButton(path, go, { small = false } = {}) {
   const from = cameFrom();
   const home = homeOf(path);
   const name = nameOf(from || home) || t('action.back');
   const label = name === t('action.back') ? name : t('back.to', { name });
-  const b = h('button', { type: 'button', class: 'btn small back-btn', 'aria-label': label, title: from && from !== home ? t('back.hint', { to: label, name: nameOf(home) }) : label, onclick: () => goBack(path, go) });
+  const b = h('button', { type: 'button', class: small ? 'icon-btn back-btn project-back' : 'btn small back-btn', 'aria-label': label, title: from && from !== home ? t('back.hint', { to: label, name: nameOf(home) }) : label, onclick: () => goBack(path, go) });
   b.innerHTML = icon('chevronLeft');
-  b.append(h('span', { text: name }));
+  if (!small) b.append(h('span', { text: name }));
   onLongPress(b, () => go(home));
   return b;
 }

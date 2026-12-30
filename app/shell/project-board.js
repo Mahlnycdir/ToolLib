@@ -749,7 +749,7 @@ const WIDGET_BODY = {
       const box = h('input', { type: 'checkbox', checked: read ? true : null, 'aria-label': `${t('reading.read')}: ${w.title}` });
       box.addEventListener('change', async () => { await setRead(path, w.slug, box.checked); redraw(); });
       const open = h('button', { type: 'button', class: 'icon-btn small reading-open', title: t('research.read'), 'aria-label': `${t('research.read')}: ${w.title}`, html: icon('book') });
-      open.addEventListener('click', () => { savePref('research.read', w.path); savePref('research.readFrom', nodeHref(path)); go('#/m/scraper'); });
+      open.addEventListener('click', () => { savePref('research.read', w.path); go('#/m/scraper'); });
       return h('li', { class: read ? 'read' : '' }, h('label', {}, box, h('span', { class: 'reading-title', text: w.title })), open);
     }));
     return h('div', {}, h('div', { class: 'reading-progress small' }, h('span', { text: t('reading.progress', { n: done, of: works.length }) }), bar), list);

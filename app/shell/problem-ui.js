@@ -122,7 +122,7 @@ export function problemBox({ go, themes = THEMES.map((x) => x.id), saveThemes, o
         // 0.40.5: a session of the focus garden (its pill shows beside +), unless one runs already
         import('../services/grow.js').then((G) => { if (!G.focusNow()) G.startFocus({ path: x.node.path, minutes: x.min, species: loadPref('grow.species', 'sprout') }); });
         go(nodeHref(x.node.path));
-      } else if (x.kind === 'read') { savePref('research.read', x.node.path); savePref('research.readFrom', '#/home'); go('#/m/scraper'); }
+      } else if (x.kind === 'read') { savePref('research.read', x.node.path); go('#/m/scraper'); }
       else if (x.kind === 'inbox') go('#/m/inbox');
       else go(nodeHref(x.node.path));
     });
