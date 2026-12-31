@@ -32,8 +32,8 @@ export const STAYS = {
     'toollib.research.read', 'toollib.research.read.aside', 'toollib.research.reading*', 'toollib.research.showFolder',
     'toollib.project.station', 'toollib.projects.used', 'toollib.thread.active', 'toollib.ws.tab', 'toollib.focus', 'toollib.dive', 'toollib.trail',
     'toollib.recent', 'toollib.shelf.project', 'kobra.open', 'kobra.project', 'kobra.view', 'kobra.expanded', 'kobra.tabs.*', 'kobra.active.*'],
-  // text not saved yet
-  draft: ['toollib.draft.*', 'toollib.snippet.draft', 'toollib.run.edit.*'],
+  // text not saved yet, and requests to Claude that did not go through (claude-asks.js)
+  draft: ['toollib.draft.*', 'toollib.snippet.draft', 'toollib.run.edit.*', 'toollib.ai.asks'],
   // running or done here; an old file would bring back a wrong state (sync.notes: which changes are not on GitHub yet)
   running: ['toollib.sync.last', 'toollib.sync.notes', 'toollib.sync.marks', 'toollib.collect.looked', 'toollib.helper.reach', 'toollib.ai.job', 'toollib.ai.steps', 'toollib.grow.now', 'toollib.timer', 'toollib.loom.run',
     'toollib.loom.learn', 'toollib.loom.dismissed', 'toollib.helper.done.*', 'toollib.helper.started.*', 'toollib.canvas.repaired',

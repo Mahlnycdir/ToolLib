@@ -3,6 +3,7 @@
 // formulas, an outline, a list of references and a place for your highlights.
 // The clip node keeps it: abstract, then "## Text", "## References", "## Highlights" (functions at the end of this file).
 import { today } from './day.js';
+import { nlabTitle } from './nlab.js';
 import { fetchPage, hasFetcher, renderPage, researchSettings, ResearchError, wantsRender, helperReady } from './research.js';
 import { arxivFromUrl, bestFree, normArxiv } from './research-merge.js';
 
@@ -58,7 +59,7 @@ async function readStep(step, { signal, onStatus, fresh }) {
   const html = decodeHtml(page.bytes, page.contentType);
   const doc = await htmlToDoc(html, page.finalUrl || step.url);
   // little text but scripts: the Mac helper shows the page as Chromium does (0.14.4)
-  if (wantsRender(html, doc.markdown) && await helperReady()) {
+  if (!nlabTitle(done.finalUrl) && wantsRender(html, doc.markdown) && await helperReady()) {
     onStatus?.({ step: 'fetch', via: 'render', url: step.url });
     try {
       const shown = await renderPage(page.finalUrl || step.url, { signal });

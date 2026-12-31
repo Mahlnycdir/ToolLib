@@ -4,7 +4,7 @@
 //   'try': directly first, through the fetcher when the browser refuses.
 //   find(q, get, limit) instead of parse(): the source looks for itself (nLab).
 // All of them are free; OpenAlex wants a free key, Semantic Scholar works better with one. None gets your name.
-import { NLAB_ALL, nlabByTitle } from './nlab.js';
+import { NLAB_TEST, nlabByTitle } from './nlab.js';
 import { arxivFromUrl, normArxiv, normDoi, normPmcid, normPmid, splitDoi } from './research-merge.js';
 
 const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -387,12 +387,12 @@ const doab = {
   parse: (data) => each(Array.isArray(data) ? data : data?.items, doabRecord),
 };
 
-// ------------------------------------------------------------------ nLab (0.51.0; the browser may not read it directly)
+// ------------------------------------------------------------------ nLab (0.51.0; from its own copy, which the browser may read)
 // Its pages have no authors and no year; find() instead of parse(): the list of titles is on this device (nlab.js).
 const nlab = {
-  id: 'nlab', name: 'nLab', home: 'https://ncatlab.org', cors: 'no', gap: 2000, ttl: 86400, what: { en: 'definitions, theorems and proofs in mathematics and physics', de: 'Definitionen, Sätze und Beweise aus Mathematik und Physik' },
-  requests: (q) => (q.kind === 'text' ? [{ url: NLAB_ALL, as: 'text', once: true }] : []),
-  find: async (q, get, limit) => (await nlabByTitle(q.value, get, limit)).map((p, i) => ({
+  id: 'nlab', name: 'nLab', home: 'https://ncatlab.org', cors: 'yes', gap: 2000, ttl: 86400, what: { en: 'definitions, theorems and proofs in mathematics and physics', de: 'Definitionen, Sätze und Beweise aus Mathematik und Physik' },
+  requests: (q) => (q.kind === 'text' ? [{ url: NLAB_TEST, as: 'text' }] : []),
+  find: async (q, _get, limit) => (await nlabByTitle(q.value, limit)).map((p, i) => ({
     source: 'nlab', rank: i, title: p.title, authors: [], year: null, venue: 'nLab', type: 'page', abstract: '', cited: 0,
     ids: { nlab: p.title }, versions: [{ kind: 'other', free: true, url: p.url, pdf: '', host: 'nLab', license: '' }],
   })),

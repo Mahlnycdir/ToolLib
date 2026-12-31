@@ -505,7 +505,7 @@ function mergeQuery(o, a, b) {
   const newer = at(qa) >= at(qb) ? (x, y) => y : (x, y, z) => z;
   const out = mergeObject(qo, qa, qb, (x, y, z, k) => {
     if (k === 'result' && isObject(y) && isObject(z)) return CONFLICT;   // below, when it is known what the rows are
-    if (k === 'hidden' && isPlainList(y) && isPlainList(z)) return mergeSet(isPlainList(x) ? x : [], y, z);
+    if ((k === 'hidden' || k === 'take') && isPlainList(y) && isPlainList(z)) return mergeSet(isPlainList(x) ? x : [], y, z);
     return isObject(y) && isObject(z) ? mergeObject(x, y, z, newer) : newer(x, y, z);
   });
   if (out.result === CONFLICT) out.result = mergeResult(qo?.result, qa.result, qb.result, out.rows === 'history', newer);

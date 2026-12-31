@@ -12,6 +12,8 @@
 //             (case, spaces, hyphens, ä/ae, ß/ss; "ESP32-S3 | ESP32S3" for alternatives); with regex signs it is a
 //             regular expression of its own. "near": values only from around the name. Without a search of its own
 //             the web search looks for the name.
+//             0.60.x: for a price it is the product: only a price whose own product name fits counts (collect-offers.js),
+//             the other pages are listed below the result with the reason, and you can take one all the same (take)
 //   fixed     values you set (Menge = 3, Versand = 4,95) and formulas over the variables (Gesamt = Menge · Preis +
 //             Versand), worked out for every row
 //   rows      one row per page (the first hit of each variable), one row per hit (the n-th hit of every variable),
@@ -25,6 +27,8 @@
 // For Python readers: runQuery is a loop over pages with re.finditer per variable; the formulas are compiled once
 // (plot.js compile, like the scratch pad) and called with the numbers of each row.
 import { escapeRe, exprOf, findValues, hasOwnExpr, lookIn, nameRegex, nearName, spellings, toNumber, VALUE } from './collect-match.js';
+import { productFit, productWanted } from './collect-match.js';
+import { currencyIn, isOldPrice, oddPrices, readOffers } from './collect-offers.js';
 import { KNOWLEDGE, editFile, exists, listTree, readText, removeFile } from './storage.js';
 import { noteChange } from './sync.js';
 import { loadPref, savePref } from './prefs.js';
@@ -68,6 +72,8 @@ export function cleanQuery(q = {}) {
     widget: q.widget === true,
     // 0.37.5: what you hid (a page, or one hit of a page) stays away, also in later fetches
     hidden: [...new Set((Array.isArray(q.hidden) ? q.hidden : []).map((k) => str(k, 700)).filter(Boolean))].slice(0, 300),
+    // pages whose price you took although Loom would leave them out
+    ...(Array.isArray(q.take) && q.take.length ? { take: [...new Set(q.take.map((k) => str(k, 700)).filter(Boolean))].slice(0, 300) } : {}),
     result: cleanResult(q.result),
     ...(q.fuel ? { fuel: cleanFuel(q.fuel) } : {}),   // 0.59.0: a query of fuel prices (fuel.js)
   };
@@ -80,13 +86,20 @@ function cleanResult(r) {
       page: str(x?.page, 600), title: str(x?.title, 200), n: num(x?.n, 0, 999, 0), ok: x?.ok === true,
       ...(x?.at ? { at: str(x.at, 40) } : {}),
       ...(x?.from ? { from: str(x.from, 600) } : {}),   // 0.56.1: the list of offers it was read from, when page is the offer
+      ...(x?.read && typeof x.read === 'object' ? { read: cleanRead(x.read) } : {}),   // what a price was read from
       values: Object.fromEntries(Object.entries(x?.values || {}).slice(0, 40).map(([k, v]) => [str(k, 40), v == null ? null : typeof v === 'number' ? v : str(String(v), 300)])),
     })),
     pages: num(r.pages, 0, 999, 0),
     missing: Object.fromEntries(Object.entries(r.missing || {}).slice(0, 40).map(([k, v]) => [str(k, 40), num(v, 0, 999, 0)])),
-    errors: (Array.isArray(r.errors) ? r.errors : []).slice(0, 60).map((e) => ({ url: str(e?.url, 600), code: str(e?.code, 40) })),
+    errors: (Array.isArray(r.errors) ? r.errors : []).slice(0, 60).map((e) => ({ url: str(e?.url, 600), code: str(e?.code, 40), ...(e?.read && typeof e.read === 'object' ? { read: cleanRead(e.read) } : {}) })),
     without: num(r.without, 0, 999, 0),
   };
+}
+// the product name a price belongs to, where it stood (data, box, list, near, text), its currency when it is not the euro
+function cleanRead(x) {
+  const price = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
+  const out = { name: str(x.name, 200), src: str(x.src, 10), cur: str(x.cur, 5), price: price(x.price), high: price(x.high), out: x.out === true, net: x.net === true };
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v));
 }
 // a new query to fill in: one empty variable row to start with (the file never keeps rows without a name)
 export const emptyQuery = (title = '') => ({ ...cleanQuery({ title }), vars: [{ name: '', kind: 'text', expr: '' }] });
@@ -220,7 +233,7 @@ export function offeredPrices(html) {
 // With a name, only cards whose title names it count. Returns [{ title, price, url }], the cheapest first.
 const PRICE_SEL = '.a-price .a-offscreen, .gh_price, [class*="price" i]:not(:has([class*="price" i])), [data-price]';
 const CARD_SEL = '[data-asin]:not([data-asin=""]), [data-component-type="s-search-result"], li, article, tr, [class*="product" i], [class*="item" i], [class*="offer" i]';
-export function listedOffers(html, base = '', name = '') {
+export function listedOffers(html, base = '', name = '', fit = null) {
   let dom;
   try { dom = new DOMParser().parseFromString(String(html || ''), 'text/html'); } catch { return []; }
   const nre = name ? nameRegex(name, 'i') : null;
@@ -233,21 +246,24 @@ export function listedOffers(html, base = '', name = '') {
     const m = raw.match(priceRe);
     const n = toNumber(m ? m.slice(1).find((x) => x != null) : el.getAttribute('data-price'));
     if (n == null || n <= 0) continue;
-    if (el.closest('[class*="strike" i], s, del, [class*="old" i], [class*="uvp" i], [data-a-strike="true"]')) continue;   // the price before
-    const card = el.closest(CARD_SEL);
+    // the nearest block that also has the link: Shopware's price sits in a "product-price-info" of its own (BerryBase)
+    let card = el.closest(CARD_SEL);
+    while (card && !card.querySelector('a[href]')) card = card.parentElement?.closest(CARD_SEL);
+    if (card && card.querySelectorAll('[class*="price" i]:not(:has([class*="price" i]))').length > 12) continue;   // the whole list
+    if (isOldPrice(el, card)) continue;   // the price before ("bold" and "placeholder" are not "old")
     if (!card || card === dom.body) continue;
     const a = card.querySelector('h2 a[href], h3 a[href], a[href] h2, a[href] h3, a[title][href], a[href]');
     const link = a?.closest('a[href]') || a;
     const title = (card.querySelector('h2, h3, [class*="title" i], [class*="name" i]')?.textContent || link?.getAttribute('title') || link?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200);
     if (!title || !link) continue;
-    if (nre && !(nre instanceof Error) && !nre.test(title)) continue;
+    if (fit ? !fit(title) : nre && !(nre instanceof Error) && !nre.test(title)) continue;
     let url = '';
     try { url = new URL(link.getAttribute('href'), base || undefined).href; } catch { url = ''; }
     const key = url || title;
-    if (!out.has(key) || out.get(key).price > n) out.set(key, { title, price: n, url });
+    if (!out.has(key) || out.get(key).price > n) out.set(key, { title, price: n, url, currency: currencyIn(raw) });
   }
   // one card alone is no list (a product page): those have offeredPrices
-  return out.size >= 2 ? [...out.values()].sort((x, y) => x.price - y.price).slice(0, 60) : [];
+  return out.size >= (fit ? 1 : 2) ? [...out.values()].sort((x, y) => x.price - y.price).slice(0, 60) : [];
 }
 
 // The values of one page: { name → [values …] } (each value as found, as text)
@@ -317,6 +333,46 @@ export function rowsOf(q, page, title, text, { offered = [], listed = [], lang =
   if (!q.vars.some((v) => found[v.name].length)) return [];
   return [make((l) => l[0], 0)];
 }
+// 0.60.x: which column takes the price of the product: the one called price, else the only one; "Versand" keeps looking for
+// its own word. Its own expression counts as before.
+export const priceCol = (q) => { const l = q.vars.filter((v) => v.kind === 'price' && !v.expr); return l.find((v) => /preis|price|kost|cost|€/i.test(v.name)) || (l.length === 1 ? l[0] : null); };
+// The rows of a page for a query with such a column, from what readOffers found
+function offerRows(q, page, title, found, offers, lang) {
+  const col = priceCol(q);
+  const fixed = fixedFor(q);
+  return offers.slice(0, 200).map((o, n) => {
+    const values = {};
+    for (const v of q.vars) values[v.name] = v === col ? o.price : valueOf(found[v.name]?.[0], v.kind, lang);
+    const own = q.rows === 'match' && o.url;
+    return { page: own ? o.url : page, title: q.rows === 'match' && o.name ? o.name : title, n, ok: false, read: cleanRead({ ...o, cur: o.currency }), values: { ...values, ...fixed.run(values) } };
+  });
+}
+// rows that stand far away from the others: row → factor
+export function oddRows(q) { const col = priceCol(q) || q.vars.find((v) => v.kind === 'price'); return col ? oddPrices(visibleRows(q), col.name) : new Map(); }
+// what a price query looks for: your name, else the model words of its web search
+export const wantedOf = (q, search = true) => (priceCol(q) ? productWanted(q, { search }) : null);
+// a page left out: take it all the same (from the next fetch on it counts), or leave it out again
+export async function takePage(id, url, take = true) {
+  const q = await loadQuery(id);
+  if (!q) return null;
+  const list = (q.take || []).filter((u) => u !== url);
+  const e = q.result?.errors.find((x) => x.url === url && x.read?.price);
+  const col = priceCol(q);
+  const next = { ...q, take: take ? [...list, url] : list };
+  if (take && e && col) {
+    const values = { ...Object.fromEntries(q.vars.map((v) => [v.name, null])), [col.name]: e.read.price };
+    const row = { page: url, title: e.read.name || hostOf(url), n: 0, ok: false, ...(q.rows === 'history' ? { at: q.result.fetched } : {}), read: e.read, values };
+    next.result = { ...q.result, rows: [...q.result.rows, row], errors: q.result.errors.filter((x) => x !== e) };
+  }
+  return saveQuery(recompute(next));
+}
+
+// never fetch this page again (the same as hiding its row)
+export async function dropPage(id, url, drop = true) {
+  const q = await loadQuery(id);
+  return q && saveQuery({ ...q, hidden: drop ? [...new Set([...q.hidden, url])] : q.hidden.filter((k) => k !== url) });
+}
+
 // the values again after you changed fixed values or formulas (no fetching)
 export function recompute(q) {
   if (!q.result) return q;
@@ -359,6 +415,18 @@ async function getPage(url, { signal, own }) {
   }
 }
 
+// 0.60.x: for a price, hits whose title is the product come first, then the unclear ones, a case or a set for it last, and no
+// shop fills the list alone (a search is often half eBay); too few hits: a second page of the search
+async function inOrder(q, hits, more) {
+  const want = wantedOf(q);
+  if (!want) return hits;
+  let all = hits;
+  if (all.length < q.where.max) { try { all = [...all, ...((await more(2)).results || [])]; } catch { /* the first page is enough */ } }
+  const per = new Map();
+  const rank = (x) => { const f = productFit(want, [x.title]); return f === 'ok' ? 0 : f === 'other' ? 1 : 2; };
+  return all.filter((x) => !NOT_DATA.test(x.url)).map((x) => { const h = hostOf(x.url); const n = per.get(h) || 0; per.set(h, n + 1); return { x, k: rank(x) + (n >= 2 ? 3 : 0) }; }).sort((a, b) => a.k - b.k).map((e) => e.x);
+}
+
 async function startPages(q, { signal }) {
   const list = [...q.where.pages];
   // 0.40.4: no search of its own, but a name: the web is searched for the name (its first spelling, without regex signs)
@@ -371,7 +439,7 @@ async function startPages(q, { signal }) {
       // looking for a price: the search asks for prices too ("Bambu Lab P2S" → "Bambu Lab P2S Preis")
       const wantsPrice = q.vars.some((v) => v.kind === 'price') && !/preis|price|kosten|€/i.test(words);
       const r = await webSearch(wantsPrice ? `${words} Preis` : words, { signal });
-      for (const x of r.results || []) if (isUrl(x.url) && !list.includes(x.url)) list.push(x.url);
+      for (const x of await inOrder(q, r.results || [], (page) => webSearch(`${words} Preis`, { signal, page }))) if (isUrl(x.url) && !list.includes(x.url)) list.push(x.url);
     } catch (e) { if (signal?.aborted) throw e; searchFailed = true; }
   }
   return { list: list.slice(0, q.where.max), searchFailed };
@@ -409,7 +477,7 @@ export async function runQuery(q0, { onProgress, auto = false } = {}) {
     const mine = new Set(q.where.pages);
     const start = await startPages(q, { signal });
     searchFailed = start.searchFailed;
-    if (searchFailed && !start.list.length) errors.push({ url: '', code: 'search' });
+    if (searchFailed && (q.where.search || !start.list.length)) errors.push({ url: '', code: 'search' });
     const queue = start.list.map((url) => ({ url, depth: 0 }));
     running.total = queue.length;
     while (queue.length && pages < q.where.max) {
@@ -443,10 +511,31 @@ export async function runQuery(q0, { onProgress, auto = false } = {}) {
       try { doc = await htmlToDoc(html, page.finalUrl || url); } catch { errors.push({ url, code: 'parse' }); continue; }
       const plain = plainOf(doc.markdown);
       let look;
+      const col = priceCol(q);
       try { look = await findIn(q, doc.title || hostOf(url), plain); } catch (e) { errors.push({ url, code: e.code || 'expr' }); continue; }
-      const got = rowsOf(q, url, doc.title || hostOf(url), plain, { look, offered: offeredPrices(html), listed: listedOffers(html, page.finalUrl || url, q.name?.text || ''), lang: langOf(html) });
+      if (col) {
+        // a page you typed is only checked against a name you typed, a hit of the search also against the search itself
+        const typed = mine.has(url) || depth > 0;
+        const taken = !!q.take?.includes(url);
+        const want = taken ? null : productWanted(q, { search: !typed });
+        const at = page.finalUrl || url;
+        let { offers, aside, gate } = readOffers(html, at, want, { all: q.rows === 'match', cards: want ? listedOffers(html, at, '', (x) => productFit(want, [x]) === 'ok') : [] });
+        if (gate) { pages -= 1; errors.push({ url, code: 'blocked' }); continue; }
+        const { found } = look || await findIn({ ...q, name: { text: '', near: false } }, '', plain);
+        // no product on a page you chose yourself: the word and the number after it, or a list, as before
+        if (!offers.length && typed && !want && !aside?.product) {
+          const cards = q.rows === 'match' ? listedOffers(html, at) : [];
+          const m = found[col.name].length ? toNumber(found[col.name][0]) : null;
+          offers = cards.length ? cards.map((c) => ({ ...c, name: c.title, src: 'list' })) : m > 0 ? [{ name: '', price: m, src: 'text' }] : [];
+        }
+        read.add(url);
+        if (offers.length) rows.push(...stamp(offerRows(q, url, doc.title || hostOf(url), found, offers, langOf(html))).map((r) => (r.page === url ? r : { ...r, from: url })));
+        else { without += 1; errors.push({ url, code: aside?.why || 'noprice', read: aside ? { ...aside, cur: aside.currency } : undefined }); }
+        if (depth >= q.where.depth) { if (queue.length) await pause(1000, signal); continue; }
+      }
+      const got = col ? null : rowsOf(q, url, doc.title || hostOf(url), plain, { look, offered: offeredPrices(html), listed: listedOffers(html, page.finalUrl || url, q.name?.text || ''), lang: langOf(html) });
       read.add(url);
-      if (got) rows.push(...stamp(got).map((r) => (r.page === url ? r : { ...r, from: url }))); else without += 1;   // 0.40.4: the page does not name what you look for
+      if (got) rows.push(...stamp(got).map((r) => (r.page === url ? r : { ...r, from: url }))); else if (!col) without += 1;   // 0.40.4: the page does not name what you look for
       // depth 1: the links of this page on its own site (the whole site: a list at /liste links products at /p/…)
       if (depth < q.where.depth) {
         const scope = scopeFor(new URL(page.finalUrl || url));
@@ -464,6 +553,10 @@ export async function runQuery(q0, { onProgress, auto = false } = {}) {
   } finally {
     running = null;
   }
+  // two kinds of money in one column cannot be compared: the kind most pages use stays, the others are listed with their price
+  const curs = rows.map((r) => r.read?.cur).filter(Boolean);
+  const cur = curs.sort((a, b) => curs.filter((x) => x === b).length - curs.filter((x) => x === a).length)[0];
+  if (cur) for (let i = rows.length - 1; i >= 0; i--) { const r = rows[i]; if (r.read?.cur && r.read.cur !== cur && !q.take?.includes(r.page)) { rows.splice(i, 1); without += 1; errors.push({ url: r.page, code: 'money', read: { ...r.read, price: r.values[priceCol(q).name] } }); } }
   // 0.56.1: what you changed while it ran counts (hidden, confirmed, deleted rows, a new schedule); before, the end wrote
   // the state of the start over it, and a query you had deleted came back
   cache = null;
@@ -589,7 +682,8 @@ export function tableMarkdown(q) {
   const cols = [...q.vars.map((v) => v.name), ...q.fixed.map((f) => f.name)];
   const cell = (v) => (v == null ? '' : String(typeof v === 'number' ? String(v).replace('.', ',') : v).replace(/\|/g, '\\|'));
   const lines = [`| ${[...cols, 'Seite'].join(' | ')} |`, `| ${[...cols, ''].map(() => '---').join(' | ')} |`];
-  for (const r of visibleRows(q)) lines.push(`| ${cols.map((c) => cell(r.values[c])).join(' | ')} | [${hostOf(r.page)}](${r.page}) |`);
+  const odd = oddRows(q);   // "(?)": far away from the others
+  for (const r of visibleRows(q)) lines.push(`| ${cols.map((c) => cell(r.values[c])).join(' | ')}${odd.has(r) ? ' (?)' : ''} | [${hostOf(r.page)}](${r.page}) |`);
   return lines.join('\n');
 }
 
@@ -604,7 +698,9 @@ export const EXAMPLES = [
     vars: [{ name: 'Preis', kind: 'price', expr: '' }], fixed: [], rows: 'history', every: 'daily' },
   // prices from a search, with a formula
   { title: 'Preise von ESP32-Boards',
-    where: { pages: [], search: 'ESP32 DevKitC V4 Board kaufen', depth: 0, max: 12 },
+    where: { pages: ['https://www.reichelt.de/de/de/shop/produkt/entwicklungsboard_esp32-wroom-32e-341303'], search: 'ESP32-DevKitC V4 kaufen', depth: 0, max: 20 },
+    // the board of Espressif by its names: with the module 32D, today 32E (Reichelt says so only in its part number); not 32U, VE, S3
+    name: { text: 'ESP32-DevKitC V4 | ESP32-DevKitC-32E | ESP32-DevKitC-32D | ESP32-DevKitC', near: false },
     vars: [{ name: 'Preis', kind: 'price', expr: '' }], fixed: [{ name: 'Menge', value: '3' }, { name: 'Gesamt', value: 'Menge · Preis' }], rows: 'page', every: 'off' },
   // a measurement over time from an open interface (Open-Meteo, no key): the temperature in Jena every hour,
   // to compare with your measuring node later
@@ -618,9 +714,12 @@ export const EXAMPLES = [
 // hidden with nothing left to show, or the page answers and your expression fits nowhere (ENTE's had a whole piece of the
 // answer with its clock time in it). Returns it filled up from the example (rows and schedule kept) for Loom to OFFER;
 // null when all is well. Nothing is changed by itself.
+const OLD_ESP32 = 'ESP32 DevKitC V4 Board kaufen';
 export function mendExample(q) {
   const x = EXAMPLES.find((e) => e.title === q.title);
   if (!x || q.fuel) return null;
+  // the ESP32 example of before had no product name, so any board, case or set counted: the new one is offered
+  if (x.name && q.where.search === OLD_ESP32 && !q.name.text) return cleanQuery({ ...q, where: x.where, name: x.name });
   const nothing = !visibleRows(q).length;
   const noWhere = !q.where.pages.length && !q.where.search;
   const shut = nothing && x.where.pages.length > 0 && x.where.pages.every((u) => q.hidden.includes(u));

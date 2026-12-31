@@ -66,6 +66,17 @@ export function captureBar({ onSaved } = {}) {
         fit();
       },
       end: (text) => finish(together(before, text)),
+      // Nachlesen: the whole take read once more takes the place, unless you typed, saved or speak again
+      again: () => {
+        const shown = area.value;
+        return (text) => {
+          if (!text || !el.isConnected || on || storing || !shown || area.value !== shown) return;
+          area.value = together(before, text);
+          said = area.value.trim();
+          keep();
+          fit();
+        };
+      },
       // the page went away: the draft keeps what you said. Esc: back to what stood there. Ended, but nothing came back
       // from the recognition: what you saw stays
       cancel: () => { if (!el.isConnected && !ended) { on = false; return; } finish(ended ? heard : before); },

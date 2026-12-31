@@ -576,9 +576,10 @@ Toollib heißt jetzt **Loom** und sieht aus wie der gewählte Entwurf (J5, „Wa
 
 ## nLab (0.51.0)
 
-- Das nLab (ncatlab.org) ist eine Quelle der Recherche, in „Paper“ und in „Lernen“ (dort im Überblick). Gesucht wird in den Titeln aller Seiten; die Liste liegt auf dem Gerät und wird alle zwei Wochen geholt. Es braucht den Holer oder den Mac-Helfer.
-- **In den Texten des nLab suchen:** der Knopf unter den Treffern. Er fragt das nLab nur, wenn du tippst, einmal je Tipp.
-- **Lesen:** Gliederung, Nummern der Definitionen und Sätze, Formeln wie bei einem arXiv-Paper. Ein Link zu einer anderen nLab-Seite öffnet sie in Loom, „Zurück“ führt zur vorigen Seite. Gezeichnete Diagramme sind ein Link zur Seite im Netz.
+- Das nLab (ncatlab.org) ist eine Quelle der Recherche, in „Paper“ und in „Lernen“ (dort im Überblick). Gesucht wird in den Titeln aller Seiten; die Liste gehört zu Loom (`vendor/nlab/pages.txt`). Holer und Mac-Helfer braucht es dafür nicht.
+- **Woher die Seiten kommen:** Die Website fragt seit Ende 2026 jeden Besucher, ob er ein Roboter ist, und weist Programme ab. Loom liest darum die Kopie, die das nLab selbst auf GitHub veröffentlicht (`ncatlab/nlab-content-html`). Eine ganz frische Änderung kann dort noch fehlen; „Original“ öffnet die Seite im Browser. Das nLab erlaubt die Nutzung, wenn die Quelle genannt wird.
+- **In den Texten des nLab suchen:** der Knopf unter den Treffern. Er fragt das nLab nur, wenn du tippst, einmal je Tipp. Weist es Loom ab, öffnet ein Knopf dieselbe Suche im Browser.
+- **Lesen:** Gliederung, Nummern der Definitionen und Sätze, Formeln wie bei einem arXiv-Paper. Ein Link zu einer anderen nLab-Seite öffnet sie in Loom, „Zurück“ führt zur vorigen Seite. Gezeichnete Diagramme und Bilder sind ein Link zur Seite im Netz.
 - **Karte:** jede Definition, jeder Satz und jeder Beweis hat einen Knopf „Karte“; Titel, Art, Quelle und Link sind schon eingetragen.
 
 ## Filter in der Suche (0.52.0)

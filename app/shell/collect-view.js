@@ -11,7 +11,7 @@ import { t, getLang } from '../i18n/i18n.js';
 import {
   EVERY, KINDS, ROWS, cleanQuery, collectRunning, emptyQuery, exprOf, fixedFor, hostOf, listQueries, onQueries, recompute,
   removeQuery, runQuery, saveQuery, stopQuery, tableMarkdown, confirmRows, isHidden, visibleRows, hideRow, deleteRow, restoreRow,
-  nameRegex, spellings, findIn, mendExample,
+  nameRegex, spellings, findIn, mendExample, dropPage, oddRows, takePage, wantedOf,
 } from '../services/collect.js';
 import { canWebSearch, hasFetcher, hasHelper } from '../services/research.js';
 import { keepCollected } from '../services/archive.js';
@@ -41,8 +41,19 @@ export const when = (iso) => { const d = new Date(iso || ''); return Number.isFi
 const cols = (q) => [...q.vars.map((v) => ({ name: v.name, kind: v.kind, fixed: false })), ...q.fixed.map((f) => ({ name: f.name, kind: 'number', fixed: true }))];
 const numericCols = (q) => cols(q).filter((c) => c.kind === 'number' || c.kind === 'price' || c.fixed);
 
+// 0.60.x: what a price was read from (the shop's name for the product and where it stood), and the pages left out with the reason
+const LEFT = ['other', 'variant', 'set', 'accessory', 'used', 'noprice', 'money'];
+const leftOut = (r) => r.errors.filter((e) => LEFT.includes(e.code));
+const cash = (n, cur) => `${fmt(n, 'price')} ${!cur || cur === 'EUR' ? '€' : cur}`;
+function readLine(read) {
+  if (!read) return null;
+  const more = [t(`collect.read.${read.src || 'data'}`), read.high ? t('collect.read.from', { high: cash(read.high, read.cur) }) : '', read.net ? t('collect.read.net') : '', read.out ? t('collect.read.out') : '', read.cur && read.cur !== 'EUR' ? read.cur : ''].filter(Boolean).join(' · ');
+  return h('span', { class: 'cl-read' }, read.name ? h('span', { class: 'cl-read-n', text: read.name, title: read.name }) : null, h('span', { class: 'muted', text: more }));
+}
+const oddChip = (f) => (f ? h('span', { class: 'cl-odd', title: t('collect.odd.how'), text: t(f > 1 ? 'collect.odd.high' : 'collect.odd.low', { x: (f > 1 ? f : f * 100).toLocaleString(getLang() === 'de' ? 'de-DE' : 'en-GB', { maximumFractionDigits: f > 1 && f < 10 ? 1 : 0 }) }) }) : null);
+
 // opts: { id (a query to open, '' for a new one), title, onOpen(id) }
-export function collectView({ id = '', title = '', preset = null, onOpen = () => {} } = {}) {
+export function collectView({ id = '', title = '', preset = null, fetch = false, onOpen = () => {} } = {}) {
   const root = h('section', { class: 'cl', 'aria-label': t('research.task.collect') });
   // 0.37.4: an example brings a whole query (where, what, rows, how often)
   let q = preset ? { ...cleanQuery(preset), id: '' } : emptyQuery(title);
@@ -61,6 +72,14 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
   const save = debounce(saveNow, 700);
   // 0.54.0: Claude only sets the query up (a proposal); Loom fetches the pages and reads the values itself
   const claudeBtn = () => h('button', { type: 'button', class: 'btn small cl-claude', onclick: async () => { const { askClaudeHere } = await import('./loom-talk.js'); await askClaudeHere({ go: (x) => { location.hash = x; }, question: t('claude.task.query.say', { title: q.title || '…' }), want: ['query'] }); } }, h('span', { class: 'icon', html: icon('sparkle') }), h('span', { text: t('claude.query.btn') }));
+  // a query that is there: a follow-up to Claude about it (it still does not work, do more); what Claude brings changes this one
+  const followBtn = () => h('button', { type: 'button', class: 'btn small cl-claude cl-follow', onclick: async () => {
+    save.cancel();
+    await saveNow();
+    if (!q.id) { toast(t('collect.needWhere'), 'info'); return; }
+    const { followHere } = await import('./loom-talk.js');
+    await followHere({ go: (x) => { location.hash = x; }, thing: { kind: 'query', query: q.id, title: q.title } });
+  } }, h('span', { class: 'icon', html: icon('sparkle') }), h('span', { text: t('claude.query.follow') }));
   const changed = (redrawResult = false) => { if (redrawResult && q.result) { q.result = recompute(cleanQuery(q)).result; drawResult(); drawLoom(); } save(); };
 
   // ---------------------------------------------------------------- head
@@ -76,7 +95,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     const name = h('input', { class: 'cl-title', type: 'text', value: q.title, placeholder: t('collect.title.placeholder'), 'aria-label': t('collect.title.placeholder'), maxlength: '100' });
     name.addEventListener('input', () => { q.title = name.value; changed(); });
     const r = q.result;
-    const meta = r ? t('collect.meta', { ago: ago(r.fetched), pages: r.pages, rows: r.rows.length }) + (r.without ? ` · ${t('collect.without', { n: r.without })}` : '') : t('collect.meta.none');
+    const meta = r ? t('collect.meta', { ago: ago(r.fetched), pages: r.pages, rows: r.rows.length }) + (r.without ? ` · ${t(leftOut(r).length ? 'collect.left.meta' : 'collect.without', { n: leftOut(r).length || r.without })}` : '') : t('collect.meta.none');
     head.replaceChildren(
       h('div', { class: 'cl-kicker small', text: t('research.task.collect') }),
       name,
@@ -104,7 +123,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     add.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addPage(); } });
     add.addEventListener('paste', () => setTimeout(() => { if (/\s/.test(add.value.trim())) addPage(); }, 0));
     const search = h('input', { class: 'field small cl-search', type: 'search', value: q.where.search, placeholder: t('collect.where.search'), 'aria-label': t('collect.where.search') });
-    search.addEventListener('input', () => { q.where.search = search.value; changed(); });
+    search.addEventListener('input', () => { q.where.search = search.value; left.querySelector('.cl-name')?.dispatchEvent(new Event('look')); changed(); });
     const depth = h('div', { class: 'segmented small cl-depth', role: 'group', 'aria-label': t('collect.where.depth') }, ...[0, 1].map((d) => {
       const b = h('button', { type: 'button', class: q.where.depth === d ? 'on' : '', 'aria-pressed': String(q.where.depth === d), text: t(`collect.depth.${d}`) });
       b.addEventListener('click', () => { q.where.depth = d; drawLeft(); changed(); });
@@ -113,7 +132,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     const max = h('input', { class: 'field small cl-max', type: 'number', min: '1', max: '60', value: String(q.where.max), 'aria-label': t('collect.where.max') });
     max.addEventListener('change', () => { q.where.max = Math.max(1, Math.min(60, Number(max.value) || 20)); changed(); });
     const searchHint = q.where.search && !canWebSearch() ? h('p', { class: 'muted small', text: t('collect.where.searchHelper') }) : null;
-    const where = card('collect.where', hasHelper() && !q.where.pages.length && !q.where.search ? claudeBtn() : null, pages, add, search, searchHint,
+    const where = card('collect.where', hasHelper() && !q.where.pages.length && !q.where.search ? claudeBtn() : hasHelper() ? followBtn() : null, pages, add, search, searchHint,
       h('div', { class: 'cl-row' }, depth, h('label', { class: 'cl-max-l small' }, h('span', { class: 'muted', text: t('collect.where.max') }), max)));
 
     // 0.40.4: the name a page must have (a product), its spellings found by themselves; values near it if you like
@@ -124,7 +143,11 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
       const re = nameRegex(q.name.text);
       nmInfo.replaceChildren();
       nm.classList.toggle('bad', re instanceof Error);
-      if (!q.name.text.trim()) { nmInfo.textContent = t('collect.name.hint'); return; }
+      if (!q.name.text.trim()) {
+        const w = wantedOf(cleanQuery(q));   // a price without a name: what Loom goes by, taken from the search
+        nmInfo.textContent = w ? t('collect.name.price', { words: w.text }) : t('collect.name.hint');
+        return;
+      }
       if (re instanceof Error) { nmInfo.textContent = t('collect.name.bad', { error: re.message }); return; }
       nmInfo.append(h('span', { text: `${t('collect.name.pattern')} ` }), h('code', { class: 'cl-re', text: spellings(q.name.text) }));
       if (!q.where.search && q.name.text.trim()) nmInfo.append(h('span', { text: ` · ${t('collect.name.searches')}` }));
@@ -132,6 +155,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     nm.addEventListener('input', () => { q.name.text = nm.value; showName(); changed(); tryIt(); });
     const near = h('input', { type: 'checkbox', class: 'cl-near', checked: q.name.near ? true : null });
     near.addEventListener('change', () => { q.name.near = near.checked; changed(); tryIt(); });
+    nm.addEventListener('look', showName);
     showName();
     const nameCard = card('collect.name', nm, nmInfo, h('label', { class: 'cl-check small' }, near, h('span', { text: t('collect.name.near') })));
     // a sample to try name and variables on, right here (pasted text of a page)
@@ -248,10 +272,11 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
   function mendBox() {
     const mended = q.id && !progress ? mendExample(cleanQuery(q)) : null;
     if (!mended) return null;
-    const b = h('button', { type: 'button', class: 'btn small primary cl-mend-go', text: t('collect.mend.go') });
+    const better = !!mended.name.text && !q.name.text;   // it finds something, but not only the product
+    const b = h('button', { type: 'button', class: 'btn small primary cl-mend-go', text: t(better ? 'collect.mend.better.go' : 'collect.mend.go') });
     b.addEventListener('click', () => { q = mended; drawAll(); fetchNow(); });
-    const old = visibleRows(q).length ? ` ${t('collect.mend.keep')}` : '';
-    return h('div', { class: 'cl-mend', role: 'status' }, h('p', { class: 'small', text: t('collect.mend') + old }), b);
+    const old = !better && visibleRows(q).length ? ` ${t('collect.mend.keep')}` : '';
+    return h('div', { class: 'cl-mend', role: 'status' }, h('p', { class: 'small', text: t(better ? 'collect.mend.better' : 'collect.mend') + old }), b);
   }
   function drawResult() { drawRows(); mendAt.replaceChildren(...[mendBox()].filter(Boolean)); }
   function drawRows() {
@@ -273,15 +298,30 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     hiddenBtn?.addEventListener('click', () => { showHidden = !showHidden; drawResult(); });
     const bar = h('div', { class: 'cl-bar' }, sw, hiddenBtn, h('span', { class: 'grow' }), out, keep, widget);
     if (!r) { mid.replaceChildren(bar, h('div', { class: 'cl-empty' }, iconEl('vars', 'tile'), h('p', { text: t('collect.empty') }), h('p', { class: 'muted small', text: t('collect.example') }))); return; }
-    if (!r.rows.length) { mid.replaceChildren(bar, h('div', { class: 'cl-empty' }, h('p', { text: noneText(r) }), errorsLine(r))); return; }
+    if (!r.rows.length) { mid.replaceChildren(bar, h('div', { class: 'cl-empty' }, h('p', { text: noneText(r) })), leftBox(r), errorsLine(r)); return; }
     if (!visibleRows(q).length && !showHidden) { mid.replaceChildren(bar, h('div', { class: 'cl-empty' }, h('p', { text: t('collect.hidden.all') }))); return; }
     const body = view === 'chart' ? chart() : view === 'cards' ? cards() : table();
-    mid.replaceChildren(bar, body, errorsLine(r));
+    mid.replaceChildren(bar, body, leftBox(r), errorsLine(r));
   }
   // 0.59.4: no page answered: the reason, not "check the expressions"
   const errText = (code) => (t(`collect.err.${code}`) === `collect.err.${code}` ? code : t(`collect.err.${code}`));
-  const noneText = (r) => (!r.pages && r.errors.length ? t('collect.unread', { why: errText(r.errors[0].code) }) : t('collect.none', { pages: r.pages }));
-  const errorsLine = (r) => (r.errors.length ? h('details', { class: 'cl-errors small' }, h('summary', { text: t('collect.errors', { n: r.errors.length }) }), h('ul', {}, ...r.errors.slice(0, 20).map((e) => h('li', { class: 'muted', text: [hostOf(e.url), errText(e.code)].filter(Boolean).join(' · ') })))) : h('span'));
+  const noneText = (r) => (!r.pages && r.errors.length ? t('collect.unread', { why: errText(r.errors[0].code) }) : t(leftOut(r).length ? 'collect.left.none' : 'collect.none', { pages: r.pages }));
+  // 0.60.x: the pages whose price Loom does not count, each with the reason; take one all the same, or never fetch it again
+  let leftOpen = false;
+  function leftBox(r) {
+    const list = leftOut(r).filter((e) => !(q.hidden || []).includes(e.url));
+    if (!list.length) return h('span');
+    const box = h('details', { class: 'cl-left-out small', open: leftOpen || !r.rows.length ? true : null }, h('summary', { text: t('collect.left', { n: list.length }) }), h('ul', {}, ...list.map((e) => {
+      const act = (cls, key, run) => { const b = h('button', { type: 'button', class: `link-btn small ${cls}`, text: t(key) }); b.addEventListener('click', async () => { const next = await run(); if (next) { q.take = next.take; q.hidden = next.hidden; q.result = next.result; drawResult(); drawLoom(); } }); return b; };
+      return h('li', {}, h('div', { class: 'cl-lo-t' }, h('a', { href: e.url, target: '_blank', rel: 'noopener noreferrer', text: hostOf(e.url) }), e.read?.price ? h('span', { class: 'cl-lo-p', text: cash(e.read.price, e.read.cur) }) : null, h('span', { class: 'cl-lo-why', text: t(`collect.left.${e.code}`) })),
+        e.read?.name ? h('div', { class: 'muted cl-lo-n', text: e.read.name }) : null,
+        h('div', { class: 'cl-lo-acts' }, e.read?.price && q.id ? act('cl-lo-take', 'collect.left.take', () => takePage(q.id, e.url)) : null, q.id ? act('cl-lo-drop', 'collect.left.drop', () => dropPage(q.id, e.url)) : null));
+    })));
+    box.addEventListener('toggle', () => { leftOpen = box.open; });
+    return box;
+  }
+  const unread = (r) => r.errors.filter((e) => !LEFT.includes(e.code));
+  const errorsLine = (r) => (unread(r).length ? h('details', { class: 'cl-errors small' }, h('summary', { text: t('collect.errors', { n: unread(r).length }) }), h('ul', {}, ...unread(r).slice(0, 20).map((e) => h('li', { class: 'muted', text: [hostOf(e.url), errText(e.code)].filter(Boolean).join(' · ') })))) : h('span'));
 
   // the rows to show with their index in the result (hidden ones only while you look at them)
   const shown = () => q.result.rows.map((row, i) => [row, i]).filter(([row]) => showHidden || !isHidden(q, row));
@@ -312,16 +352,19 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     // a history: the newest first, with its time
     const order = shown();
     if (hist) order.reverse();
+    const odd = oddRows(q);
+    const priceName = q.vars.find((v) => v.kind === 'price')?.name;
     const allOk = visibleRows(q).every((r) => r.ok);
     const all = h('button', { type: 'button', class: 'link-btn small cl-ok-all', text: allOk ? t('collect.ok.allDone') : t('collect.ok.all'), disabled: allOk ? true : null });
     all.addEventListener('click', async () => { const next = await confirmRows(q.id, -1, true); if (next) { q.result = next.result; drawResult(); drawLoom(); } });
-    const tbl = h('table', { class: 'cl-table' },
+    const told = order.some(([row]) => row.read);   // prices with what they were read from: on the iPhone a row becomes a small block
+    const tbl = h('table', { class: `cl-table${told ? ' cl-told' : ''}` },
       h('thead', {}, h('tr', {}, hist ? h('th', { text: t('collect.when') }) : null, ...c.map((x) => h('th', { class: x.fixed ? 'fx' : '', text: x.name })), h('th', { text: t('collect.page') }), h('th', {}, all))),
       h('tbody', {}, ...order.map(([row, i]) => {
         const ok = h('button', { type: 'button', class: `icon-btn small cl-ok${row.ok ? ' on' : ''}`, 'aria-pressed': String(row.ok), title: t(row.ok ? 'collect.ok.done' : 'collect.ok.one'), 'aria-label': t(row.ok ? 'collect.ok.done' : 'collect.ok.one'), html: icon('check') });
         ok.addEventListener('click', async () => { const next = await confirmRows(q.id, i, !row.ok); if (next) { q.result = next.result; drawResult(); drawLoom(); } });
-        return h('tr', { class: `${row.ok ? 'ok' : 'unchecked'}${isHidden(q, row) ? ' is-hidden' : ''}` }, hist ? h('td', { class: 'cl-when', text: when(row.at) }) : null, ...c.map((x) => h('td', { class: `${x.fixed ? 'fx' : ''}${row.values[x.name] == null ? ' none' : ''}`, text: fmt(row.values[x.name], x.kind) })),
-          h('td', { class: 'cl-page' }, h('a', { href: row.page, target: '_blank', rel: 'noopener noreferrer', text: hostOf(row.page), title: row.title })), h('td', { class: 'cl-acts' }, ok, rowActions(row, i)));
+        return h('tr', { class: `${row.ok ? 'ok' : 'unchecked'}${isHidden(q, row) ? ' is-hidden' : ''}` }, hist ? h('td', { class: 'cl-when', text: when(row.at) }) : null, ...c.map((x) => h('td', { class: `${x.fixed ? 'fx' : ''}${row.values[x.name] == null ? ' none' : ''}${x.name === priceName ? ' cl-price' : ''}`, dataset: { l: x.name }, text: fmt(row.values[x.name], x.kind) }, x.name === priceName ? oddChip(odd.get(row)) : null)),
+          h('td', { class: 'cl-page' }, h('a', { href: row.page, target: '_blank', rel: 'noopener noreferrer', text: hostOf(row.page), title: row.title }), readLine(row.read)), h('td', { class: 'cl-acts' }, ok, rowActions(row, i)));
       })));
     return h('div', { class: 'cl-table-wrap' }, tbl, h('p', { class: 'muted small cl-unchecked', text: t('collect.unchecked') }));
   }
@@ -421,13 +464,15 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
   // every row as a card; "Karte daraus" makes a card of your knowledge from it
   function cards() {
     const c = cols(q);
+    const odd = oddRows(q);
+    const priceName = q.vars.find((v) => v.kind === 'price')?.name;
     const label = q.vars.find((v) => v.kind === 'text')?.name;
     return h('div', { class: 'cl-cards' }, ...shown().map(([row, i]) => {
       const make = h('button', { type: 'button', class: 'btn small cl-card-make' }, iconEl('vars'), h('span', { text: t('research.cardFrom') }));
       make.addEventListener('click', () => cardFromRow(row));
       return h('article', { class: `cl-rowcard${row.ok ? ' ok' : ''}${isHidden(q, row) ? ' is-hidden' : ''}` },
         h('h4', { text: String((label && row.values[label]) || row.title || hostOf(row.page)) }),
-        h('dl', {}, ...c.filter((x) => x.name !== label).flatMap((x) => [h('dt', { class: 'muted small', text: x.name }), h('dd', { text: fmt(row.values[x.name], x.kind) })])),
+        h('dl', {}, ...c.filter((x) => x.name !== label).flatMap((x) => [h('dt', { class: 'muted small', text: x.name }), h('dd', { text: fmt(row.values[x.name], x.kind) }, x.name === priceName ? oddChip(odd.get(row)) : null)])), readLine(row.read),
         h('div', { class: 'cl-row' }, h('a', { class: 'small muted', href: row.page, target: '_blank', rel: 'noopener noreferrer', text: hostOf(row.page) }), h('span', { class: 'grow' }), rowActions(row, i), make));
     }));
   }
@@ -496,8 +541,9 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
           } else says.push(t('collect.loom.grows'));
         }
       } else if (price) {
-        const withP = r.rows.filter((x) => typeof x.values[price.name] === 'number');
+        const odd = oddRows(q); const withP = r.rows.filter((x) => typeof x.values[price.name] === 'number' && !odd.has(x) && !x.read?.out);
         if (withP.length > 1) { const best = withP.reduce((a, b) => (b.values[price.name] < a.values[price.name] ? b : a)); says.push(t('collect.loom.low', { name: name(best), col: price.name, value: fmt(best.values[price.name], price.kind) })); }
+        if (odd.size) says.push(t('collect.loom.odd', { n: odd.size }));
       }
       const miss = Object.entries(r.missing || {}).filter(([, n]) => n > 0);
       if (miss.length) {
@@ -555,7 +601,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
   }
   const stop = onQueries(() => { if (!root.isConnected) { stop(); return; } if (!progress) drawQueries(); });
   drawAll();
-  if (id) open(id);
+  if (id) open(id).then(() => { if (fetch && q.id === id && hasFetcher() && !collectRunning()) fetchNow(); });
   else if (preset && !q.fuel) {
     // an example: the same query again opens it, else it is kept and fetched once
     listQueries().then((list) => {

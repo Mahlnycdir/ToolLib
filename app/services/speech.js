@@ -513,6 +513,7 @@ export function liveWriter(rec, { engine, lang = speechLang().slice(0, 2), promp
   let busy = false;
   let broken = false;
   let hold = false;
+  let held = false;   // a "warte" was taken out of the text
   let lastInterim = 0;
   let pace = 0;        // how long the last pass took (ms)
   let voicedAt = 0;    // when you began to speak, as long as no word is there (0.59.5)
@@ -537,7 +538,7 @@ export function liveWriter(rec, { engine, lang = speechLang().slice(0, 2), promp
     if (!rec.voiced(from, cut) || cut - from < R * 0.3) { interim = ''; show(); return; }
     const said = await write(from, cut);
     const w = holdWord ? waitWord(said, lang) : { text: said.trim(), hold: false };
-    if (w.hold) hold = true; else if (w.text) hold = false;
+    if (w.hold) { hold = true; held = true; } else if (w.text) hold = false;
     if (w.text) finals.push(w.text);
     interim = '';
     show();
@@ -582,7 +583,7 @@ export function liveWriter(rec, { engine, lang = speechLang().slice(0, 2), promp
       clearInterval(timer);
       while (busy) await new Promise((r) => setTimeout(r, 40));
       if (!broken) { try { await finalize(rec.samples()); } catch (e) { console.warn('speech: live end', e); broken = true; } }
-      return { text: finals.join(' '), broken };
+      return { text: finals.join(' '), broken, pieces: finals.length, held };
     },
     cancel() { clearInterval(timer); broken = true; },
   };
@@ -819,6 +820,21 @@ export async function preciseOnMac(pcm, { lang = speechLang().slice(0, 2), promp
   if (!pcm || isSilent(pcm)) return '';
   if (speechEngine() === 'here' || !(await macState()).ok) return '';
   try { return clean(await onMac(pcm, { lang, prompt })); } catch (e) { console.warn('speech: precise', e); return ''; }
+}
+
+// Reading the whole take again. Writing along, the Mac hears each piece between two pauses alone, with the
+// language fixed: a piece all in English inside a German take came out translated ("why this is not working" → "Warum
+// das nicht …"), while the whole recording is right. So after a take of two or more pieces the Mac reads it once more,
+// in the background: the text that stands is usable at once. A short take is one piece, heard whole already.
+// At most two minutes: the helper writes down one thing at a time, and the next take must not wait long.
+export const AGAIN_SECONDS = 120;
+export const worthAgain = (engine, out, pcm) => engine === 'mac' && !!out && !out.broken && !out.held && out.pieces > 1 && !!out.text && !!pcm && pcm.length <= AGAIN_SECONDS * RATE;
+// → the better text, or '' (the Mac is gone, nothing new, or so much shorter or longer that a part got lost or invented)
+export async function readAgain(pcm, said, { lang, prompt } = {}) {
+  const text = await preciseOnMac(pcm, { lang, prompt });
+  const n = tokens(text).length;
+  const was = tokens(said).length;
+  return n && text !== said && n >= was * 0.7 && n <= was * 1.5 + 2 ? text : '';
 }
 
 // ------------------------------------------------------------------ recordings that wait for the Mac

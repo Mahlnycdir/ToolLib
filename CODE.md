@@ -789,6 +789,12 @@ Im Etappenplan war das 0.48.3.
 - **Links:** `markLocal` und `goAnchor` (reader-view.js): eine andere Seite geht über `onOpenPage`, `st.readBack` in research-view.js ist der Weg zurück; ein Anker springt. Viele Namen führen zu einer Seite; nach dem Laden heißt das Werk wie die Seite, auf der es landete, und ein schon gemerkter Fund öffnet sich.
 - **Wikipedia** (reader-html.js): Die Seiten-Schnittstelle schickt die Formeln ohne `annotation`; ihre Quelle steht jetzt in `data-mw` (`body.extsrc`). Vorher fehlten z. B. in „Dirac equation“ alle Formeln. `{{math}}` (`span.texhtml`) wird über `htmlToTex` zu `$…$`.
 - sw.js 0.51.0 mit nlab.js und reader-nlab.js. Tests L01 bis L06 in `loom-pruefung/tests/07-nlab.mjs`.
+- **Seit 31.12.2026 aus der Kopie auf GitHub** (ncatlab.org antwortet Programmen mit 403, die Abfrage umgeht Loom nicht). Titelliste, Seiten und Verbindungstest oben gelten so nicht mehr:
+  - `vendor/nlab/pages.txt`: Nummer, Name, Weiterleitungen aller Seiten, gebaut mit `tools/nlab-index`. Nicht in `FILES`: `nlabList` lädt sie beim ersten Gebrauch in den Cache `loom-nlab`, neu nur mit neuem `NLAB_AT`.
+  - `nlabFind(list, name)` folgt Weiterleitungen, Groß/Klein, Strichen und Akzenten; `nlabCopyUrl(id)` ist die Adresse in der Kopie. Der Browser darf sie direkt lesen, also auch am iPhone ohne Mac.
+  - `nlabNewer(ask)`: unbekannter Name, dann höchstens einmal am Tag die Nummern nach der letzten bekannten fragen.
+  - research.js `fetchNlab`: erst die Kopie, dann die Website über Helfer oder Holer. Geht beides nicht: Fehler `blocked` mit `detail` `nlab-missing` oder `nlab-away`, der Leser hat dazu eigene Texte. Als Seite gilt nur, was `id="revision"` enthält.
+  - Bilder von ncatlab.org werden Links (reader-nlab.js). Kein `renderPage` für nLab-Seiten, das brächte die Roboter-Abfrage als Text. Test: 44-nlab.cjs.
 
 ## 0.51.1 Formeln kopieren beim Antippen (24.12.)
 
@@ -1107,3 +1113,18 @@ Tests: `45-safari.cjs`, `46-gesprochen.cjs`.
 - **speech.js:** `goneDeaf` = zwei Sekunden Stimme in der Aufnahme daneben, kein Zeichen der Erkennung. Dann geht dieselbe Aufnahme mit Whisper weiter (`fallBack`, `goOn`), und bis zum Neuladen beginnen alle Diktate gleich so (`recognitionDeaf`, „Nochmal versuchen“ hebt es auf). `finish` bricht eine Runde ab, die nicht von selbst endet.
 - **record():** Kommt 2 s lang gar kein Ton, wird das Mikrofon neu geöffnet, höchstens zweimal, nicht solange die Erkennung etwas hört (`needed`). Hilft das nicht, meldet `dead`, dass kein Ton kommt. `silentKey` wählt die Meldung.
 - **loom-mind.js `spokenOrder`:** Nur bei Diktiertem und nur am Anfang zählt „Note …“, „Notiz …“, „Karte …“ wie mit Doppelpunkt. „Notiz ist weg“ ist kein Befehl mehr.
+
+## Bereiche verschieben (30.12.)
+- grips.js `areas('<seite>')` ist der gemeinsame Weg für alle Grenzen einer Seite: `row` (Spalten, ziehen und zu einem Streifen zuklappen), `step` (oberer Teil ganz oder kurz), `height` (Höhe der ersten Karte einer Randspalte), `tap` (iPhone: Kopf einklappen). `grip()` bleibt, bis Schreiben umgestellt ist.
+- Gemerkt mit savePref unter `areas.<seite>.wide` und `areas.<seite>.phone`, nur was vom Anfang abweicht. Dadurch von selbst in der Sicherung.
+- `row`: genau eine Spalte hat `rest` und nimmt, was übrig bleibt. `layout()` nennt die Anordnung; Recherche hat ab 1280 px vier Spalten (`four`), darunter zwei (`two`), jede mit eigenen Breiten.
+- Griffe und Streifen hängen am Rahmen, nicht in den Spalten, weil diese sich mit `replaceChildren` neu zeichnen.
+- Zurücksetzen: Einstellungen, Aussehen (`resetAreas`). Bisher nur Recherche; als Nächstes Schreiben, Projekt und Board. Test: 73-bereiche.cjs.
+
+## Nachlesen am Ende eines Diktats
+- Anlass: Beim Mitschreiben hört Whisper am Mac jedes Stück zwischen zwei Pausen für sich, mit fester Sprache. Ein rein englisches Stück wurde so teils übersetzt; die ganze Aufnahme gelesen stimmt es.
+- speech.js `worthAgain`, `readAgain`: Nach zwei oder mehr Stücken liest der Mac die ganze Aufnahme noch einmal, im Hintergrund. Nicht bei einem Stück, nach „warte“, über 2 Minuten, beim kleinen Modell und bei der Erkennung des Geräts. Ein Text, der viel kürzer oder länger ist, gilt nicht.
+- Der neue Text ersetzt nur, was unverändert dasteht: `again()` in md-editor.js und capture-bar.js, `better` in loom-talk.js.
+- Am iPhone nicht: Safari kann dort nicht zugleich erkennen und aufnehmen (WebKit 321436, die Aufnahme wird stumm). Keine Aufnahme neben `instantWriter` starten.
+- theme.js `calm`: Die Seite im Mac-Helfer (`?helper=1`) zeigt keine Bewegung, das kostete dauernd etwa einen halben Prozessorkern.
+- Tests: loom-pruefung/nachlesen/tests, 70 bis 72.

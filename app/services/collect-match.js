@@ -144,3 +144,111 @@ export function lookIn(q, title, text) {
   }
   return { found: findValues(part, q.vars), names };
 }
+
+// ------------------------------------------------------------------ is this the product? (prices)
+// ENTE 30.12.: "irgendwie sind die Seiten, die ausgewählt werden, noch nicht intelligent genug". A price counts only when
+// the shop's own name for the product is the one you look for. productWanted takes your name (or, for pages the web search
+// found, the model words of the search), productFit judges a product name:
+//   ok · other (another product) · variant ("P2S Combo", "ESP32-S3") · set (several, a kit) · accessory (a case for it) · used
+// For Python readers: a few `re.search` on short strings, no page involved.
+const SHOP_WORDS = /^(?:kaufen|kauf|preis|preise|preisvergleich|price|prices|buy|cheap|günstig|billig|bestellen|order|shop|shops|online|angebot|angebote|deal|deals|vergleich|test|neu|new|in|im|bei|für|the|a|an|der|die|das|und|and|or|oder|€|eur|euro)$/i;
+const SEP = '[\\s\\-_./]*';
+const isWord = (c) => !!c && /[\p{L}\p{N}]/u.test(c);
+const squash = (s) => String(s || '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+// one alternative → its units: "Raspberry Pi 5" → [RaspberryPi5], "Bambu Lab P2S" → [Bambu, Lab, P2S]. A short number or
+// a word of one or two letters says nothing alone, so it belongs to the word before it.
+function unitsOf(alt) {
+  const units = [];
+  for (const w of alt.normalize('NFC').split(/\s+/)) {
+    const bare = squash(w);
+    if (!bare) continue;
+    if (units.length && (bare.length <= 2 || /^\d{1,3}$/.test(bare))) units[units.length - 1] += bare; else units.push(bare);
+  }
+  return units.map((u) => new RegExp([...u].map((c) => UMLAUT[c] || escapeRe(c)).join(SEP), 'gi'));
+}
+export function productWanted(q, { search = false } = {}) {
+  const name = String(q.name?.text || '').trim();
+  if (name) {
+    if (LOOKS_RE.test(name)) { const re = nameRegex(name, 'i'); return re instanceof Error ? null : { text: name, re }; }
+    const alts = name.split('|').map((a) => unitsOf(a)).filter((u) => u.length);
+    return alts.length ? { text: name, alts, bare: squash(name) } : null;
+  }
+  if (!search || !q.where?.search) return null;
+  const words = q.where.search.split(/\s+/).filter((w) => squash(w) && !SHOP_WORDS.test(w));
+  // the model words: with a digit or a capital inside ("ESP32", "DevKitC"); a bare version ("V4") many shops leave out
+  const model = words.filter((w) => /\d|\p{L}\p{Lu}/u.test(w) && !/^v\d+(?:\.\d+)?$/i.test(w));
+  const use = model.length ? model : words;
+  return use.length ? { text: use.join(' '), alts: [unitsOf(use.join(' '))], bare: squash(q.where.search), loose: true } : null;
+}
+const VARIANT = /^(?:combo|plus|pro|max|mini|ultra|lite|air|ti|super|xl|xxl|slim|fe|se|neo|evo)$/i;
+const DEVKIT = /\b(?:dev|devel\w*|entwicklungs|evaluation|eval)[\s-]*(?:board[\s-]*)?kits?\b/gi;
+const SET = /\b(?:bundle|combo|starter\s?-?kit|lernset|lernpaket|experimentier\w*|sortiment|kit|sets?)\b|[a-zäöü]{3,}[\s-]?(?:bausatz|set)\b/i;
+const MANY = /(?:^|[^\p{L}\p{N}.,])(\d{1,4})\s?(?:er[\s-]?(?:pack|set|pak)|pcs|pieces|stück|stueck|stk|-?pack\b)|(?:^|[^\p{L}])(?:pack|set|lot)\s+(?:of|à|von)\s+(\d{1,4})/giu;
+const FOR = /(?:^|[^\p{L}])(?:für|fuer|for|passend\s+(?:für|zu)|kompatibel\s+(?:mit|zu)|compatible\s+with|geeignet\s+für)\s+(?:[^\s,|;:]+\s+){0,3}$/iu;
+const EXTRA = /(?:^|[^\p{L}])\p{L}*(?:gehäuse|gehaeuse|case|hülle|huelle|cover|folie|kabel|cable|halter|halterung|mount|holder|ständer|stand|adapter|erweiterung|erweiterungsboard|erweiterungsplatine|expansion|breakout|shield|netzteil|ladegerät|charger|ersatzteil|spare|replacement|düse|nozzle|hotend|filament|buch|book|sticker|aufkleber|tasche|druckplatte)s?(?=$|[^\p{L}])/iu;
+const USED = /\b(?:gebraucht\w*|defekt\w*|refurbished|generalüberholt\w*|renewed|used|b-ware|for\s+parts)\b/i;
+
+function judgeUnits(units, title, loose) {
+  let first = title.length;
+  let end = 0;
+  let state = 'ok';
+  units.forEach((re, k) => {
+    if (state === 'other') return;
+    let got = '';
+    re.lastIndex = 0;
+    for (const m of title.matchAll(re)) {
+      const to = m.index + m[0].length;
+      if (isWord(title[m.index - 1]) || isWord(title[to])) continue;   // "ESP32" is not in "ESP3266", "P2S" not in "XP2S"
+      const rest = title.slice(to);
+      // "ESP32-S3", "ESP32-DevKitC-VE", "ESP32 C3": the name goes on, so it is a sister of it. "V4" is only a version.
+      const glued = rest.match(/^[-_/.]([\p{L}\p{N}]+)/u)?.[1] || '';
+      const next = rest.match(/^[\s([]+([\p{L}\p{N}]+)/u)?.[1] || '';
+      const more = (/\d/.test(glued) || /^\p{Lu}{1,3}$/u.test(glued)) && !/^v\d/i.test(glued) && !(loose && k === units.length - 1);
+      const sister = /^[A-Z]\d{1,2}$/.test(next) && !/^V/.test(next);
+      if (!got) { got = more || sister || (k === units.length - 1 && VARIANT.test(next) && !/^\s*\S+[\s-]*(?:usb|hdmi|displayport)/i.test(rest)) ? 'variant' : 'ok'; first = Math.min(first, m.index); end = Math.max(end, to); }
+    }
+    if (!got) state = 'other'; else if (got === 'variant') state = 'variant';
+  });
+  return { state, first, end };
+}
+// 0.60.4, from real shops: your name lists 32E and 32D, the title says "ESP32-WROOM-32U ESP32-DevKitC V4": the same number with
+// another letter is a sister of it. Units ("12V", "8GB") are no model letters.
+const UNIT = /^(?:v|w|a|g|k|l|m|c|f|h|gb|mb|tb|kb|mp|mm|cm|kg|hz|ah|ml)$/i;
+const codesOf = (s) => [...String(s).matchAll(/(?<![\p{L}\p{N}])(\d{2,})([A-Z]{1,2})(?![\p{L}\p{N}])/gu)].filter((m) => !UNIT.test(m[2]));
+function otherCode(want, title) {
+  if (want.re || want.loose) return false;
+  const asked = codesOf(want.text);
+  const has = codesOf(title).filter((m) => asked.some((w) => w[1] === m[1]));
+  return has.length > 0 && !has.some((m) => asked.some((w) => w[0] === m[0]));
+}
+// two sizes of one thing ("4GB RAM" and your "8GB"): the same unit, no number in common
+const sizesOf = (s) => [...String(s).matchAll(/(?<![\p{L}\p{N}.,])(\d{1,5})\s?(gb|tb|mb|mm|cm|zoll|ml|kg)(?![\p{L}\p{N}])/giu)].map((m) => [m[1], m[2].toLowerCase()]);
+export function otherSize(want, title) {
+  if (!want || want.re) return false;
+  const asked = sizesOf(want.text);
+  const has = sizesOf(title).filter((m) => asked.some((w) => w[1] === m[1]));
+  return has.length > 0 && !has.some((m) => asked.some((w) => w[0] === m[0] && w[1] === m[1]));
+}
+export function productFit(want, names) {
+  const list = [].concat(names).map((n) => String(n || '').normalize('NFC').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (!want) return 'ok';
+  for (const title of list) {
+    let hit = null;
+    if (want.re) { const m = title.match(want.re); hit = m ? { state: 'ok', first: m.index } : null; } else {
+      for (const units of want.alts) { const r = judgeUnits(units, title, want.loose); if (r.state !== 'other' && (!hit || hit.state !== 'ok')) hit = r; }
+    }
+    if (!hit) continue;
+    const asked = (m) => !!m && !!want.bare?.includes(squash(m[0]));   // you look for the combo, the case itself
+    const plain = title.replace(DEVKIT, 'board');
+    const before = title.slice(0, hit.first);
+    const head = plain.split(/[,;|(]|\s(?:mit|with|inkl\.?|incl\.?|including|und|and|&|\+)\s/i)[0];
+    if (FOR.test(before) || (EXTRA.test(head) && !asked(head.match(EXTRA)))) return 'accessory';
+    const many = [...title.matchAll(MANY)].some((m) => Number(m[1] || m[2]) > 1) || /(?:^|\s)(?:[2-9]|\d{2,3})\s?[x×]\s*$/i.test(before) || /\s(?:[2-9]|\d{2})\s?[x×]\s*$/i.test(title);
+    if (hit.state !== 'ok') return hit.state;
+    if (otherCode(want, title)) return 'variant';
+    if (!want.re && (many || (SET.test(plain) && !asked(plain.match(SET))))) return 'set';
+    if (USED.test(title)) return 'used';
+    return 'ok';
+  }
+  return 'other';
+}

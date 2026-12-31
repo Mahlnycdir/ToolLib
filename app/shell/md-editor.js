@@ -382,7 +382,7 @@ export function createEditor(host, opts = {}) {
       if (!u.docChanged || !dictating.size) return;
       for (const tr of u.transactions) {
         if (!tr.docChanged || tr.annotation(Dictated)) continue;
-        for (const d of dictating) { const a = tr.changes.mapPos(d.from, -1); const b = tr.changes.mapPos(d.from + d.len, 1); d.from = a; d.len = Math.max(0, b - a); }
+        for (const d of dictating) { const a = tr.changes.mapPos(d.from, -1); const b = tr.changes.mapPos(d.from + d.len, d.over ? -1 : 1); d.from = a; d.len = Math.max(0, b - a); }
       }
     }),
     EditorView.updateListener.of((u) => {
@@ -461,6 +461,7 @@ export function createEditor(host, opts = {}) {
     // text, one step for Undo; cancel() takes it all back out.
     // 0.37.2: you may type or click elsewhere while you dictate: the place of the dictated words moves with what you
     // change (dictating.map), and the cursor only follows them when it stood at their end
+    // Nachlesen: again() → put(text) for the whole take read once more: only if the dictated words stand unchanged
     // 0.59.4: corrected(fn): fn(as dictated, as it stands) once you leave the text after changing those words
     dictate() {
       settle(true);
@@ -480,14 +481,29 @@ export function createEditor(host, opts = {}) {
         });
         at.len = ins.length;
       };
+      const now = () => view.state.doc.sliceString(at.from, at.from + at.len).trim();
+      let said = null;   // the dictated words as Loom left them
       return {
         open: () => !gone,   // false once the editor is closed: nothing can be written in any more
         show(firm, moving = '') { put(String(firm || '').trim(), String(moving || '').trim()); },
         end(text) { put('', ''); put(String(text || '').trim(), '', true); dictating.delete(at); },
         cancel() { put('', ''); dictating.delete(at); },
+        again() {
+          said = now();
+          at.over = true;   // what you write on behind the words is not part of them
+          dictating.add(at);
+          return (text) => {
+            const x = String(text || '').trim();
+            if (x && view.dom.isConnected && dictating.size === 1 && now() === said) {   // never while another take is being written in
+              put(x, '', true);
+              said = now();
+            }
+            at.over = false;
+            dictating.delete(at);
+          };
+        },
         corrected(fn) {
-          const now = () => view.state.doc.sliceString(at.from, at.from + at.len).trim();
-          const said = now();
+          said ??= now();
           dictating.add(at);
           settle = (last = false) => {
             const text = now();

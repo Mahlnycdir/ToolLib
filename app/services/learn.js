@@ -231,7 +231,7 @@ export function learnSearch(raw, { onUpdate } = {}) {
     if (!a.length && !b.length) throw new Error('Wikipedia');
     return { overview: { items: [...a, ...b] } };
   }));
-  if (learnOn('nlab') && hasFetcher()) jobs.push(part(['overview'], async () => ({
+  if (learnOn('nlab')) jobs.push(part(['overview'], async () => ({
     overview: { items: (await nlabPages(query, { signal: ctrl.signal, limit: 3 })).map((r) => ({ title: r.title, url: r.versions[0].url, content: '' })) },
   })));
   const works = (id, g, fn) => { if (learnOn(id)) jobs.push(part([g], async () => ({ records: await fn(query, ctrl.signal) }))); };

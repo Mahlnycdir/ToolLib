@@ -21,6 +21,7 @@
 import { h, toast, actionSheet, copyText, modal } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { stepJob } from '../services/ai.js';
+import { keptAsk, stepAsk } from '../services/claude-asks.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { addStep, loadProject, moveStep, nextUp, removeStep, setStepStatus, toggleStep, addSubStep, toggleSubStep, stepRef, setSubStepStatus, removeSubStep, moveSubStep, renameStep, renameSubStep, copyStep, stepPlain, relocateStep, setStepDue, setDue, clearDoneSteps, restoreSteps, projects } from '../services/projects.js';
 import { draggable, dropZone, half } from './drag.js';
@@ -355,8 +356,11 @@ export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {}
       const addSub = h('button', { type: 'button', class: 'icon-btn small step-addsub no-drag', title: t('steps.sub.add'), 'aria-label': t('steps.sub.addTo', { step: s.text }), html: icon('plus') });
       // 0.42 "Claude macht diesen Schritt": a sparkle on open steps; it glows while a job of Claude waits for this step
       const aiBusy = s.status !== 'done' && !!stepJob(path, s.text);
+      // what you asked for this step: it did not go through (try again), or it is done (you can ask on)
+      const kept = keptAsk(stepAsk(path, s.text));
+      const aiState = aiBusy ? 'pending' : kept?.state === 'failed' ? 'failed' : kept?.state === 'done' ? 'more' : 'btn';
       const openAi = async () => { (await import('./ai-ui.js')).openStepWork({ path, index: i, go: (x) => { location.hash = x; }, redraw }); };
-      const ai = s.status === 'done' ? null : h('button', { type: 'button', class: `icon-btn small step-ai no-drag${aiBusy ? ' on' : ''}`, title: t(aiBusy ? 'ai.step.pending' : 'ai.step.btn'), 'aria-label': `${t('ai.step.btn')}: ${s.text}`, html: icon('sparkle') });
+      const ai = s.status === 'done' && aiState === 'btn' ? null : h('button', { type: 'button', class: `icon-btn small step-ai no-drag${aiBusy ? ' on' : ''}${aiState === 'failed' ? ' failed' : ''}`, title: t(`ai.step.${aiState}`), 'aria-label': `${t(`ai.step.${aiState}`)}: ${s.text}`, html: icon('sparkle') });
       ai?.addEventListener('click', openAi);
       const del = h('button', { type: 'button', class: 'icon-btn small step-del no-drag', 'aria-label': `${t('action.remove')}: ${s.text}`, title: t('action.remove'), html: icon('close') });
       del.addEventListener('click', () => removeWithUndo(path, i, s, redraw));
@@ -379,7 +383,7 @@ export function stepsEditor(p, { path, redraw, fields = {}, refocus = { set() {}
           { label: t(s.due ? 'steps.due.change' : 'steps.due.set'), value: 'due', icon: 'calendar' },
           { label: t('steps.move'), detail: t('steps.move.hint'), value: 'move', icon: 'arrowRight' },
           ...(i > 0 ? [{ label: t('steps.indent'), detail: t('steps.indent.hint', { step: p.steps[i - 1].text.slice(0, 50) }), value: 'indent', icon: 'chevronRight' }] : []),
-          ...(s.status === 'done' ? [] : [{ label: t('ai.step.btn'), value: 'ai', icon: 'sparkle' }]),
+          ...(s.status === 'done' && aiState === 'btn' ? [] : [{ label: t(`ai.step.${aiState}`), value: 'ai', icon: 'sparkle' }]),
           '-',
           { label: t('action.remove'), detail: subs.length ? t('steps.remove.subs', { n: subs.length }) : '', value: 'remove', icon: 'trash', danger: true },
         ]);

@@ -51,6 +51,7 @@ export function splitChunks(markdown, max = 12000) {
 
 export function errorKey(e) {
   const code = e?.code || 'failed';
+  if (/^nlab-/.test(e?.detail || '')) return `reader.err.${e.detail}`;
   const known = ['no-worker', 'worker-token', 'worker-origin', 'worker', 'helper-token', 'helper-origin', 'helper', 'blocked', 'not-found', 'http', 'rate', 'too-large', 'network', 'timeout', 'offline', 'no-source', 'bad-source', 'nothing', 'aborted', 'bad-url'];
   return `reader.err.${known.includes(code) ? code : 'failed'}`;
 }
@@ -149,7 +150,7 @@ export function mountReader(host, opts) {
       h('div', { class: 'btn-row' },
         h('button', { type: 'button', class: 'btn small primary', onclick: () => load({ refetch: true }) }, iconEl('refresh'), h('span', { text: t('reader.retry') })),
         worker ? h('a', { class: 'btn small', href: '#/settings/research' }, iconEl('settings'), h('span', { text: t('research.toSettings') })) : null,
-        openUrl() ? h('a', { class: 'btn small', href: openUrl(), target: '_blank', rel: 'noopener noreferrer' }, iconEl('external'), h('span', { text: t('reader.open') })) : null)));
+        openUrl() ? h('a', { class: 'btn small', href: openUrl(), target: '_blank', rel: 'noopener noreferrer' }, iconEl('external'), h('span', { text: t(e?.code === 'blocked' ? 'reader.openBrowser' : 'reader.open') })) : null)));
     status.replaceChildren(msg);
   }
 

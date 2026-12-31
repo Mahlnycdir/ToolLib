@@ -70,23 +70,24 @@ export async function claudeReady() {
   return st.installed ? '' : 'no-claude';
 }
 const str = (v, n) => String(v ?? '').replace(/\r\n?/g, '\n').trim().slice(0, n);
-export function cleanTalk(raw, { project = '' } = {}) {
+export function cleanTalk(raw, { project = '', on = [] } = {}) {
   const r = raw && typeof raw === 'object' ? raw : {};
   return {
     text: noRemotePictures(str(r.text, 16000)), unsure: noRemotePictures(str(r.unsure, 800)),
     used: [...new Set((Array.isArray(r.used) ? r.used : []).map((s) => String(s).replace(/^\[\[|\]\]$/g, '')))].map((s) => nodeBySlug(s)).filter(Boolean).slice(0, 8).map((d) => d.path),
-    sources: cleanSources(r.sources), proposals: cleanProposals(r.proposals, { project }),
+    sources: cleanSources(r.sources), proposals: cleanProposals(r.proposals, { project, on }),
   };
 }
 const nameOfRun = (job) => { const m = String(job.ran || '').match(/(haiku|sonnet|opus)-(\d+)(?:-(\d{1,2}))?(?!\d)/); return m ? `${MODEL_NAME[m[1]]} ${m[2]}${m[3] ? `.${m[3]}` : ''}` : MODEL_NAME[job.model] || 'Claude'; };
 const stop = new Set();
 export async function cancelTalk(id) { stop.add(id); await cancelJob(id).catch(() => {}); }
 const running = new Map();
-export function resumeTalk(id, { project = '' } = {}) {
-  if (!running.has(id)) running.set(id, wait(id, project).finally(() => running.delete(id)));
+// on: what this follow-up is about (claude-asks.js); a proposal may change those
+export function resumeTalk(id, { project = '', on = [] } = {}) {
+  if (!running.has(id)) running.set(id, wait(id, project, on).finally(() => running.delete(id)));
   return running.get(id);
 }
-async function wait(id, project) {
+async function wait(id, project, on) {
   let away = 0;
   for (let n = 0; ; n++) {
     if (stop.has(id)) return { error: 'cancelled' };
@@ -95,24 +96,25 @@ async function wait(id, project) {
       if (/no-job|404/.test(`${e?.message} ${e?.detail} ${e?.status}`)) return { error: 'gone' };
       if (++away > 40) return { error: 'helper' };
     }
-    if (job?.state === 'ready') { const a = cleanTalk(job.proposal, { project }); return a.text || a.proposals.length ? { ...a, model: nameOfRun(job) } : { error: 'no-answer' }; }
+    if (job?.state === 'ready') { const a = cleanTalk(job.proposal, { project, on }); return a.text || a.proposals.length ? { ...a, model: nameOfRun(job) } : { error: 'no-answer' }; }
     if (job?.state === 'error') return { error: job.error || 'other' };
     if (job?.state === 'cancelled') return { error: 'cancelled' };
     await new Promise((r) => { setTimeout(r, n < 20 ? 1200 : 3000); });
   }
 }
-async function voice({ question, cards = [], context = {}, before = '', model = '', web = false, want = [], images = [], project = '', onJob = null }) {
+async function voice({ question, cards = [], context = {}, before = '', model = '', web = false, want = [], images = [], project = '', extra = [], on = [], onJob = null }) {
   const why = await claudeReady();
   if (why) return { error: why };
   if (images.length && !(await aiState()).can?.includes('images')) return { error: 'old' };   // a helper before 0.55.1 would drop them silently
   const texts = [];
   for (const path of cards.slice(0, 20)) { try { texts.push({ slug: nodeByPath(path)?.slug || path, text: (await readNodeText(path)).slice(0, 30000) }); } catch { /* gone meanwhile */ } }
+  texts.push(...extra);   // a follow-up: how the query is now
   let job;
   try {
     job = (await (await helperFetch('/ai/start', { method: 'POST', json: { task: 'talk', question, before, cards: texts, context, model: MODELS.includes(model) ? model : modelFor({ question, want }), web: !!web, want, images, lang: getLang() } })).json()).job;
   } catch (e) { console.warn('claude', e); return { error: e?.status === 413 ? 'too-big' : 'helper' }; }
   onJob?.(job.id);
-  return resumeTalk(job.id, { project });
+  return resumeTalk(job.id, { project, on });
 }
 
 // It takes some seconds, so the conversation shows your own places first and the answer when it comes (`later`)

@@ -1,7 +1,8 @@
 // Proposals (0.54.0, the rule of 07.12.: "nur als Vorschlag … erst Annehmen in Loom macht sie gültig"): what Claude
 // would like to make. It is data until you accept it; this module checks it and then does it with Loom's own functions.
 //
-//   cleanProposals(raw, { project })   checked: known kinds, lengths, only existing slugs, only http(s) links
+//   cleanProposals(raw, { project, on })   checked: known kinds, lengths, only existing slugs, only http(s) links;
+//                                      on: the things a follow-up is about: a proposal that names one gets `update`
 //   problemsOf(p)                      what is still thin about it (few problems, no LaTeX, a twin), in keys for t()
 //   applyProposal(p)  → { path, href, label, undo }   writes it; undo() takes back a change of a project or a note
 //   checkSource(s)    → 'ok' | 'other' | 'away' | 'none'   Loom opens the page itself and compares the title
@@ -14,7 +15,7 @@
 // For Python readers: like pydantic models with one save() per kind, only as two functions and a dict of handlers.
 import { today } from './day.js';
 import { KNOWLEDGE, editFile, exists, listTree, readText, removeFile } from './storage.js';
-import { createNode, editNode, readNodeText, setField, setPitfalls, slugify, sourcesYaml, yamlValue } from './nodes.js';
+import { createNode, editNode, parseNode, readNodeText, setField, setPitfalls, slugify, sourcesYaml, yamlValue } from './nodes.js';
 import { allNodes, nodeByPath, nodeBySlug, refreshNode, searchNodes } from './search.js';
 import { noteChange } from './sync.js';
 import { announce } from './channel.js';
@@ -22,7 +23,7 @@ import { addSection, addStep, addSubStep, addThread, addToProject, loadProject, 
 import { capture } from './notes.js';
 import { connect } from './relations.js';
 import { createDoc } from './doc-store.js';
-import { cleanQuery, saveQuery } from './collect.js';
+import { cleanQuery, collectRunning, loadQuery, saveQuery, stopQuery } from './collect.js';
 import { fetchPage } from './research.js';
 import { areaOf, freeCardPath } from './reader-cards.js';
 import { entryOf, keepSources, parseSources } from './bib-in.js';
@@ -79,7 +80,15 @@ function clean(x, project) {
   p.query = cleanQuery({ title: p.title, where: { pages: q.pages, search: q.search, depth: 0, max: 20 }, vars, fixed: q.fixed, name: { text: q.name, near: false }, rows: q.rows });
   return (p.query.where.search || p.query.where.pages.length || p.query.name.text) && p.query.vars.length ? p : null;
 }
-export const cleanProposals = (raw, { project = '' } = {}) => (Array.isArray(raw) ? raw : []).slice(0, 12).map((x) => clean(x, project)).filter(Boolean);
+// A follow-up: does this proposal renew something Claude made before? Only those things can be named, nothing else of yours.
+// A query without a target counts as the one you asked about when there is only one (you can still say "new" in the dialog).
+function renews(raw, p, on) {
+  const mine = on.filter((x) => x.kind && x.kind === p.kind);
+  const target = bare(raw?.target);
+  const hit = mine.find((x) => (x.query || bare(x.path)) === target) || (p.kind === 'query' && !target && mine.length === 1 ? mine[0] : null);
+  return hit ? { ...p, update: hit } : p;
+}
+export const cleanProposals = (raw, { project = '', on = [] } = {}) => (Array.isArray(raw) ? raw : []).slice(0, 12).map((x) => { const p = clean(x, project); return p && renews(x, p, on); }).filter(Boolean);
 
 export const nameOfProposal = (p) => (getLang() === 'de' && p.title_de) || p.title || p.title_de || (p.target && nodeByPath(p.target)?.title) || '';
 
@@ -148,6 +157,31 @@ async function markClaude(path) {
   await editNode(path, (text) => setField(setField(text, 'source', 'claude'), 'ai', 'claude'));
   await made(path);
 }
+// The card as it is now, with what a follow-up brought: fields that came again are replaced, links are added to, and what
+// else stands in the file (your own sections, pitfalls, fields) stays.
+export function renewedCardText(now, p) {
+  const { meta } = parseNode(now, 'x.md');
+  const both = (k) => [...new Set([...(Array.isArray(meta[k]) ? meta[k] : meta[k] ? [meta[k]] : []).map(String), ...(p[k] || [])])];
+  const fresh = proposalCardText({ ...p, pitfalls: [], links: both('links'), derived_from: both('derived_from'), uses: both('uses'), proves: both('proves') });
+  const [, head, body] = fresh.match(/^---\n([\s\S]*?)\n---\n\n([\s\S]*)$/);
+  let out = now;
+  for (const [, key, value] of head.matchAll(/^(\w+):((?:.*)(?:\n[ ]+.*)*)/gm)) if (!['type', 'kind', 'created'].includes(key)) out = setField(out, key, value.startsWith('\n') ? value : value.trim());
+  const top = out.match(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n?/)[0];
+  const rest = out.slice(top.length);
+  const cut = rest.search(/^## Pitfalls[ \t]*$/m);
+  let main = cut < 0 ? rest : rest.slice(0, cut);
+  const tail = cut < 0 ? '' : rest.slice(cut);
+  if (p.kind === 'calc' || !/^::: (?:en|de)[ \t]*$/m.test(main)) main = `\n${body}`;
+  else for (const [lang, text] of [['en', p.text], ['de', p.text_de]]) {
+    if (!text) continue;
+    const block = `::: ${lang}\n${inFile(text)}\n:::`;
+    const old = new RegExp(`^::: ${lang}[ \\t]*\\n[\\s\\S]*?\\n:::[ \\t]*$`, 'm');
+    main = old.test(main) ? main.replace(old, () => block) : `${main.trimEnd()}\n\n${block}\n`;
+  }
+  out = `${top}${tail ? `${main.trimEnd()}\n\n${tail}` : main}`;
+  return p.pitfalls.length ? setPitfalls(out, getLang() === 'de' ? 'de' : 'en', p.pitfalls) : out;
+}
+
 // what a change of one file did, to be taken back while nothing else changed the file since
 async function undoable(path, fn) {
   const before = await readNodeText(path);
@@ -231,8 +265,33 @@ const DO = {
   async works(p) { const r = await keepSources(p.picks || [], { project: p.project }); const first = r.made[0] || r.had[0]; return { path: p.project || (first && nodeBySlug(first)?.path) || '', kept: r }; },
   async query(p) { const q = await saveQuery({ ...p.query, title: p.title || p.query.title }); return { path: '', href: '#/m/scraper', query: q.id }; },
 };
+const noteBody = (p) => inFile(p.title && !p.text.startsWith(p.title) ? `${p.title}\n\n${p.text}` : p.text);
+const RENEW = {
+  card: (path, p) => editNode(path, (now) => renewedCardText(now, p)),
+  calc: (path, p) => editNode(path, (now) => renewedCardText(now, p)),
+  note: (path, p) => editNode(path, (now) => { const head = now.match(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n?/)?.[0] || ''; return `${setField(setField(p.title ? setField(head, 'title', yamlValue(p.title)) : head, 'source', 'claude'), 'ai', 'claude')}\n${noteBody(p)}\n`; }),
+};
+// the same query set up anew: name, how often, widget, depth and what you hid stay; so do the rows of a history. Rows read
+// with the old setup would be wrong now, so they go and Loom fetches again.
+const planOf = (q) => JSON.stringify([q.title, q.where, q.vars, q.fixed, q.name, q.rows]);
+async function renewQuery(id, p) {
+  if (collectRunning()?.id === id) { stopQuery(); for (let n = 0; n < 60 && collectRunning()?.id === id; n++) await new Promise((r) => { setTimeout(r, 250); }); }
+  const old = await loadQuery(id);
+  if (!old) throw new Error('query gone');
+  const before = JSON.parse(JSON.stringify(old));
+  const { where, vars, fixed, name, rows } = p.query;
+  const now = await saveQuery({ ...before, title: p.title || before.title, where: { ...before.where, pages: where.pages, search: where.search }, vars, fixed, name: { ...before.name, text: name.text }, rows, result: rows === 'history' && before.rows === 'history' ? before.result : null });
+  const undo = async () => { const cur = await loadQuery(id); if (!cur || planOf(cur) !== planOf(now)) return false; await saveQuery({ ...before, every: cur.every, widget: cur.widget }); return true; };
+  return { path: '', href: '#/m/scraper', query: id, renewed: true, undo };
+}
+async function renew(p) {
+  if (p.kind === 'query') return renewQuery(p.update.query, p);
+  const { path } = p.update;
+  const undo = await undoable(path, async () => { await RENEW[p.kind](path, p); await made(path); });
+  return { path, undo };
+}
 export async function applyProposal(p) {
-  const r = await DO[p.kind](p);
+  const r = await (p.update ? renew(p) : DO[p.kind](p));
   return { href: r.path ? href(r.path) : '', undo: null, ...r, label: nameOfProposal(p) || (r.path && nodeByPath(r.path)?.title) || '' };
 }
 

@@ -34,12 +34,12 @@ import { around } from '../services/next-cards.js';
 import { endLearn, goLearn, learning, nextLearn, questionFor, startLearn } from '../services/together.js';
 import { localize, parseNode, readNodeText } from '../services/nodes.js';
 import { firstFormula } from '../services/library-store.js';
-import { hasFetcher, nlabPages } from '../services/research.js';
+import { nlabPages } from '../services/research.js';
 import { addToProject, focusPath, loadProject, nextUp, placeItem, projects, projectsWith, sectionsOf } from '../services/projects.js';
 import { createCard } from '../services/reader-cards.js';
 import { nodeFor, openFor, plainQuestion, spokenOrder, suggestions } from '../services/loom-mind.js';
 import { answersLater, ask } from '../services/loom-roles.js';
-import { askClaude, claudeThere, drawClaude, pickTask, pickUp } from './claude-ui.js';
+import { askClaude, claudeThere, drawClaude, followOn, followUp, pickTask, pickUp } from './claude-ui.js';
 import { addLine, continueNote, fileRunning, heardAs, listening, newNote, onListenChange, runningNote, setListening } from '../services/listen-note.js';
 import { pageProject, placeHere } from './loom-place.js';
 import { addFind, diveInto, hereOf } from '../services/dive.js';
@@ -50,7 +50,7 @@ import { inline } from './markdown.js';
 import { loomMark } from './loom.js';
 import { photoButton, imageLine } from './photo.js';
 import { MODULES } from './modules.js';
-import { SPEECH_LANGS, speechLang, setSpeechLang, record, isSilent, writeDown, vocabulary, keepForMac, wavOf, drain, loadHere, learnWords, liveEngine, liveWriter, warmUp, activeEngine, AUTO_SECONDS, MAX_SECONDS, INSTANT_SECONDS, RATE, resample, instantOn, instantWriter, instantFailed, preciseOnMac, instantAgain, instantAvailable, instantProven, LATE_SECONDS, soon, silentKey, goneDeaf, recognitionDeaf, speechEngine } from '../services/speech.js';
+import { SPEECH_LANGS, speechLang, setSpeechLang, record, isSilent, writeDown, vocabulary, keepForMac, wavOf, drain, loadHere, learnWords, liveEngine, liveWriter, warmUp, activeEngine, AUTO_SECONDS, MAX_SECONDS, INSTANT_SECONDS, RATE, resample, instantOn, instantWriter, instantFailed, preciseOnMac, instantAgain, instantAvailable, instantProven, LATE_SECONDS, soon, worthAgain, readAgain, silentKey, goneDeaf, recognitionDeaf, speechEngine } from '../services/speech.js';
 import { hasHelper as hasHelperNow } from '../services/research.js';
 import { saveNote } from '../services/notes.js';
 import { dropDraft, readDraft, writeDraft } from '../services/drafts.js';
@@ -317,7 +317,7 @@ async function answer(question, { lang, quiet = false, within = null, except = '
   const wide = within && outside ? [{ label: t('loom.chip.wide', { n: outside }), act: 'wide', arg: question }] : [];
   if (!found.length) {
     if (wide.length) return { text: t('loom.answer.noneHere'), chips: [...claude, ...wide, { label: t('loom.chip.note'), act: 'note', arg: question }] };
-    return { text: quiet ? t('loom.say.what') : t('loom.answer.none'), chips: [...claude, ...(hasFetcher() ? [{ label: t('loom.chip.nlab'), act: 'nlab', arg: query || question }] : []), { label: t('loom.chip.research'), act: 'research', arg: query || question }, { label: t('loom.chip.note'), act: 'note', arg: question }] };
+    return { text: quiet ? t('loom.say.what') : t('loom.answer.none'), chips: [...claude, { label: t('loom.chip.nlab'), act: 'nlab', arg: query || question }, { label: t('loom.chip.research'), act: 'research', arg: query || question }, { label: t('loom.chip.note'), act: 'note', arg: question }] };
   }
   // a voice that takes long comes afterwards as a message of its own (send)
   const voice = answersLater() ? null : await ask('voice', { question, found, lang, place });
@@ -441,6 +441,12 @@ function claudeOn({ chat, question = '', found = [], ...rest }) {
   return askClaude({ chat, question, found: found.map((path) => ({ path })), place, project, mine: rest.echo === false ? c?.msgs.findLast((m) => m.who === 'me')?.id : '', ...rest });
 }
 export async function askClaudeHere({ go, question = '', want = [] }) { openTalk({ go, focus: false }); await claudeOn({ chat: currentChat().id, question, want }); }
+// a follow-up to Claude about something that is there (a query): in the talk where it was set up, else in the current one
+export async function followHere({ go, thing }) {
+  const on = await followOn({ thing });
+  if (on.chat) pick(on.chat);
+  openTalk({ go, focus: false }).follow({ ...on, chat: chatHere().id });
+}
 
 async function runChip(c, { go, chat = '' }) {
   try {
@@ -673,7 +679,7 @@ export function talkPanel({ go, onClose = null } = {}) {
     const on = listening();
     aloud.setAttribute('aria-pressed', String(on));
     el.classList.toggle('aloud', on);
-    field.placeholder = rec ? field.placeholder : t(on ? 'loom.talk.aloud' : 'loom.talk.placeholder');
+    field.placeholder = rec ? field.placeholder : t(follow ? 'claude.follow.ph' : on ? 'loom.talk.aloud' : 'loom.talk.placeholder');
     run.hidden = !on;
     if (!on) { runKey = ''; return; }
     const r = runningNote();
@@ -697,7 +703,24 @@ export function talkPanel({ go, onClose = null } = {}) {
   // what fits the page you are on
   let ontoPath = '';
   let placeKey = '';
+  // a follow-up to Claude: what you write or say next goes to Claude, about what it did (`onto` shows it and what goes along)
+  let follow = null;
+  const FOLLOW = 'loom.talk.follow';   // kept with the words in the field, so that after a reload they still go to Claude
+  function setFollow(on) {
+    follow = on;
+    if (on) writeDraft(FOLLOW, { text: JSON.stringify(on) }); else dropDraft(FOLLOW);
+    ontoPath = '';
+    onto.classList.toggle('follow', !!on);
+    onto.hidden = !on;
+    onto.replaceChildren(...(on ? [iconEl('sparkle'), h('div', { class: 'talk-follow' }, h('b', { text: t('claude.follow.on', { title: on.title }) }), on.goes ? h('small', { text: `${t('claude.ask.goes')} ${on.goes}` }) : null),
+      h('button', { type: 'button', class: 'icon-btn small', 'aria-label': t('claude.follow.off'), title: t('claude.follow.off'), html: icon('close'), onclick: () => setFollow(null) })] : []));
+    if (!rec) field.placeholder = t(on ? 'claude.follow.ph' : listening() ? 'loom.talk.aloud' : 'loom.talk.placeholder');
+    if (on) { el.classList.remove('half'); if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) field.focus({ preventScroll: true }); }
+  }
+  el.follow = setFollow;
+  const startFollow = async (id) => setFollow({ ...(await followOn({ msg: id })), chat: chat().id });
   function setOnto(path) {
+    if (follow) setFollow(null);
     ontoPath = nodeByPath(path) ? path : '';
     onto.hidden = !ontoPath;
     onto.replaceChildren(...(ontoPath ? [iconEl('link'), h('span', { text: t('loom.onto', { title: nodeTitle(nodeByPath(ontoPath)) }) }),
@@ -731,7 +754,7 @@ export function talkPanel({ go, onClose = null } = {}) {
   const watch = setInterval(() => { if (!el.isConnected) { clearInterval(watch); return; } if (!el.hidden && !document.hidden) drawPlace(); }, 1000);
 
   function drawMsg(m, i, all) {
-    if (m.ai) return drawClaude(m, { go: (x) => { go(x); peekTalk(); } });
+    if (m.ai) return drawClaude(m, { go: (x) => { go(x); peekTalk(); }, onFollow: startFollow });
     const me = m.who === 'me';
     const box = h('div', { class: `talk-msg ${me ? 'me' : 'loom'}` }, h('p', { class: 'talk-bubble', text: m.text }));
     if (m.by?.model) box.append(h('span', { class: 'talk-by', text: m.by.model }));
@@ -777,6 +800,7 @@ export function talkPanel({ go, onClose = null } = {}) {
     drawPlace();
     drawRun();
     const c = chat();
+    if (follow && follow.chat !== c.id) setFollow(null);
     // the same talk drawn again (a proposal decided): you stay where you read; an answer longer than the panel starts at its top
     const last = c.msgs.at(-1);
     const now = `${c.id}|${last?.id || ''}|${last?.wait ? 1 : 0}`;
@@ -809,7 +833,18 @@ export function talkPanel({ go, onClose = null } = {}) {
   const FIELD = 'loom.talk.field';
   const keepField = () => { if (field.value.trim()) writeDraft(FIELD, { text: field.value }); else dropDraft(FIELD); };
   const kept = readDraft(FIELD);
-  if (kept && !kept.own && typeof kept.text === 'string') setTimeout(() => { if (field.value) return; field.value = kept.text; fitField(); showSend(); }, 0);
+  const keptFollow = readDraft(FOLLOW);
+  if (kept && !kept.own && typeof kept.text === 'string') setTimeout(() => {
+    if (field.value) return;
+    field.value = kept.text;
+    fitField();
+    showSend();
+    if (!keptFollow || keptFollow.own || follow) return;
+    let on = null;
+    try { on = JSON.parse(keptFollow.text); } catch { /* not readable: an ordinary message */ }
+    if (on?.chat === chat().id) setFollow(on); else dropDraft(FOLLOW);
+  }, 0);
+  else if (keptFollow && !keptFollow.own) dropDraft(FOLLOW);
 
   // → { msg, note, project }: the id of your message, the note it became (if any), where you were (0.33.4)
   let pending = null;   // what was spoken into the field: { text, precise, later, keep }
@@ -829,6 +864,12 @@ export function talkPanel({ go, onClose = null } = {}) {
       spoken = said.precise ? 'mac' : said.later && !changed ? 'here' : 'device';
     }
     const c = chat();
+    if (follow) {
+      const on = follow;
+      setFollow(null);
+      followUp({ chat: c.id, text, on }).catch((e) => { console.warn('Claude', e); toast(t('loom.failed'), 'error'); });
+      return { msg: '', note: '', project: '' };
+    }
     // a project's chat notes into its project (also when it is open in the docked panel elsewhere)
     const at = c.topic && nodeByPath(c.topic) ? c.topic : placeNow().project;
     if (at) setTalkPlace(at);
@@ -894,7 +935,7 @@ export function talkPanel({ go, onClose = null } = {}) {
   const canRetry = () => (instantAvailable() ? retry : null);
   let told = false;   // this take already said why no word is there
   const clock = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
-  const micIdle = () => { field.placeholder = t(listening() ? 'loom.talk.aloud' : 'loom.talk.placeholder'); mic.innerHTML = icon('mic'); mic.setAttribute('aria-pressed', 'false'); mic.title = t('loom.mic'); mic.setAttribute('aria-label', t('loom.mic')); el.classList.remove('listening', 'live-text'); el.style.removeProperty('--level'); field.readOnly = false; liveFirm.textContent = ''; liveMoving.textContent = ''; };
+  const micIdle = () => { field.placeholder = t(follow ? 'claude.follow.ph' : listening() ? 'loom.talk.aloud' : 'loom.talk.placeholder'); mic.innerHTML = icon('mic'); mic.setAttribute('aria-pressed', 'false'); mic.title = t('loom.mic'); mic.setAttribute('aria-label', t('loom.mic')); el.classList.remove('listening', 'live-text'); el.style.removeProperty('--level'); field.readOnly = false; liveFirm.textContent = ''; liveMoving.textContent = ''; };
   const autoSend = () => loadPref('loom.autoSend', true) !== false;
   // the small model on this device: asked once before it is fetched (about 230 MB)
   const mayLoad = async () => {
@@ -959,15 +1000,19 @@ export function talkPanel({ go, onClose = null } = {}) {
     const go = auto && !lw.hold;
     if (go && refine) { const p = await soon(refine); await landed(p || out.text, { precise: !!p, later: false, instant: true, pcm, lang, prompt, seconds, auto: true }); return; }
     await landed(out.text, { precise: false, later: false, instant: true, pcm, lang, prompt, seconds, auto: go });
-    if (refine && !go) {
-      const shown = field.value;
-      refine.then((p) => {
-        if (!p || field.value !== shown || !pending) return;
-        field.value = base ? `${base} ${p}` : p;
-        pending = { ...pending, text: field.value, precise: true };
-        fitField();
-      });
-    }
+    if (refine && !go) better(refine);
+  }
+  // a more precise text of the take comes later: it takes the place in the field, if you have not changed or sent it
+  function better(later) {
+    const shown = field.value;
+    const before = base;
+    const mine = pending;
+    later.then((p) => {
+      if (!p || rec || field.value !== shown || !pending || pending !== mine) return;
+      field.value = before ? `${before} ${p}` : p;
+      pending = { ...pending, text: field.value, precise: true };
+      fitField();
+    });
   }
   async function finish({ auto = false } = {}) {
     const r = rec;
@@ -989,7 +1034,12 @@ export function talkPanel({ go, onClose = null } = {}) {
       if (goneDeaf(lw, r.pcmRec)) recognitionDeaf();
       if (lw && lw.engine === 'browser') await instantDone(out, lw, { pcm, voiced: r.pcmRec?.voicedSeconds() >= 0.5, lang, prompt, seconds, auto });
       else if (out && !out.broken) {
-        if (out.text) await landed(out.text, { precise: lw.engine === 'mac', later: lw.engine === 'here' && !!r.canLater, pcm, lang, prompt, seconds, auto: auto && !lw.hold });
+        if (out.text) {
+          const go = auto && !lw.hold;
+          await landed(out.text, { precise: lw.engine === 'mac', later: lw.engine === 'here' && !!r.canLater, pcm, lang, prompt, seconds, auto: go });
+          // Nachlesen: what stays in the field to be looked at, the Mac reads once more as a whole
+          if (!go && worthAgain(lw.engine, out, pcm)) better(readAgain(pcm, out.text, { lang, prompt }));
+        }
         else { field.value = base; showSend(); showHint(silentKey(pcm), {}, 8000); }
       } else await heard(pcm, seconds, { lang, prompt });
       r.done?.();

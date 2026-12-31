@@ -34,7 +34,7 @@ import { mountReader } from './reader-view.js';
 import { cameFrom, entryWay, setEntryWay } from './back.js';
 import { createFromWork } from './card-dialog.js';
 import { crawlState, onCrawl, pageWork, parseStart } from '../services/crawl.js';
-import { nlabTitle } from '../services/nlab.js';
+import { nlabSearchUrl, nlabTitle } from '../services/nlab.js';
 import { crawlDialog, crawlPanel, pageTree } from './crawl-view.js';
 import { projectAccent } from './projects-view.js';
 import { ownHelp } from './problem-ui.js';
@@ -42,6 +42,7 @@ import { collectView, ago } from './collect-view.js';
 import { EXAMPLES, COLLECTORS, collectRunning, listQueries, onQueries } from '../services/collect.js';
 import { knowledgeFor, madeFrom } from '../services/reader-cards.js';
 import { trail } from '../services/trail.js';
+import { areas } from './grips.js';
 import { typeTile } from './node-view.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
@@ -94,6 +95,7 @@ export function queueTask(task, extra = {}) {
   savePref('research.task', task);
   if (extra.query) savePref('collect.open', extra.query);
   if (extra.title) savePref('collect.title', extra.title);
+  st.collectFetch = !!extra.fetch;   // Claude changed the query: fetch with it at once
 }
 // The work in the reader comes back after a reload and after iOS closed the app (0.31.0, ENTE: "Wenn ich reloade,
 // werde ich aus dem Paper geworfen"); kept on this device only, for a week.
@@ -205,7 +207,8 @@ export function renderResearch(main) {
   const readerHost = h('div', { class: 'rs-reader' });
   // 0.37.1 (ENTE: "Beispiele vorgeben … sodass man genau weiß, wie man das nutzen kann"): examples to tap under the tasks
   const examples = h('div', { class: 'rs-examples', 'aria-label': t('research.ex') });
-  root.append(h('div', { class: 'rs-taskzone' }, tasksBar, examples), top, side, mid, right, loomSide, readStart, collectHost, readerHost);
+  const taskZone = h('div', { class: 'rs-taskzone' }, tasksBar, examples);
+  root.append(taskZone, top, side, mid, right, loomSide, readStart, collectHost, readerHost);
   main.append(root);
 
   // ---------------------------------------------------------------- the bar on top
@@ -252,6 +255,22 @@ export function renderResearch(main) {
     srcBar,
     h('div', { class: 'rs-row2' }, tabs, h('div', { class: 'rs-row2-end' }, filterBtn, crawlBtn, into)),
     filterPanel);
+  // 30.12. (ENTE): the borders between the areas move (grips.js); on the phone the head folds with a tap
+  const own = areas('research');
+  const attrs = ['data-task', 'data-mode'];
+  const columns = () => (narrow() || root.dataset.mode === 'read' || !['search', 'crawl'].includes(root.dataset.task) ? '' : getComputedStyle(side).display !== 'none' ? 'four' : 'two');
+  own.row(root, { attrs, layout: columns, cols: [
+    { id: 'folders', el: side, name: t('research.mappen'), def: 220, min: 170, shut: true },
+    { id: 'hits', el: mid, name: t('research.tab.results'), min: 280, rest: true },
+    { id: 'detail', el: right, name: t('research.tab.detail'), def: (w) => (columns() === 'two' ? Math.max(340, w * 0.44) : Math.max(360, w * 0.34)), min: 280, shut: true },
+    { id: 'loom', el: loomSide, name: 'Loom', def: 280, min: 200, shut: true }] });
+  own.step(root, { attrs, el: taskZone, id: () => `tasks.${root.dataset.task}`, name: t('areas.tasks') });
+  const placeTop = own.step(root, { attrs, el: top, id: () => 'search', name: t('areas.search'), on: () => !srcBar.hidden });
+  own.height(root, { attrs, side, id: 'foldersHeight', name: t('research.mappen') });
+  const foldHead = own.tap(root, { into: top, id: 'head', name: t('areas.search'), sum: () => {
+    const on = tabs.querySelector('.on');
+    return on && (st.list !== 'hits' || (learning() ? st.learn : st.result)) ? [st.list === 'hits' ? st.query : focusProject()?.title || t('research.into.inbox'), on.textContent] : null;
+  } });
   const notice = h('div', { class: 'rs-notice' });
   const list = h('ol', { class: 'rs-list' });
   mid.append(notice, list);
@@ -353,7 +372,8 @@ export function renderResearch(main) {
       const title = loadPref('collect.title', '');
       if (want || title || !collectEl || !collectEl.isConnected) {
         savePref('collect.open', ''); savePref('collect.title', '');
-        collectEl = collectView({ id: want || (title ? '' : loadPref('collect.last', '')), title: title.trim(), onOpen: (qid) => savePref('collect.last', qid) });
+        collectEl = collectView({ id: want || (title ? '' : loadPref('collect.last', '')), title: title.trim(), fetch: !!want && !!st.collectFetch, onOpen: (qid) => savePref('collect.last', qid) });
+        st.collectFetch = false;
         collectHost.replaceChildren(collectEl);
       }
     } else { collectHost.replaceChildren(); collectEl = null; }
@@ -567,6 +587,7 @@ export function renderResearch(main) {
       tab('hits', (learning() ? st.learn : st.result) ? t('research.hits', { n }) : t('research.hitsNone')),
       tab('kept', p ? t('research.tab.kept', { n: kept.clips.length + kept.sites.length }) : t('research.tab.keptNone')),
       inbox.count ? tab('inbox', t('research.tab.inbox', { n: inbox.count })) : null].filter(Boolean));
+    foldHead();
   }
 
   // ---------------------------------------------------------------- filters, sources, what is missing (folded away)
@@ -603,7 +624,7 @@ export function renderResearch(main) {
   }
   function drawSrcBar() {
     const papers = !learning();
-    srcBar.hidden = !papers;
+    if (srcBar.hidden !== !papers) { srcBar.hidden = !papers; placeTop(); }
     if (!papers) return;
     const free = h('label', { class: 'rs-free' }, h('span', { class: 'small', text: t('research.onlyFree.short') }), h('input', { type: 'checkbox', role: 'switch', class: 'switch', checked: st.onlyFree ? true : null, 'aria-label': t('research.onlyFree') }));
     free.querySelector('input').addEventListener('change', (e) => { st.onlyFree = e.target.checked; savePref('research.onlyFree', st.onlyFree); view.drawList(); drawSrcBar(); drawLoomSide(); });
@@ -714,7 +735,10 @@ export function renderResearch(main) {
   // The hits above come from its titles. Its own search in the texts runs only when you press (its robots.txt closes it
   // to programs): one request per press.
   function appendNlab(q, on) {
-    if (!on || !q || !hasFetcher() || parseQuery(q).kind !== 'text') return;
+    if (!on || !q || parseQuery(q).kind !== 'text') return;
+    // the site lets in browsers only: the way that always works is its own search in a new tab
+    const site = () => h('a', { class: 'btn small rs-nlab-site', href: nlabSearchUrl(q), target: '_blank', rel: 'noopener noreferrer' }, iconEl('external'), h('span', { text: t('nlab.full.browser') }));
+    if (!hasFetcher()) { list.append(h('li', { class: 'rs-empty rs-nlab' }, site(), h('p', { class: 'small muted', text: t('nlab.full.site') }))); return; }
     const x = st.nlab?.query === q ? st.nlab : null;
     if (!x || x.state === 'error') {
       const b = h('button', { type: 'button', class: 'btn small rs-nlab-go' }, iconEl('search'), h('span', { text: t('nlab.full') }));
@@ -722,12 +746,12 @@ export function renderResearch(main) {
         st.nlab = { query: q, state: 'busy', total: 0, pages: [] };
         drawList();
         let next;
-        try { next = { query: q, state: 'done', ...(await searchNlabText(q)) }; } catch (e) { next = { query: q, state: 'error', why: errorText('nlab', e?.code || 'network', e?.status), total: 0, pages: [] }; }
+        try { next = { query: q, state: 'done', ...(await searchNlabText(q)) }; } catch (e) { next = { query: q, state: 'error', closed: e?.code === 'blocked', why: errorText('nlab', e?.code || 'network', e?.status), total: 0, pages: [] }; }
         if (st.nlab?.query !== q) return;   // you asked something else meanwhile
         st.nlab = next;
         if (view?.root.isConnected) view.drawList();
       });
-      list.append(h('li', { class: 'rs-empty rs-nlab' }, b, h('p', { class: `small ${x ? 'warn-text' : 'muted'}`, text: x ? `nLab: ${x.why}` : t('nlab.full.hint') })));
+      list.append(h('li', { class: 'rs-empty rs-nlab' }, x ? site() : b, h('p', { class: `small ${x && !x.closed ? 'warn-text' : 'muted'}`, text: !x ? t('nlab.full.hint') : x.closed ? t('nlab.full.site') : `nLab: ${x.why}` }), x && !x.closed ? b : null));
       return;
     }
     list.append(h('li', { class: 'rs-web-head rs-nlab-head' }, iconEl('sigma'), h('strong', { text: t('nlab.full.title') }),

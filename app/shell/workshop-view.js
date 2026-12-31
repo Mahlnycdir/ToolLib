@@ -722,18 +722,14 @@ function partSvg(p, form) {
 }
 
 // ------------------------------------------------------------------ prices
-// The price a shop page states: its data for machines first (as Daten sammeln reads it), else the first "12,99 €".
+// The price of the product a shop page is about, read as in Daten sammeln (collect-offers.js).
 export async function fetchPrice(url) {
   const { fetchPage } = await import('../services/research.js');
   const { decodeHtml } = await import('../services/reader-html.js');
-  const { offeredPrices, toNumber } = await import('../services/collect.js');
+  const { readOffers } = await import('../services/collect-offers.js');
   const page = await fetchPage(url);
   const html = decodeHtml(page.bytes, page.contentType || '');
-  const offered = offeredPrices(html);
-  if (offered.length) return offered[0];
-  const textOf = new DOMParser().parseFromString(html, 'text/html').body?.textContent || '';
-  const m = textOf.match(/(\d{1,5}(?:[.,]\d{3})*[.,]\d{2})\s?(?:€|EUR)/) || textOf.match(/(?:€|EUR)\s?(\d{1,5}(?:[.,]\d{3})*[.,]\d{2})/);
-  return m ? toNumber(m[1]) : null;
+  return readOffers(html, page.finalUrl || url, null).offers[0]?.price ?? null;   // nothing rather than any price of the page
 }
 
 // ------------------------------------------------------------------ the widget

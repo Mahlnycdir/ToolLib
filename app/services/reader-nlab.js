@@ -146,6 +146,17 @@ export function prepareNlab(doc, url) {
     x.replaceWith(a);
   }
 
+  // pictures: the site shows them only to visitors who passed its question for robots
+  for (const x of root.querySelectorAll('img[src]')) {
+    let src = null;
+    try { src = new URL(x.getAttribute('src'), url); } catch { continue; }
+    if (!/(^|\.)ncatlab\.org$/.test(src.hostname)) continue;
+    const a = doc.createElement('a');
+    a.setAttribute('href', src.href.replace(/^http:/, 'https:'));
+    a.textContent = t('nlab.picture');
+    (x.closest('a') || x).replaceWith(a);
+  }
+
   // equations: the number goes into the formula, so "(2)" in the text has something to point to
   for (const x of root.querySelectorAll('.maruku-eq-number')) {
     const ann = x.parentElement?.querySelector('annotation[encoding="application/x-tex"]');

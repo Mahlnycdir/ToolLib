@@ -7,12 +7,14 @@
 //   dictateButton({ session, project })   session() → { show(firm, moving), end(text), cancel() } (md-editor dictate)
 //   0.58.0, for the bar of a quick note: time(clock) shows the time itself (the button then only says "Stop"), stopping()
 //   is told as soon as you end the take, before its last words are there
+//   Nachlesen: again() → put(text): the Mac read the whole take once more; put() writes it in place of the dictated words if
+//   they still stand as they were, put('') leaves them
 //
 // For Python readers: one button with a small state machine (idle → recording → writing → idle).
 import { h, toast, confirmDialog, loadPref, savePref } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t } from '../i18n/i18n.js';
-import { RATE, record, liveEngine, liveWriter, writeDown, vocabulary, speechLang, warmUp, loadHere, MAX_SECONDS, INSTANT_SECONDS, isSilent, keepForMac, wavOf, instantOn, instantWriter, instantFailed, instantAgain, instantAvailable, instantProven, LATE_SECONDS, soon, preciseOnMac, silentKey, goneDeaf, recognitionDeaf, speechEngine, findWords, keepWords, myWords } from '../services/speech.js';
+import { RATE, record, liveEngine, liveWriter, writeDown, vocabulary, speechLang, warmUp, loadHere, MAX_SECONDS, INSTANT_SECONDS, isSilent, keepForMac, wavOf, instantOn, instantWriter, instantFailed, instantAgain, instantAvailable, instantProven, LATE_SECONDS, soon, preciseOnMac, worthAgain, readAgain, silentKey, goneDeaf, recognitionDeaf, speechEngine, findWords, keepWords, myWords } from '../services/speech.js';
 import { hasHelper } from '../services/research.js';
 import { capture } from '../services/notes.js';
 import { nodeHref } from './node-view.js';
@@ -137,7 +139,14 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
       }
       // it gave up in the middle: what stands is kept, and you are told
       if (text && lw?.engine === 'browser' && lw.broken) toast(t('loom.mic.cut', { error: lw.reason || '?' }), 'info', 10000, retry);
-      if (text) { s.end(text); s.corrected?.(offerWords); } else s.cancel();
+      if (text) {
+        s.end(text);
+        const lang = speechLang().slice(0, 2);
+        const put = worthAgain(lw?.engine, out, pcm) ? s.again?.() : null;
+        // a new take has begun meanwhile: the old text stays as it is
+        if (put) readAgain(pcm, text, { lang, prompt: r.prompt }).then((x) => { put(rec ? '' : x); s.corrected?.(offerWords); }).catch((e) => console.warn('dictate: again', e));
+        else s.corrected?.(offerWords);
+      } else s.cancel();
       r.done?.();
     } catch (e) {
       console.warn('dictate', e);

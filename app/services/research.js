@@ -8,7 +8,7 @@
 // helper for a page as Chromium shows it after its scripts ran.
 import { loadPref, savePref } from './prefs.js';
 import { LEARN_ONLY, SOURCES, sourceById } from './research-sources.js';
-import { nlabFullText, nlabTitle } from './nlab.js';
+import { NLAB_TEST, nlabCopyUrl, nlabFind, nlabFullText, nlabList, nlabNewer, nlabTitle, nlabUrl } from './nlab.js';
 import { addressSpace, firstAnswer, lastReached, rememberWay, waysTo } from './helper-link.js';
 import { absorb, mergeRecords, parseQuery } from './research-merge.js';
 
@@ -52,6 +52,7 @@ export class ResearchError extends Error {
     super(`${code}${status ? ` ${status}` : ''}${detail ? `: ${detail}` : ''}`);
     this.code = code;   // offline, no-worker, worker-token, worker-origin, worker, helper-token, helper-origin, helper, no-helper, no-render, blocked, rate, key, not-found, http, network, timeout, parse
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -304,13 +305,58 @@ export async function fetchPage(url, { fresh = false, ...opts } = {}) {
   const key = nlabTitle(url) ? url.replace(/#.*$/, '') : '';
   const hit = key && pages.get(key);
   if (hit && !fresh && Date.now() - hit.time < PAGES_MS) return hit.page;
-  const page = await fetchOne(url, opts);
+  const page = key ? await fetchNlab(url, { ...opts, fresh }) : await fetchOne(url, opts);
   if (key) {
     pages.delete(key);
     pages.set(key, { time: Date.now(), page });
     if (pages.size > 20) pages.delete(pages.keys().next().value);
   }
   return page;
+}
+// A page of the nLab from the copy the nLab publishes for programs (see nlab.js): no helper, no fetcher. Only a page the
+// copy does not have is asked for at the site. When that fails too, the error says why (detail), whatever stood in the way.
+async function fetchNlab(url, { signal, onProgress, fresh = false, ...opts } = {}) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new ResearchError('offline');
+  const t = timed(signal, PAGE_TIMEOUT_MS);
+  const ask = (u) => fetch(u, { signal: t.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: fresh ? 'reload' : 'default' });
+  let why = 'nlab-missing';
+  try {
+    const name = nlabTitle(url);
+    const list = await nlabList();
+    let page = nlabFind(list, name);
+    if (!page) {
+      await nlabNewer(async (u) => {
+        const r = await ask(u);
+        if (!r.ok && r.status !== 404) throw new Error(`nLab copy ${r.status}`);
+        return r.ok ? r.text() : null;
+      });
+      page = nlabFind(list, name);
+    }
+    if (page) {
+      const r = await ask(nlabCopyUrl(page.id));
+      if (r.ok) {
+        const bytes = new Uint8Array(await r.arrayBuffer());
+        onProgress?.(bytes.length, bytes.length);
+        return { bytes, finalUrl: nlabUrl(page.title), contentType: 'text/html; charset=utf-8', via: 'direct', savedAs: '', sha1: '' };
+      }
+      if (r.status !== 404) why = 'nlab-away';
+    }
+  } catch (e) {
+    if (t.signal.aborted && signal?.aborted) throw new ResearchError('aborted');
+    console.warn('nLab copy', e);
+    why = 'nlab-away';
+  } finally {
+    t.done();
+  }
+  try {
+    const page = await fetchOne(url, { signal, onProgress, ...opts });
+    // the question for robots is no page
+    if (/id="revision"/.test(new TextDecoder().decode(page.bytes))) return page;
+  } catch (e) {
+    if (e.code === 'aborted' || e.code === 'offline') throw e;
+    if (e.code === 'not-found') throw e;
+  }
+  throw new ResearchError('blocked', { detail: why });
 }
 async function fetchOne(url, { signal, settings = researchSettings(), onProgress, keep = false } = {}) {
   let host = '';
@@ -663,7 +709,7 @@ export async function testResearch(onLine, { only = '' } = {}) {
   probe('inspire', { url: 'https://inspirehep.net/api/literature?q=a%20coleman&size=1&fields=titles', as: 'json' }, 'research.test.ok');
   probe('doaj', { url: 'https://doaj.org/api/search/articles/physics?pageSize=1', as: 'json' }, 'research.test.ok');
   probe('doab', { url: 'https://directory.doabooks.org/rest/search?query=physics&expand=metadata&limit=1', as: 'json' }, 'research.test.ok');
-  probe('nlab', { url: 'https://ncatlab.org/nlab/show/category', as: 'text' }, 'research.test.ok');
+  probe('nlab', { url: NLAB_TEST, as: 'text' }, 'research.test.ok');
   probe('dnb', { url: 'https://services.dnb.de/sru/dnb?version=1.1&operation=searchRetrieve&recordSchema=oai_dc&maximumRecords=1&query=TIT%3DPhysik', as: 'text' }, 'research.test.ok');
   probe('physicsse', { url: 'https://api.stackexchange.com/2.3/info?site=physics', as: 'json' }, 'research.test.ok');
   probe('oersi', { url: 'https://oersi.org/api/search/oer_data/_search?q=physik&size=1&_source_includes=name', as: 'json' }, 'research.test.ok');

@@ -739,7 +739,7 @@ async function take(s, item, page, signal) {
     if (parts.noindex) return skip(s, item, 'noindex');
     doc = await htmlToDoc(html, finalUrl);
     // little text but scripts: Chromium on your Mac shows the page (0.14.4); its links count too
-    if (wantsRender(html, doc.markdown) && await helperReady()) {
+    if (!nlabTitle(finalUrl) && wantsRender(html, doc.markdown) && await helperReady()) {
       try {
         const shown = await renderPage(finalUrl, { signal });
         const html2 = decodeHtml(shown.bytes, shown.contentType);

@@ -15,7 +15,7 @@ export const SOURCE_LIST = [
     { name: 'DNB', papers: 'dnb', what: { en: 'dissertations from Germany', de: 'Dissertationen aus Deutschland' } },
   ] },
   { id: 'physics', rows: [
-    { name: 'nLab', learn: 'nlab', papers: 'nlab', via: 'fetcher', what: { en: 'definitions and proofs', de: 'Definitionen und Beweise' } },
+    { name: 'nLab', learn: 'nlab', papers: 'nlab', what: { en: 'definitions and proofs', de: 'Definitionen und Beweise' } },
     { name: 'INSPIRE', learn: 'inspire', papers: 'inspire', what: { en: 'high energy physics', de: 'Hochenergiephysik' } },
     { name: 'arXiv', learn: 'arxiv', papers: 'arxiv', via: 'fetcher', what: { en: 'lecture notes, preprints', de: 'Skripte, Preprints' } },
     { name: 'Physics Stack Exchange', learn: 'physicsse', what: { en: 'questions with answers', de: 'Fragen mit Antworten' } },
