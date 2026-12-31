@@ -609,12 +609,22 @@ export function mendExample(q) {
   const noWhere = !q.where.pages.length && !q.where.search;
   const shut = nothing && x.where.pages.length > 0 && x.where.pages.every((u) => q.hidden.includes(u));
   const own = JSON.stringify(cleanQuery(q).vars) !== JSON.stringify(cleanQuery(x).vars);
-  const deaf = !q.vars.length || (nothing && own && q.result?.pages > 0);
+  // 0.59.9: old values in the table hid the offer: now the last fetch counts. Pages answered, and no variable was on any of them
+  const last = q.result;
+  const read = last ? last.pages - last.without : 0;
+  const silent = read > 0 && q.vars.every((v) => (last.missing[v.name] || 0) >= read);
+  const deaf = !q.vars.length || (own && ((nothing && last?.pages > 0) || silent));
   if (!deaf && !noWhere && !shut) return null;
+  // values you have stay: their column (recompute() drops what has no variable), and the history they stand in
+  const names = new Set([...x.vars, ...x.fixed].map((v) => v.name));
+  const old = q.vars.filter((v) => !names.has(v.name) && last?.rows.some((r) => r.values[v.name] != null));
+  const rows = q.rows === 'history' && last?.rows.length ? 'history' : x.rows;
+  const dated = deaf && rows === 'history' && last ? { result: { ...last, rows: last.rows.map((r) => (r.at ? r : { ...r, at: last.fetched })) } } : {};
   return cleanQuery({
     ...q,
+    ...dated,
     where: noWhere ? x.where : q.where,
-    ...(deaf ? { vars: x.vars, fixed: q.fixed.length ? q.fixed : x.fixed, rows: x.rows } : {}),
+    ...(deaf ? { vars: [...x.vars, ...old], fixed: q.fixed.length ? q.fixed : x.fixed, rows } : {}),
     hidden: shut ? q.hidden.filter((u) => !x.where.pages.includes(u)) : q.hidden,
   });
 }

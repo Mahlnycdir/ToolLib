@@ -3,6 +3,7 @@
 // Tankerkönig and the files are in services/fuel.js; the schedule is the one of every other query (collect.js).
 // On the iPhone the price and the chart come first, the choice below; without a station it is the other way round.
 // For Python readers: `q` is the query as a dict; keep() writes it to its file, nothing is written before the first tick.
+import { slide } from './chart-touch.js';
 import { h, toast, confirmDialog, loadPref, savePref } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
@@ -282,10 +283,7 @@ export function fuelView(q0, { onOpen = () => {}, onCopy = () => {} } = {}) {
       tip.textContent = t('fuel.lowest', { price: `${euro(m.y)} €`, when: whenOf(m.x), name: nameOf(m.s) });
     }
   }
-  const point = (e) => { if (!geo) return; const x = e.clientX - svg.getBoundingClientRect().left; hover = geo.from + ((x - geo.L) / (geo.W - geo.L - geo.R)) * (geo.to - geo.from); drawChart(); };
-  svg.addEventListener('pointermove', point);
-  svg.addEventListener('pointerdown', point);
-  svg.addEventListener('pointerleave', () => { hover = null; drawChart(); });
+  slide(svg, { at: (x) => { if (!geo) return; hover = geo.from + ((x - geo.L) / (geo.W - geo.L - geo.R)) * (geo.to - geo.from); drawChart(); }, off: () => { hover = null; drawChart(); } });
 
   // ---------------------------------------------------------------- fetching
   const go = h('button', { type: 'button', class: 'btn primary fu-go' }, h('span', { class: 'icon', html: icon('refresh') }), h('span', { text: t('fuel.fetch') }));

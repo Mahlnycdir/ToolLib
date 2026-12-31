@@ -20,6 +20,36 @@ const addDays = (date, n) => { const d = new Date(`${date}T00:00:00`); d.setDate
 const dayName = (date, opts) => new Date(`${date}T00:00:00`).toLocaleDateString(locale(), opts);
 const RANGES = [2, 5, 9];   // weeks the strip shows
 
+// 0.59.9 (ENTE 30.12.: "+7 … alles auf den 6. Januar"): a row you just moved with +1 or +7 keeps its place in the list
+// until you leave it. Before, it jumped away at once and the next tap on the same spot moved another deadline.
+// held: which row → the date it had, and so its place (`slot`); `date` is always the real one.
+const held = new Map();
+const hosts = new Map();   // box on the page → its draw
+const keyOf = (x) => JSON.stringify([x.p.path, x.i?.text ?? '', x.j ? x.j.text : null, x.i?.i ?? -1, x.j?.i ?? -1]);
+const inOrder = (a, b) => a.slot.localeCompare(b.slot) || (a.kind === b.kind ? 0 : a.kind === 'project' ? -1 : 1);
+function letGo(e) {
+  // a finger that lifts is not a leave; the sheet and the undo button belong to the row
+  if ((e.type === 'pointermove' && e.pointerType !== 'mouse') || e.target?.closest?.('.dl-widget, .dl-band, .modal-backdrop, .sheet-backdrop, #toast')) return;
+  const live = [...hosts].filter(([box]) => box.isConnected);
+  if (!live.length && e.type === 'pointermove') return;   // the page is just being drawn again
+  release();
+  setTimeout(() => { for (const [, draw] of live) draw(); }, 0);
+}
+function release() {
+  held.clear();
+  document.removeEventListener('pointermove', letGo, true);
+  document.removeEventListener('click', letGo, true);
+}
+function hold(x) {
+  if (!held.has(keyOf(x))) held.set(keyOf(x), x.slot);
+  document.addEventListener('pointermove', letGo, true);
+  document.addEventListener('click', letGo, true);
+}
+function host(box, draw) {
+  for (const b of hosts.keys()) if (!b.isConnected) hosts.delete(b);
+  hosts.set(box, draw);
+}
+
 // Every open deadline: projects that are not finished, steps that are not done.
 export function collectDeadlines(only = null) {
   const out = [];
@@ -33,7 +63,8 @@ export function collectDeadlines(only = null) {
       s.subs.forEach((x, j) => { if (x.due && x.status !== 'done') out.push({ kind: 'step', p, i: { i, text: s.text }, j: { i: j, text: x.text }, date: x.due, text: x.text, status: x.status }); });
     });
   }
-  return out.sort((a, b) => a.date.localeCompare(b.date) || (a.kind === 'project' ? -1 : 1));
+  for (const x of out) x.slot = held.get(keyOf(x)) || x.date;
+  return out.sort(inOrder);
 }
 
 const relText = (date) => {
@@ -119,7 +150,7 @@ function row(x, { go, refresh, showProject = true, compact = false }) {
     h('i', { class: `dl-sym ${x.kind}`, 'aria-hidden': 'true' }),
     h('span', { class: 'dl-text', text: x.text }),
     showProject ? h('span', { class: 'dl-proj', text: x.p.title }) : null);
-  if (compact && n < 0) what.append(h('span', { class: 'dl-late', text: relText(x.date) }));
+  if (compact && (n < 0 || x.slot !== x.date)) what.append(h('span', { class: `dl-late${n < 0 ? '' : ' moved'}`, text: relText(x.date) }));
   r.append(...(compact ? [what] : [when, what]));
   if (x.kind === 'step') {
     const act = (label, cls, run, ic) => {
@@ -134,8 +165,14 @@ function row(x, { go, refresh, showProject = true, compact = false }) {
       toast(t('dl.doneToast', { step: x.text }), 'ok', 5000, { label: t('delete.undo'), run: async () => { await light(x.status || 'open'); refresh(); } });
       refresh();
     };
-    // later counts from today for what is overdue
-    const later = async (n) => { await setStepDue(x.p.path, x.i, x.j, addDays(x.date < iso(day0()) ? iso(day0()) : x.date, n)); toast(t('dl.moved'), 'ok', 5000, undoDue(x.date)); refresh(); };
+    // 0.59.9: later counts from the deadline's own date, also when it is overdue (14 days over, +7: still 7 days over)
+    const later = async (n) => {
+      let was = ''; let now = '';
+      hold(x);
+      const ok = await setStepDue(x.p.path, x.i, x.j, (due) => { was = due; now = addDays(due || x.date, n); return now; });
+      if (ok) toast(t('dl.moved', { day: dayName(now, { weekday: 'short', day: 'numeric', month: 'numeric' }), rel: daysTo(now) < 0 ? t('dl.still', { n: -daysTo(now) }) : relText(now) }), 'ok', 5000, undoDue(was));
+      refresh();
+    };
     // on the phone the three sit behind one button, so the row keeps its text
     const more = h('button', { type: 'button', class: 'dl-act dl-more-btn', title: t('dl.more'), 'aria-label': `${t('dl.more')}: ${x.text}`, html: icon('more') });
     more.addEventListener('click', async () => {
@@ -178,9 +215,9 @@ const monthEnd = (date) => { const d = new Date(`${date.slice(0, 8)}01T00:00:00`
 // which deadlines a span shows; overdue ones always come along, they are not done
 function inSpan(items, span, picked) {
   const today = iso(day0());
-  if (picked) return items.filter((x) => x.date === picked);
+  if (picked) return items.filter((x) => x.slot === picked);
   const until = span === 'today' ? today : span === 'week' ? addDays(monday(today), 6) : span === 'month' ? monthEnd(today) : null;
-  return items.filter((x) => x.date < today || !until || x.date <= until);
+  return items.filter((x) => x.slot < today || !until || x.slot <= until);
 }
 
 // a calendar: one week (closed, today, week) or the month; each day a number and dots in the colours of its projects
@@ -216,10 +253,10 @@ function dayList(items, { go, refresh, limit }) {
   const today = iso(day0());
   let head = null;
   for (const x of items.slice(0, limit)) {
-    const key = x.date < today ? 'over' : x.date;
+    const key = x.slot < today ? 'over' : x.slot;
     if (key !== head) {
       head = key;
-      const text = key === 'over' ? t('dl.g.over') : `${dayName(x.date, { weekday: 'short', day: 'numeric', month: 'numeric' })} · ${relText(x.date)}`;
+      const text = key === 'over' ? t('dl.g.over') : `${dayName(x.slot, { weekday: 'short', day: 'numeric', month: 'numeric' })} · ${relText(x.slot)}`;
       list.append(h('li', { class: `dl-group${key === 'over' ? ' over' : key === today ? ' now' : ''}`, text }));
     }
     list.append(row(x, { go, refresh, compact: true }));
@@ -251,13 +288,13 @@ export function deadlinesWidget({ go }) {
         h('span', { class: `dl-chip${now ? ' now' : ''}`, text: t('dl.sum.today', { n: now }) }),
         h('span', { class: 'dl-chip', text: t('dl.sum.week', { n: week }) })),
       h('span', { class: 'dl-fold' }, h('span', { text: t(open ? 'dl.collapse' : 'dl.expandShort') }), h('span', { class: 'dl-chev', html: icon('chevronDown') })));
-    toggle.addEventListener('click', () => { open = !open; picked = null; all = false; savePref('dl.open', open); draw(); });
+    toggle.addEventListener('click', () => { open = !open; picked = null; release(); all = false; savePref('dl.open', open); draw(); });
     box.append(toggle);
-    const onDay = (d) => { picked = d; all = false; if (d && !open) { open = true; savePref('dl.open', true); } draw(); };
+    const onDay = (d) => { release(); picked = d; all = false; if (d && !open) { open = true; savePref('dl.open', true); } draw(); };
     if (!open) { box.append(calendar(items, { span: 'week', picked, onDay })); return; }
     const sw = h('div', { class: 'segmented dl-range dl-spans', role: 'group', 'aria-label': t('dl.span') }, ...SPANS.map((s) => {
       const b = h('button', { type: 'button', class: s === span && !picked ? 'on' : '', 'aria-pressed': String(s === span && !picked), text: t(`dl.span.${s}`) });
-      b.addEventListener('click', () => { span = s; picked = null; all = false; savePref('dl.span', s); draw(); });
+      b.addEventListener('click', () => { span = s; picked = null; release(); all = false; savePref('dl.span', s); draw(); });
       return b;
     }));
     box.append(sw);
@@ -278,11 +315,12 @@ export function deadlinesWidget({ go }) {
       foot.append(more);
     }
     const close = h('button', { type: 'button', class: 'link-btn dl-close', text: t('dl.collapse') });
-    close.addEventListener('click', () => { open = false; picked = null; all = false; savePref('dl.open', false); draw(); box.scrollIntoView?.({ block: 'nearest' }); });
+    close.addEventListener('click', () => { open = false; picked = null; release(); all = false; savePref('dl.open', false); draw(); box.scrollIntoView?.({ block: 'nearest' }); });
     foot.append(close);
     box.append(foot);
   };
   draw();
+  host(box, draw);
   return box;
 }
 
@@ -292,12 +330,12 @@ export function projectDeadlines(p, { path, redraw, go }) {
   let weeks = RANGES.includes(loadPref('dl.band.weeks', 5)) ? loadPref('dl.band.weeks', 5) : 5;
   const draw = () => {
     // the index may still have the project from before a change: the page's own project wins for its deadline
-    const items = collectDeadlines(path).map((x) => (x.kind === 'project' ? { ...x, date: p.due || x.date, text: p.dueWhat || x.text } : x)).filter((x) => x.kind !== 'project' || p.due);
+    const items = collectDeadlines(path).map((x) => (x.kind === 'project' ? { ...x, date: p.due || x.date, slot: p.due || x.date, text: p.dueWhat || x.text } : x)).filter((x) => x.kind !== 'project' || p.due);
     if (p.due && !items.some((x) => x.kind === 'project')) {
       const me = projects().find((d) => d.path === path);
-      if (me) items.unshift({ kind: 'project', p: me, date: p.due, text: p.dueWhat || t('dl.project') });
+      if (me) items.unshift({ kind: 'project', p: me, date: p.due, slot: p.due, text: p.dueWhat || t('dl.project') });
     }
-    items.sort((a, b) => a.date.localeCompare(b.date));
+    items.sort(inOrder);
     box.replaceChildren();
     const set = h('button', { type: 'button', class: 'btn small dl-set' }, iconEl('calendar'), h('span', { text: t(p.due ? 'dl.projectChange' : 'dl.projectSet') }));
     set.addEventListener('click', () => editProjectDue(p, path, redraw));
@@ -319,5 +357,6 @@ export function projectDeadlines(p, { path, redraw, go }) {
     box.append(list);
   };
   draw();
+  host(box, draw);
   return box;
 }

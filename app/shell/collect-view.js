@@ -21,6 +21,7 @@ import { newBlockId } from '../services/widget-store.js';
 import { cardDialog } from './card-dialog.js';
 import { fuelView } from './fuel-view.js';
 import { createCard } from '../services/reader-cards.js';
+import { readout } from './chart-touch.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 const fmt = (v, kind = '') => (v == null ? '–' : typeof v === 'number' ? v.toLocaleString(getLang() === 'de' ? 'de-DE' : 'en-GB', kind === 'price' ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 4 }) : String(v));
@@ -249,7 +250,8 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     if (!mended) return null;
     const b = h('button', { type: 'button', class: 'btn small primary cl-mend-go', text: t('collect.mend.go') });
     b.addEventListener('click', () => { q = mended; drawAll(); fetchNow(); });
-    return h('div', { class: 'cl-mend', role: 'status' }, h('p', { class: 'small', text: t('collect.mend') }), b);
+    const old = visibleRows(q).length ? ` ${t('collect.mend.keep')}` : '';
+    return h('div', { class: 'cl-mend', role: 'status' }, h('p', { class: 'small', text: t('collect.mend') + old }), b);
   }
   function drawResult() { drawRows(); mendAt.replaceChildren(...[mendBox()].filter(Boolean)); }
   function drawRows() {
@@ -322,6 +324,13 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     return h('div', { class: 'cl-table-wrap' }, tbl, h('p', { class: 'muted small cl-unchecked', text: t('collect.unchecked') }));
   }
 
+  // a chart with its row of choices; a finger or the mouse on it reads the values (chart-touch.js)
+  const TONES = ['light', 'accent', 'blue', 'ok', 'warn', 'danger'];   // the colours of .cl-time .series in styles.css
+  function readable(svg, near, ...row) {
+    const box = h('div', { class: 'cl-chart-box' }, h('div', { class: 'cl-row small' }, ...row), svg);
+    if (near) readout(svg, box, near);
+    return box;
+  }
   // a scatter of two numeric columns: each row a point with its first text value as name
   function chart() {
     const nc = numericCols(q);
@@ -336,6 +345,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     const ns = 'http://www.w3.org/2000/svg';
     const el = (n, a = {}, text = '') => { const e = document.createElementNS(ns, n); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (text) e.textContent = text; return e; };
     const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, class: 'cl-chart', role: 'img', 'aria-label': `${chartY} / ${chartX}` });
+    let near = null;
     if (pts.length) {
       const xs = pts.map((p) => p.x); const ys = pts.map((p) => p.y);
       const [x0, x1] = [Math.min(...xs), Math.max(...xs)]; const [y0, y1] = [Math.min(...ys), Math.max(...ys)];
@@ -349,8 +359,13 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
         g.append(el('circle', { cx: sx(p.x).toFixed(1), cy: sy(p.y).toFixed(1), r: 5 }), el('text', { x: (sx(p.x) + 8).toFixed(1), y: (sy(p.y) - 7).toFixed(1), class: 'name' }, String(p.name ?? '').slice(0, 22)));
         svg.append(g);
       }
+      near = (x, y) => {
+        const p = pts.reduce((a, b) => (Math.hypot(sx(b.x) - x, sy(b.y) - y) < Math.hypot(sx(a.x) - x, sy(a.y) - y) ? b : a));
+        const at = { x: sx(p.x), y: sy(p.y), colour: 'var(--light)' };
+        return { x: null, label: String(p.name ?? ''), items: [{ ...at, name: chartX, value: fmt(p.x, kindOf(q, chartX)) }, ...(chartY === chartX ? [] : [{ ...at, name: chartY, value: fmt(p.y, kindOf(q, chartY)) }])] };
+      };
     } else svg.append(el('text', { x: W / 2, y: H / 2, class: 'lab' }, t('collect.chart.empty')));
-    return h('div', { class: 'cl-chart-box' }, h('div', { class: 'cl-row small' }, h('span', { class: 'muted', text: 'x' }), pick(chartX, (v) => { chartX = v; }), h('span', { class: 'muted', text: 'y' }), pick(chartY, (v) => { chartY = v; })), svg);
+    return readable(svg, near, h('span', { class: 'muted', text: 'x' }), pick(chartX, (v) => { chartX = v; }), h('span', { class: 'muted', text: 'y' }), pick(chartY, (v) => { chartY = v; }));
   }
 
   // a history over time (0.37.4): x the time, y one value, a line for every page (a shop, a station)
@@ -364,6 +379,7 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     const el = (n, a = {}, text = '') => { const e = document.createElementNS(ns, n); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (text) e.textContent = text; return e; };
     const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, class: 'cl-chart cl-time', role: 'img', 'aria-label': `${chartY} / ${t('collect.when')}` });
     const lines = new Map();
+    let near = null;
     for (const p of pts) lines.set(p.page, [...(lines.get(p.page) || []), p]);
     if (pts.length) {
       const xs = pts.map((p) => p.x); const ys = pts.map((p) => p.y);
@@ -389,9 +405,15 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
         svg.append(g);
         k++;
       }
+      // the pages of one fetch stand at the same time; a page without a value then is left out
+      near = (x) => {
+        const at = pts.reduce((a, b) => (Math.abs(sx(b.x) - x) < Math.abs(sx(a.x) - x) ? b : a)).x;
+        const items = [...lines].flatMap(([page, list], i) => list.filter((p) => p.x === at).map((p) => ({ x: sx(at), y: sy(p.y), name: lines.size > 1 ? hostOf(page) : '', value: fmt(p.y, kindOf(q, chartY)), colour: `var(--${TONES[i % 6]})` })));
+        return { x: sx(at), top: P, bottom: H - P, label: when(new Date(at).toISOString()), items };
+      };
     } else svg.append(el('text', { x: W / 2, y: H / 2, class: 'lab' }, t('collect.chart.empty')));
     const first = pts.length ? when(new Date(Math.min(...pts.map((p) => p.x))).toISOString()) : '';
-    return h('div', { class: 'cl-chart-box' }, h('div', { class: 'cl-row small' }, h('span', { class: 'muted', text: 'y' }), s, h('span', { class: 'grow' }), pts.length ? h('span', { class: 'muted', text: t('collect.history.since', { n: new Set(pts.map((p) => p.x)).size, date: first }) }) : null), svg);
+    return readable(svg, near, h('span', { class: 'muted', text: 'y' }), s, h('span', { class: 'grow' }), pts.length ? h('span', { class: 'muted', text: t('collect.history.since', { n: new Set(pts.map((p) => p.x)).size, date: first }) }) : null);
   }
 
   // every row as a card; "Karte daraus" makes a card of your knowledge from it

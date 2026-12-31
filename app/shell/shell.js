@@ -57,6 +57,8 @@ import { growPill, wireGrow, renderGarden } from './grow-ui.js';
 import { wireTexCopy } from './tex-copy.js';
 import { draggable, dropZone } from './drag.js';
 
+const SOFT_TOP = '.rs-results, .rs-detail, .rs-collect, .rs-readstart, .rs-side, .rs-loomside, .rd-outline, .rd-text, .rd-marks, .lb-toc, .lb-page, .lb-side, .lb-place, .lp-side, .lp-struct, .ib-pane, .source-right, .talk-list';
+
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 // The view of every tool that has one. A new tool: one line here and one in MODULES (modules.js).
 const VIEWS = {
@@ -215,6 +217,16 @@ export function startShell(root) {
   let keeping = null;
   // 0.48.1.1: over the forest the bar is see-through; once the page moves under it, it gets its ground back
   main.addEventListener('scroll', () => { app.classList.toggle('cmd-solid', main.scrollTop > 4); }, { passive: true });
+  // 0.59.9 (ENTE 30.12.: "könnte dieser Hardcut im Research beim Scrollen schöner gemacht werden"): a box that scrolls
+  // under a standing head gets .soft-top once something is above; styles.css says which boxes run out softly there
+  const softly = (e) => e.classList.toggle('soft-top', e.scrollTop > 2);
+  const softSize = new ResizeObserver((all) => { for (const x of all) softly(x.target); });   // hidden and shown again it is back at the top
+  const softSeen = new WeakSet();
+  document.addEventListener('scroll', ({ target: e }) => {
+    if (!e.matches?.(SOFT_TOP)) return;
+    if (!softSeen.has(e)) { softSeen.add(e); softSize.observe(e); }
+    softly(e);
+  }, { capture: true, passive: true });
   main.addEventListener('scroll', () => {
     if (keeping) {
       // the view moved somewhere on purpose (not us, and not because the content got shorter): let it

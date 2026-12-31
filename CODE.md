@@ -1057,3 +1057,11 @@ Tests: `62-befehle.cjs`.
 ## Schreibansicht: Inhalt zuklappen, Diagramme mit Platz (30.12.)
 - library-view.js `showToc`: Klasse `toc-closed` an `.lb`, Einstellung `library.tocOpen`. Knopf „Inhalt“ oben neben „Zurück“ und Pfeil in der Leiste. „Nur der Abschnitt“ (`focus`) bleibt für sich; „Inhalt“ beendet es. Am Handy ist der Inhalt weiter ein Reiter, dort gilt die Einstellung nicht.
 - math.js `roomForLabels`: KaTeX hängt die Beschriftung senkrechter Pfeile (`\begin{CD}`) ohne eigenen Platz neben den Pfeil. Gemessen wird an einer unsichtbaren Kopie (`.cd-measure`), der fehlende Platz kommt als Rand in em an das Diagramm. Test: 71-schreiben.cjs.
+
+## 0.59.9: Fristen richtig verschieben, Diagramme mit dem Finger, weiche Kanten (31.12.)
+- Ursache Fristen: `later` in deadlines.js zählte bei Überfälligem ab heute. Und die Zeile sprang nach dem Tippen sofort weg, der nächste Tipp auf dieselbe Stelle traf die nächste Frist. So landeten nacheinander alle auf demselben Tag.
+- `setStepDue(path, i, j, to)`: `to` darf eine Funktion des Datums in der Datei sein; zwei schnelle „+7“ sind 14 Tage.
+- deadlines.js `held`: Eine mit +1/+7 verschobene Zeile behält ihren Platz (`slot`), bis die Maus die Fristen verlässt oder man woanders tippt. `date` ist immer das echte Datum: Listen ordnen und filtern nach `slot`, Kalender, Leiste und Zähler nach `date`. Test: 43-fristen.cjs.
+- `shell/chart-touch.js`: `slide(svg, { at, off })` ist der einzige Weg, ein Diagramm mit Finger oder Maus zu lesen; `readout(svg, box, pick)` zeichnet dazu Strich, Punkte und Schild. Jedes neue Diagramm nimmt eines davon. Kinder des SVG haben `pointer-events: none`, weil neu gezeichnete Teile sonst die Berührung verlieren.
+- `SOFT_TOP` in shell.js: Kästen, die unter einem stehenden Kopf scrollen und oben auslaufen (`.soft-top`). Kästen mit eigenen klebenden Werkzeugen oder Menüs darin gehören nicht hinein.
+- `mendExample`: „findet nichts mehr“ heißt, beim letzten Holen fand keine Variable etwas, obwohl Seiten antworteten. Spalten mit Werten bleiben. Test: 41-anzeige.cjs.

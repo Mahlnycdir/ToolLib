@@ -954,8 +954,9 @@ export const restoreSteps = (path) => change(path, (text) => {
 });
 
 // 0.48.0.1: the deadline of a step (j == null) or sub-step; '' takes it away
-export const setStepDue = (path, index, j, date) => change(path, (text) => {
-  if (date && !isDate(date)) return null;
+// 0.59.9: date can be a function of the date in the file, so two quick "+7" add up to 14 days
+export const setStepDue = (path, index, j, to) => change(path, (text) => {
+  if (typeof to !== 'function' && to && !isDate(to)) return null;
   const s = sections(text);
   const k = s.next < 0 ? -1 : j == null ? stepLine(s, index) : subLine(s, index, j);
   if (k < 0) return null;
@@ -963,7 +964,8 @@ export const setStepDue = (path, index, j, date) => change(path, (text) => {
   const m = lines[k].match(/^([ \t]*- \[[ xX!>]\] )(.*)$/);
   if (!m) return null;
   const [txt, due] = splitDue(m[2]);
-  if (due === (date || '')) return null;
+  const date = typeof to === 'function' ? to(due) : to;
+  if (due === (date || '') || (date && !isDate(date))) return null;
   lines[k] = `${m[1]}${withDue(txt, date || '')}`;
   return lines.join('\n');
 });

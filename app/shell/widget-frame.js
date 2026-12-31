@@ -456,7 +456,7 @@ function resizable(grip, el, area, done) {
 function longPress(el, area, start) {
   el.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' || area.classList.contains('arranging')) return;
-    if (e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    if (e.target.closest('input, textarea, select, [contenteditable="true"], .chart-slide')) return;   // a finger resting on a chart reads it
     const at = { x: e.clientX, y: e.clientY };
     const timer = setTimeout(() => {
       cleanup();
