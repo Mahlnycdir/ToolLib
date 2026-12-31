@@ -16,6 +16,7 @@ import { SOURCES } from '../../services/research-sources.js';
 import { pythonStorage } from '../../services/python.js';
 import { isStandalone } from '../../services/pwa.js';
 import { formatTime } from '../views.js';
+import { helperWhyShort } from '../helper-why.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const svg = (name, attrs = {}) => { const el = document.createElementNS(SVG, name); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); return el; };
@@ -70,7 +71,7 @@ const LATER = {
     if (st.ok) return { state: 'ok', text: t('control.h.ok', { version: st.info?.version || '?' }) };
     if (st.info?.network === 'denied' || st.info?.network === 'prompt') return { state: 'warn', text: t('control.h.network') };
     if (st.info?.status === 401) return { state: 'fail', text: t('control.h.token') };
-    return { state: 'fail', text: t('control.h.down') };
+    return { state: 'fail', text: helperWhyShort() };
   },
   async python() {
     try {

@@ -12,12 +12,13 @@ import { t, getLang } from '../i18n/i18n.js';
 import { getNode, localize } from '../services/nodes.js';
 import { nodeBySlug } from '../services/search.js';
 import { loadPref, savePref } from '../services/prefs.js';
-import { myStyle, cleanStyle } from '../services/pdf-style.js';
+import { myStyle, cleanStyle, citeOf } from '../services/pdf-style.js';
 import { entriesOf, sectionsOf, nameOf } from '../services/archive.js';
 import { renderMarkdown } from './markdown.js';
 import { nodeHref, nodeTitle, copyWithToast } from './node-view.js';
 import { mdBlocks, openPdfStudio } from './pdf-pages.js';
-import { refsOf } from './book-pdf.js';
+import { citing, citedIn } from '../services/cite-text.js';
+import { hasRefs, localRefs } from '../services/refs.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 const anchor = (d) => `calc-${d.slug}`;
@@ -70,6 +71,9 @@ export async function renderCalcBook(main, arc, col, { go }) {
   const secs = await load(arc, col, lang);
   if (!main.isConnected) return;
   const onNodeLink = link(lang);
+  // one count of formulas through the whole book, as in its PDF
+  const whole = calcText(secs, lang);
+  const named = { refs: hasRefs(whole) ? localRefs(whole, { lang }) : null, named: new Set() };
   toc.append(h('h2', { class: 'cb-toc-h', text: t('archive.book.contents') }), h('ol', {}, ...secs.map((s) => h('li', {},
     h('strong', { text: t(`archive.sec.${s.key || 'calc'}`) }),
     h('ol', {}, ...s.calcs.map(({ d }) => h('li', {}, h('a', { href: `#${anchor(d)}`, onclick: (e) => { e.preventDefault(); main.querySelector(`#${CSS.escape(anchor(d))}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, text: nodeTitle(d, lang) }))))))));
@@ -78,7 +82,7 @@ export async function renderCalcBook(main, arc, col, { go }) {
     for (const { d, body } of s.calcs) {
       const sec = h('section', { class: 'cb-calc', id: anchor(d), dataset: { slug: d.slug } },
         h('h3', { class: 'cb-title' }, h('a', { href: nodeHref(d.path), title: t('archive.book.open'), text: nodeTitle(d, lang) })));
-      sec.append(renderMarkdown(lower(body), { onCopy: (text) => copyWithToast(text), onNodeLink }));
+      sec.append(renderMarkdown(lower(body), { onCopy: (text) => copyWithToast(text), onNodeLink, ...named }));
       const chips = (key, slugs) => {
         const ds = slugs.map((x) => nodeBySlug(x)).filter(Boolean);
         return ds.length ? h('p', { class: 'cb-links small' }, h('span', { class: 'muted', text: `${t(key)} ` }), ...ds.map((x) => h('a', { class: 'chip small', href: nodeHref(x.path), text: nodeTitle(x, lang) }))) : null;
@@ -94,11 +98,13 @@ export async function renderCalcBook(main, arc, col, { go }) {
     title: nameOf(col, lang),
     style: cleanStyle(loadPref('calcs.pdfStyle', null), myStyle()),
     onStyle: (st) => savePref('calcs.pdfStyle', st),
-    build: async () => {
+    build: async (style) => {
       const fresh = await load(arc, col, lang);
+      const text = calcText(fresh, lang);
+      const cite = await citing(citedIn(text), citeOf(style), lang);
       const cites = new Map();
-      const root = renderMarkdown(calcText(fresh, lang), { cites, onNodeLink, onCite: onNodeLink });
-      return { blocks: mdBlocks(root, { top: 2 }), refs: await refsOf(cites), cover: { title: nameOf(col, lang) } };
+      const root = renderMarkdown(text, { cites, onNodeLink, onCite: onNodeLink, ...cite.options });
+      return { blocks: mdBlocks(root, { top: 2 }), refs: await cite.refs(cites), cover: { title: nameOf(col, lang) } };
     },
   }));
 }

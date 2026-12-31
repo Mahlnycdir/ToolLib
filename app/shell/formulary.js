@@ -3,12 +3,14 @@
 // Every topic has an overview card (type: topic, file name = topic id) that links its cards in reading order.
 // A card says what it follows from (derived_from) and which conventions it uses (conventions); "Leads to" is
 // computed from the other cards. These fields are also the data for the network view that comes later.
+import { follow } from '../services/follow.js';
 import { pageHead } from './views.js';
 import { h } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { allNodes, bestProblem, indexState, nodeBySlug, onIndexChange, searchNodes } from '../services/search.js';
+import { allNodes, indexState, nodeBySlug, onIndexChange } from '../services/search.js';
 import { linksOf } from '../services/nodes.js';
+import { filterBar, whyLine } from './filter-bar.js';
 import { typeset } from './math.js';
 import { inline } from './markdown.js';
 
@@ -105,7 +107,8 @@ export function renderFormulary(main, mod) {
   const input = h('input', { class: 'field', type: 'search', placeholder: t('formulary.filter'), 'aria-label': t('formulary.filter'), autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
   const count = h('p', { class: 'muted small formulary-count' });
   const list = h('div', { class: 'formulary' });
-  main.append(head, h('div', { class: 'filter-row' }, iconEl('search'), input), count, list);
+  const bar = filterBar({ place: 'formulary', onChange: () => draw() });   // 0.52.0
+  main.append(head, h('div', { class: 'filter-row' }, iconEl('search'), input), bar.el, count, list);
 
   const row = (d, lead, open = d.choices?.length) => h('a', { class: 'snip-row snip-main topic-row', href: hrefOf(d.path) },
     h('span', { class: 'snip-title' }, h('span', { text: titleIn(d) }),
@@ -143,10 +146,9 @@ export function renderFormulary(main, mod) {
     count.textContent = t('formulary.count', { cards: plain.length, topics: cards.length - plain.length }) + (open ? ` · ${t('formulary.open', { open })}` : '')
       + (choices.length ? ` · ${t(choices.length === 1 ? 'formulary.choicesOne' : 'formulary.choices', { n: choices.length })}` : '');
     const q = input.value.trim();
-    if (q) {
-      const hits = searchNodes(q, { limit: 200, filter: isCard });
-      list.append(hits.length ? h('div', { class: 'card snip-card' }, hits.map((d) => row(d, bestProblem(d, q, getLang()) ? t('commandbar.solves', { problem: bestProblem(d, q, getLang()) }) : leadIn(d))))
-        : h('p', { class: 'muted', text: t('formulary.none') }));
+    const { hits, on } = bar.find(q, { limit: q ? 200 : Infinity, filter: isCard });
+    if (q || on) {
+      list.append(hits.length ? h('div', { class: 'card snip-card' }, hits.map((d) => row(d, (q && whyLine(d, q)) || leadIn(d)))) : bar.none(t('formulary.none')));
       return;
     }
     if (!plain.length) { list.append(h('p', { class: 'muted', text: t('formulary.empty') })); return; }
@@ -172,6 +174,6 @@ export function renderFormulary(main, mod) {
     try { history.replaceState({ ...(history.state || {}), formFilter: input.value }, ''); } catch { /* ignore */ }
     draw();
   });
-  const stop = onIndexChange((s) => { if (!list.isConnected) stop(); else if (!s.building) draw(); });
+  follow(onIndexChange, list, (s) => { if (!s.building) draw(); });
   draw();
 }

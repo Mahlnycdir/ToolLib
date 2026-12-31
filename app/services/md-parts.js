@@ -5,6 +5,8 @@
 // For Python readers: like splitting a text at its "## " headings into a dict name → text, but writing back only the
 // one entry that changed, line by line.
 
+import { mergeText } from './merge.js';
+
 // Where the part sits: { lines, at (its heading line, or -1), end (the line where the next part starts) }.
 export function partOf(text, name) {
   const lines = text.split('\n');
@@ -29,6 +31,16 @@ export function setPart(text, name, body) {
   return `${lines.join('\n').replace(/\n*$/, '')}\n`;
 }
 
+// Your text of a part as the file keeps it, and the part changed from `base` to `body` while the file may have changed
+// too: both are merged (0.49.1). Without base your text replaces the part. → { next (the file), text (of the part) }
+export const cleanPart = (body, keep = keepInPart) => keep(body).trim();
+export function putPart(file, name, body, base = null, keep = keepInPart) {
+  const mine = cleanPart(body, keep);
+  const there = cleanPart(partText(file, name), keep);
+  const text = base == null ? mine : mergeText(cleanPart(base, keep), mine, there);
+  return { next: text === there ? file : setPart(file, name, keep(text)), text };
+}
+
 // Takes the part out, heading and all.
 export function removePart(text, name) {
   const p = partOf(text, name);
@@ -40,3 +52,5 @@ export function removePart(text, name) {
 
 // Text you typed must not open a part of its own: a line starting with "## " (or a "---") is indented by one space.
 export const keepInPart = (body) => String(body).replace(/^(#{1,6}\s)/gm, ' $1').replace(/^---\s*$/gm, ' ---');
+// The notes of a project keep small headings as they are; only "## " would end the part.
+export const keepNotes = (body) => String(body).replace(/^## /gm, ' ## ');

@@ -4,8 +4,9 @@
 // What the handwriting says (LaTeX from the Mac helper) stands in the note under "## LaTeX (Kladde)", so the search
 // finds it and every note view shows it. ink_read: "mac" asks the Mac to read it (background.js, from anywhere).
 // Where the magnifier stood on a page belongs to this device only (kladde.lupe), not to the repository.
-import { KNOWLEDGE, exists, readText, writeFile } from './storage.js';
-import { parseNode, readNodeText, removeField, setField, writeNode } from './nodes.js';
+import { KNOWLEDGE, editFile, exists, inLine, readText, writeFile } from './storage.js';
+import { mergeFile } from './merge.js';
+import { editNode, parseNode, readNodeText, removeField, setField, writeNode } from './nodes.js';
 import { allNodes, nodeBySlug, refreshNode } from './search.js';
 import { capture, deleteNote, loadNote, saveNote } from './notes.js';
 import { addToProject, placeItem, projectsWith, removeFromProject, skipAutoLink } from './projects.js';
@@ -42,12 +43,16 @@ async function freeBase(base) {
 // project in focus (0.38.0: it goes to a project you chose instead).
 export async function createInkNote({ title, paper = 'grid', strokes = [], join = true }) {
   const at = stamp();
-  const slug = await freeBase(`kladde-${at.slice(0, 10)}-${at.slice(11, 13)}${at.slice(14, 16)}`);
-  const path = `notes/${slug}.md`;
-  const ink = `${slug}.ink`;
-  const text = `---\ntype: note\ntitle: ${q(title || at.slice(0, 16).replace('T', ' '))}\nat: ${q(at)}\ncreated: ${q(at.slice(0, 10))}\nsource: you\nink: ${q(ink)}\npaper: ${PAPERS.includes(paper) ? paper : 'grid'}\nsheets: ${sheetCount(strokes)}\n---\n\n`;
-  await writeFile(inkFile(path, ink), encodeInk(strokes));
-  await writeNode(path, text);
+  // 0.49.1: looking for a free name and writing both files happens in one go, so two new notes never share a name
+  const path = await inLine(`${KNOWLEDGE}/notes/new-kladde`, async () => {
+    const slug = await freeBase(`kladde-${at.slice(0, 10)}-${at.slice(11, 13)}${at.slice(14, 16)}`);
+    const p = `notes/${slug}.md`;
+    const ink = `${slug}.ink`;
+    const text = `---\ntype: note\ntitle: ${q(title || at.slice(0, 16).replace('T', ' '))}\nat: ${q(at)}\ncreated: ${q(at.slice(0, 10))}\nsource: you\nink: ${q(ink)}\npaper: ${PAPERS.includes(paper) ? paper : 'grid'}\nsheets: ${sheetCount(strokes)}\n---\n\n`;
+    await writeFile(inkFile(p, ink), encodeInk(strokes));
+    await writeNode(p, text);
+    return p;
+  });
   await refreshNode(path);
   if (!join) skipAutoLink(path);
   await noteChange(path, 'added');
@@ -64,35 +69,37 @@ export async function loadInkNote(path) {
   return {
     path, ink, title: String(node.meta.title || ''), paper: PAPERS.includes(node.meta.paper) ? node.meta.paper : 'grid',
     at: String(node.meta.at || node.meta.created || ''), inkRead: String(node.meta.ink_read || ''),
-    strokes: raw.length > MAX_INK ? [] : decodeInk(raw), text: node.body.replace(/^\n+/, ''),
+    strokes: raw.length > MAX_INK ? [] : decodeInk(raw), base: raw, text: node.body.replace(/^\n+/, ''),
   };
 }
 
-// Writes the strokes and, if they changed, title, paper and sheets in the head. Returns true if anything changed.
-export async function saveInk(path, { title, paper, strokes }) {
-  const before = await readNodeText(path);
-  const node = parseNode(before, path);
+// Writes the strokes and, if they changed, title, paper and sheets in the head. base: the strokes' text you began with
+// (0.49.1): strokes that came from elsewhere since then stay. Returns { changed, ink } (ink: what the file holds now).
+export async function saveInk(path, { title, paper, strokes, base = null }) {
+  const node = parseNode(await readNodeText(path), path);
   const file = inkFile(path, String(node.meta.ink || ''));
-  const ink = encodeInk(strokes);
-  let changed = false;
-  let old = '';
-  try { old = await readText(file); } catch { old = ''; }
-  if (old !== ink) { await writeFile(file, ink); changed = true; }
-  const m = before.match(/^(﻿?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$))/);
-  if (m) {
+  const own = encodeInk(strokes);
+  const r = await editFile(file, (now) => (now != null && base != null && now !== base ? mergeFile(file, base, own, now) ?? own : own));
+  const ink = r.text;
+  const all = ink === own ? strokes : decodeInk(ink);
+  const headed = await editNode(path, (before) => {
+    const m = before.match(/^(﻿?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$))/);
+    if (!m) return null;
+    const { meta } = parseNode(before, path);
     let head = m[1];
-    if (title && title !== String(node.meta.title || '')) head = setField(head, 'title', q(title));
-    if (paper && PAPERS.includes(paper) && paper !== node.meta.paper) head = setField(head, 'paper', paper);
-    const sheets = sheetCount(strokes);
-    if (Number(node.meta.sheets) !== sheets) head = setField(head, 'sheets', String(sheets));
-    if (head !== m[1]) { await writeNode(path, head + before.slice(m[1].length)); changed = true; }
-  }
+    if (title && title !== String(meta.title || '')) head = setField(head, 'title', q(title));
+    if (paper && PAPERS.includes(paper) && paper !== meta.paper) head = setField(head, 'paper', paper);
+    const sheets = sheetCount(all);
+    if (Number(meta.sheets) !== sheets) head = setField(head, 'sheets', String(sheets));
+    return head + before.slice(m[1].length);
+  });
+  const changed = r.changed || headed.changed;
   if (changed) {
     await refreshNode(path);
     await noteChange(path, 'edited');
     announce([path]);
   }
-  return changed;
+  return { changed, ink };
 }
 
 // 0.46: the page and its strokes go into the trash together; trash: false for an empty page nobody wants back
@@ -126,10 +133,8 @@ export function withLatex(text, lines) {
 }
 
 export async function setLatex(path, lines) {
-  const before = await readNodeText(path);
-  const next = withLatex(before, lines);
-  if (next === before) return false;
-  await writeNode(path, next);
+  const { changed } = await editNode(path, (now) => withLatex(now, lines));
+  if (!changed) return false;
   await refreshNode(path);
   await noteChange(path, 'edited');
   announce([path]);
@@ -152,12 +157,11 @@ export function latexOf(text) {
 
 // Ask the Mac to read it (when the helper is out of reach): ink_read: "mac". The Mac clears it when done.
 export async function askMac(path) {
-  const before = await readNodeText(path);
-  const m = before.match(/^(﻿?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$))/);
-  if (!m) return false;
-  const head = setField(m[1], 'ink_read', q('mac'));
-  if (head === m[1]) return false;
-  await writeNode(path, head + before.slice(m[1].length));
+  const { changed } = await editNode(path, (now) => {
+    const m = now.match(/^(﻿?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$))/);
+    return m ? setField(m[1], 'ink_read', q('mac')) + now.slice(m[1].length) : null;
+  });
+  if (!changed) return false;
   await refreshNode(path);
   await noteChange(path, 'edited');
   announce([path]);
@@ -200,7 +204,7 @@ export async function snipNote({ image, title, fromPath = '', fromTitle = '', fr
 // The picture at the end of a note you already have (its title stays).
 export async function addImageToNote(path, image) {
   const n = await loadNote(path);
-  return saveNote(path, `${n.text.replace(/\s+$/, '')}${n.text.trim() ? '\n\n' : ''}![](${image})`);
+  return saveNote(path, `${n.text.replace(/\s+$/, '')}${n.text.trim() ? '\n\n' : ''}![](${image})`, n.text);
 }
 
 // ------------------------------------------------------------------ this device only

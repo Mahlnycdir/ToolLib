@@ -12,6 +12,7 @@
 //
 // For Python readers: focusView builds the element from the dive state and draws itself again when it changes
 // (onDiveChange), like a small view bound to a model.
+import { follow, onKeyFirst, onSurface } from '../services/follow.js';
 import { h, toast, actionSheet, loadPref } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
@@ -24,7 +25,8 @@ import { diveInto, diveOf, onDiveChange, setFrom, surfaceWith, upTo } from '../s
 import { nodeHref, nodeLead, nodeTitle, typeLabel } from './node-view.js';
 import { colourVar, typeColour } from './colors.js';
 import { typeset } from './math.js';
-import { setTalkPlace } from './loom-talk.js';
+import { openTalk, setTalkPlace } from './loom-talk.js';
+import { setListening } from '../services/listen-note.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 const sectionName = (s) => s.title || (['collect', 'keep', 'apply'].includes(s.id) ? t(`station.${s.id}`) : s.id);
@@ -135,7 +137,7 @@ export function focusView(p, ctx) {
     const lead = h('p', { class: 'lf-here-lead', text: nodeLead(here, lang) });
     card.append(formula, lead, h('div', { class: 'btn-row lf-here-btns' },
       h('a', { class: 'btn small', href: nodeHref(here.path) }, iconEl('external'), h('span', { text: t('dive.open') })),
-      h('button', { type: 'button', class: 'btn small lf-think', onclick: () => document.querySelector('.lp-side .talk-in, .loom-talk:not([hidden]) .talk-in')?.focus() }, iconEl('mic'), h('span', { text: t('dive.think') }))));
+      h('button', { type: 'button', class: 'btn small lf-think', onclick: () => { setListening(true); openTalk({ go }); } }, iconEl('mic'), h('span', { text: t('dive.think') }))));
     getNode(here.path).then((n) => {
       if (!n || !card.isConnected) return;
       const tex = firstFormula(n.body);
@@ -166,19 +168,15 @@ export function focusView(p, ctx) {
 
   // Escape (no dialog, not typing) surfaces one level; Loom's "auftauchen" too
   const key = (e) => {
-    if (!el.isConnected) { stop(); return; }
     if (e.key !== 'Escape' || !diveOf(path).trail.length) return;
     if (document.querySelector('.modal-backdrop, .sheet-backdrop, .action-sheet')) return;
     if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return;
     e.preventDefault();
     upOne();
   };
-  const said = (e) => { if (!el.isConnected) { stop(); return; } if (!e.detail || e.detail === path) upOne(); };
-  const offDive = onDiveChange((pp) => { if (!el.isConnected) { stop(); return; } if (pp === path) draw(); });
-  document.addEventListener('keydown', key, true);
-  window.addEventListener('loom:surface', said);
-  function stop() { offDive(); document.removeEventListener('keydown', key, true); window.removeEventListener('loom:surface', said); }
-  el.cleanup = stop;
+  follow(onKeyFirst, el, key);
+  follow(onSurface, el, (e) => { if (!e.detail || e.detail === path) upOne(); });
+  follow(onDiveChange, el, (pp) => { if (pp === path) draw(); });
   draw();
   return el;
 }

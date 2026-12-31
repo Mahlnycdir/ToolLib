@@ -18,7 +18,7 @@
 // For Python readers: a tiny state machine (idle → running → done/withered) kept in localStorage, plus an append-only
 // log file in the knowledge; rewards are a fold over the log.
 import { loadPref, savePref } from './prefs.js';
-import { KNOWLEDGE, exists, readText, writeFile, mkdirp } from './storage.js';
+import { KNOWLEDGE, editFile, exists, readText } from './storage.js';
 import { noteChange } from './sync.js';
 import { addTime } from './projects.js';
 
@@ -145,11 +145,8 @@ export async function loadGarden() {
 }
 async function addToGarden(rec) {
   const f = `${KNOWLEDGE}/${GARDEN}`;
-  const had = await exists(f);
   const head = '# Focus garden\n\nOne line per focus session (written by Loom): day, time, minutes, plant, ok or withered, project, step.\n\n';
-  const text = had ? await readText(f) : head;
-  await mkdirp(`${KNOWLEDGE}/focus`).catch(() => {});
-  await writeFile(f, `${text.replace(/\n*$/, '\n')}${lineOf(rec)}\n`);
+  const { had } = await editFile(f, (now) => `${(now ?? head).replace(/\n*$/, '\n')}${lineOf(rec)}\n`);
   await noteChange(GARDEN, had ? 'edited' : 'added');
 }
 

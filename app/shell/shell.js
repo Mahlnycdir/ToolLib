@@ -3,6 +3,8 @@
 // #/new (a new snippet of yours), #/edit/<path> (change one of yours) and #/src/<path> (any node as it is written).
 // Since 0.15.0 the shell is built around one way of working: Start says where to begin, a project in focus takes in
 // whatever you create, "+" creates anything from anywhere, and every node shows what it belongs to.
+import { onLongPress, toolOfPath } from './back.js';
+import { renderInbox } from './inbox-view.js';
 import { h, toast, modal, closeTopModal } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang, setLang, onLangChange } from '../i18n/i18n.js';
@@ -16,12 +18,13 @@ import { renderNet } from './net-view.js';
 import { renderShelf } from './shelf-view.js';
 import { renderArchive } from './archive-view.js';
 import { renderWorkshop, renderBuild } from './workshop-view.js';
+import { renderOnline } from './online-view.js';
 import { renderDocument } from './doc-view.js';
 import { appearance, onThemeChange, setAppearance, shownTheme } from '../services/theme.js';
 import { applyUpdate, checkForUpdate, onPwaChange, pwaState } from '../services/pwa.js';
 import { isConfigured, onSyncChange, phaseText, refreshPending, syncKnowledge, syncState } from '../services/sync.js';
 import { bind, matches, keyTitle, withKeys, formatKeys, helpRows, onKeysChange, hasKeyboard } from '../services/keys.js';
-import { bestProblem, buildIndex, updateIndex, searchScope, indexState, nodeByPath, onIndexChange, refreshNode, searchDetailed, searchNodes, rememberPick } from '../services/search.js';
+import { bestProblem, buildIndex, updateIndex, searchScope, indexState, nodeByPath, onIndexChange, onNodesChange, refreshNode, searchDetailed, rememberPick } from '../services/search.js';
 import { searchNote } from './search-note.js';
 import { renderFormulary } from './formulary.js';
 import { copyWithToast, nodeHref, nodeLead, nodeTitle, recentPaths, renderCheatsheet, renderNode, typeAccent, typeIcon, typeLabel } from './node-view.js';
@@ -29,7 +32,7 @@ import { renderSnippetForm } from './snippet-form.js';
 import { queueSearch, renderResearch } from './research-view.js';
 import { parseQuery } from '../services/research-merge.js';
 import { onAnnounce } from '../services/channel.js';
-import { scopeChips } from './scope-chips.js';
+import { filterBar, whyLine } from './filter-bar.js';
 import { startAutoSync } from '../services/autosync.js';
 import { parseStart, resumeInterrupted } from '../services/crawl.js';
 import { watchInbox } from '../services/pdf-inbox.js';
@@ -44,16 +47,22 @@ import { paintProject, renderNote, renderProject, renderProjects } from './proje
 import { openProjectDrawer } from './project-board.js';
 import { CREATORS, createMenu } from './create.js';
 import { focusProject, onFocusChange, projects, startAutoLink } from '../services/projects.js';
-import { capture } from '../services/notes.js';
+import { capture, inbox } from '../services/notes.js';
 import { mark } from '../services/trail.js';
 import { benchStrip, loomMark, openTabs } from './loom.js';
 import { toggleTalk } from './loom-talk.js';
+import { withFormulas } from './markdown.js';
+import { listening, onListenChange } from '../services/listen-note.js';
 import { growPill, wireGrow, renderGarden } from './grow-ui.js';
+import { wireTexCopy } from './tex-copy.js';
 import { draggable, dropZone } from './drag.js';
+
+const SOFT_TOP = '.rs-results, .rs-detail, .rs-collect, .rs-readstart, .rs-side, .rs-loomside, .rd-outline, .rd-text, .rd-marks, .lb-toc, .lb-page, .lb-side, .lb-place, .lp-side, .lp-struct, .ib-pane, .source-right, .talk-list';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 // The view of every tool that has one. A new tool: one line here and one in MODULES (modules.js).
 const VIEWS = {
+  inbox: (main, mod, ctx) => renderInbox(main, mod, ctx),   // 0.58.0: every note without a project, and all notes
   projects: (main, mod, ctx) => renderProjects(main, mod, ctx),
   cheatsheet: (main, mod, ctx) => renderCheatsheet(main, mod, ctx),
   formulary: (main, mod) => renderFormulary(main, mod),
@@ -62,6 +71,7 @@ const VIEWS = {
   kobra: (main) => renderKobra(main),
   shelf: (main, mod, ctx) => renderShelf(main, mod, ctx),   // 0.29.0: the library to browse
   workshop: (main, mod, ctx) => renderWorkshop(main, mod, ctx),   // 0.40: #/m/workshop, #/m/workshop/new
+  online: (main) => renderOnline(main),   // 0.50.0
   garden: (main, mod, ctx) => renderGarden(main, mod, ctx),   // 0.40.5: the focus garden
   archive: (main, mod, ctx) => renderArchive(main, mod, ctx),   // 0.39.0: #/m/archive, #/m/archive/new, #/m/archive/<collection>
   // 0.26.0: #/m/net/<slug> puts that node in the middle
@@ -142,11 +152,13 @@ export function startShell(root) {
   let shownEntry = null;
   let shownHash = '';
   let entrySeq = Date.now();
-  function entryId() {
+  let via = '';   // the main window put into the history on the way to a tool's last place (openTool)
+  function entryId(before = '') {
     let id = history.state?.toollibEntry;
     if (!id) {
       id = ++entrySeq;
-      try { history.replaceState({ ...(history.state || {}), toollibEntry: id }, ''); } catch { /* keeps working without */ }
+      // from (0.56.2): the address this one was opened from, for the button Back (back.js)
+      try { history.replaceState({ ...(history.state || {}), toollibEntry: id, from: via || before || '' }, ''); } catch { /* keeps working without */ }
     }
     return id;
   }
@@ -205,6 +217,16 @@ export function startShell(root) {
   let keeping = null;
   // 0.48.1.1: over the forest the bar is see-through; once the page moves under it, it gets its ground back
   main.addEventListener('scroll', () => { app.classList.toggle('cmd-solid', main.scrollTop > 4); }, { passive: true });
+  // 0.59.9 (ENTE 30.12.: "könnte dieser Hardcut im Research beim Scrollen schöner gemacht werden"): a box that scrolls
+  // under a standing head gets .soft-top once something is above; styles.css says which boxes run out softly there
+  const softly = (e) => e.classList.toggle('soft-top', e.scrollTop > 2);
+  const softSize = new ResizeObserver((all) => { for (const x of all) softly(x.target); });   // hidden and shown again it is back at the top
+  const softSeen = new WeakSet();
+  document.addEventListener('scroll', ({ target: e }) => {
+    if (!e.matches?.(SOFT_TOP)) return;
+    if (!softSeen.has(e)) { softSeen.add(e); softSize.observe(e); }
+    softly(e);
+  }, { capture: true, passive: true });
   main.addEventListener('scroll', () => {
     if (keeping) {
       // the view moved somewhere on purpose (not us, and not because the content got shorter): let it
@@ -296,10 +318,12 @@ export function startShell(root) {
     staleWaiting = false;
     // a dialog or sheet belongs to the page it was opened on: a new page closes it (0.25.0; until then it stayed open)
     if (renderedHash !== null && location.hash !== renderedHash) for (let i = 0; i < 6 && closeTopModal(); i++);
+    const before = renderedHash;
     renderedHash = location.hash;
     setDrawer(false); // also when the route changes from outside, e.g. the back button
     savePosition();
-    const entry = entryId();
+    const entry = entryId(before);
+    via = '';
     shownEntry = entry;
     // only these views come back to their last place on a new visit; settings, writing and forms start fresh
     shownHash = ['home', 'module', 'node'].includes(route.kind) ? location.hash || '#/home' : '';
@@ -382,7 +406,7 @@ export function startShell(root) {
   // 0.39.0: the group "Wissen" became the archive. 0.39.1 (ENTE: "Die extra Shortcuts an der Seite für die Snippets und
   // Formeln können weg … wird das schnell zu viel"): only the overview and the network; formulary, cheatsheet and every
   // other collection open from the overview (inArchive in modules.js keeps them out of the rail)
-  const RAIL_GROUPS = [['work', ['projects', 'shelf']], ['know', ['archive', 'net']], ['tools', ['scraper', 'kobra', 'kladde', 'workshop', 'garden']]];
+  const RAIL_GROUPS = [['work', ['inbox', 'projects', 'shelf']], ['know', ['archive', 'net']], ['tools', ['scraper', 'kobra', 'kladde', 'workshop', 'online', 'garden']]];
   function railButton({ id, iconName, label, active, onclick, accentId }) {
     const tile = iconEl(iconName, 'tile');
     paintAccent(tile, accentId);
@@ -390,7 +414,7 @@ export function startShell(root) {
     const short = t(`rail.${id}`) === `rail.${id}` ? label : t(`rail.${id}`);
     const b = h('button', { type: 'button', class: `rail-btn${active ? ' active' : ''}`, 'aria-label': label, title: label, 'aria-current': active ? 'page' : null, dataset: { id }, onclick },
       tile, h('span', { class: 'rail-label', text: label }), h('span', { class: 'rail-short', 'aria-hidden': 'true', text: short }));
-    const action = { home: 'go.home', projects: 'go.projects', scraper: 'go.research', settings: 'go.settings', net: 'go.net' }[id];
+    const action = { home: 'go.home', inbox: 'go.inbox', projects: 'go.projects', scraper: 'go.research', settings: 'go.settings', net: 'go.net' }[id];
     if (action) keyTitle(b, label, action);
     return b;
   }
@@ -398,10 +422,12 @@ export function startShell(root) {
   // 0.47.2 (ENTE 10.12.: "Irgendwie soll der Weg genau gespeichert sein … Wenn ich zweimal auf ein Tool klicke, dann
   // möchte ich im Hauptfenster des Tools landen, alles andere wird erstmal so gelassen und kann wieder aufgerufen
   // werden"): the last address per tool (a node counts for the tool it belongs to), kept on this device.
-  const toolOfRoute = (route) => (route.kind === 'module' ? route.mod.id : route.kind === 'node' ? (route.path.startsWith('projects/') || route.path.startsWith('notes/') ? 'projects' : typeAccent(nodeByPath(route.path)?.type)) : route.kind === 'write' ? 'projects' : '');
+  const toolOfRoute = (route) => (route.kind === 'module' ? route.mod.id : route.kind === 'node' ? toolOfNode(route.path) : route.kind === 'write' ? 'projects' : '');
+  // 0.58.0: a note without a project belongs to the inbox
+  const toolOfNode = (path) => (path.startsWith('projects/') || path.startsWith('notes/') ? toolOfPath(path) : typeAccent(nodeByPath(path)?.type));
   function notePlace(route) {
     const tool = toolOfRoute(route);
-    if (!tool || tool === 'shell' || !location.hash.startsWith('#/')) return;
+    if (!tool || tool === 'shell' || tool === 'inbox' || !location.hash.startsWith('#/')) return;
     const all = loadPref('rail.last', {}) || {};
     if (all[tool] === location.hash) return;
     all[tool] = location.hash;
@@ -414,6 +440,16 @@ export function startShell(root) {
     if (at.startsWith('#/n/')) { try { if (!nodeByPath(at.slice(4).split('/').map(decodeURIComponent).join('/'))) return `#/m/${id}`; } catch { return `#/m/${id}`; } }
     return at;
   }
+  // 0.56.2 (ENTE 28.12.): a tool opens where you last were in it, and its main window lies before that in the history, so
+  // Back leads there and not to Heute (on the iPhone there is no double-click to get out of the circle).
+  function openTool(id) {
+    const home = `#/m/${id}`;
+    const last = lastPlaceIn(id);
+    if (last !== home && location.hash !== home && location.hash !== last) {
+      try { history.pushState({ toollibEntry: ++entrySeq, from: location.hash || '#/home' }, '', home); via = home; } catch { /* then without */ }
+    }
+    go(last);
+  }
   // the main window: what the tool had open is put aside (it stays in the list and in your history), then its start
   const TOOL_OPEN = { library: ['library.open'], scraper: ['research.read', 'collect.open', 'crawl.open'], shelf: ['shelf.project'] };
   function toolHome(id) {
@@ -421,13 +457,28 @@ export function startShell(root) {
     if (location.hash === `#/m/${id}`) render(); else go(`#/m/${id}`);
   }
 
+  // 0.58.0: how many notes wait in the inbox, small on its button (module bar and the bar of the phone)
+  function withCount(b) {
+    b.append(h('span', { class: 'nav-count', 'aria-hidden': 'true' }));
+    b.dataset.count = '1';
+    showCount(b);
+  }
+  function showCount(b, n = indexState().ready ? inbox().length : 0) {
+    const el = b.querySelector('.nav-count');
+    el.hidden = !n;
+    el.textContent = n > 99 ? '99+' : String(n);
+    b.setAttribute('aria-label', n ? `${t('module.inbox.name')}, ${t('start.inbox.count', { n })}` : t('module.inbox.name'));
+  }
+  const showCounts = () => { const n = indexState().ready ? inbox().length : 0; for (const b of app.querySelectorAll('[data-count]')) showCount(b, n); };
+  onNodesChange(showCounts);
+
   function renderRail(route = currentRoute()) {
     rail.replaceChildren();
     rail.append(h('button', { type: 'button', class: 'brand', 'aria-label': t('nav.home'), title: t('nav.home'), onclick: () => go('#/home') },
       h('span', { class: 'brand-loom' }, loomMark(26)), h('span', { class: 'brand-name', text: t('app.name') })));
     // 0.36.1 (Ordnung): the tools in three groups, each with a small name: work, knowledge, tools
     const list = h('div', { class: 'rail-modules' });
-    const nodeModule = route.kind === 'node' ? (route.path.startsWith('projects/') || route.path.startsWith('notes/') ? 'projects' : typeAccent(nodeByPath(route.path)?.type)) : '';
+    const nodeModule = route.kind === 'node' ? toolOfNode(route.path) : '';
     const home = railButton({ id: 'home', iconName: 'home', label: t('nav.home'), active: route.kind === 'home', accentId: 'shell', onclick: () => go('#/home') });
     const placed = new Set();
     RAIL_GROUPS.forEach(([gid, ids], gi) => {
@@ -444,8 +495,9 @@ export function startShell(root) {
         // 0.39.1: under the heading "Archiv" the button is called "Übersicht" (beside "Netz")
         // 0.47.2 (ENTE 10.12.): a tool opens where you last were in it; a double-click opens its main window (the
         // last place stays and comes back with the next single click from elsewhere)
-        const b = railButton({ id: m.id, iconName: m.icon, label: m.id === 'archive' ? t('rail.archive') : t(`module.${m.id}.name`), active, accentId: m.id, onclick: () => (m.href ? location.assign(m.href) : go(active ? `#/m/${m.id}` : lastPlaceIn(m.id))) });
-        if (!m.href) b.addEventListener('dblclick', () => toolHome(m.id));
+        const b = railButton({ id: m.id, iconName: m.icon, label: m.id === 'archive' ? t('rail.archive') : t(`module.${m.id}.name`), active, accentId: m.id, onclick: () => (m.href ? location.assign(m.href) : (active || m.id === 'inbox' ? go(`#/m/${m.id}`) : openTool(m.id))) });
+        if (m.id === 'inbox') withCount(b);
+        if (!m.href) { b.addEventListener('dblclick', () => toolHome(m.id)); onLongPress(b, () => toolHome(m.id)); }
         list.append(b);
       }
     });
@@ -516,6 +568,9 @@ export function startShell(root) {
   const talkBtn = h('button', { type: 'button', class: 'icon-btn talk-btn', onclick: () => toggleTalk({ go }) });
   const fab = h('button', { type: 'button', class: 'loom-fab', onclick: (e) => { if (fab.dataset.moved) { delete fab.dataset.moved; e.preventDefault(); return; } toggleTalk({ go }); } });
   movableFab(fab);
+  const showAloud = () => { for (const b of [talkBtn, fab]) b.classList.toggle('aloud', listening()); };
+  onListenChange(showAloud);
+  showAloud();
   const pill = h('button', { type: 'button', class: 'focus-pill', hidden: true });
   // 0.32.0: tabs for Heute and the projects you work on, "+" for all projects; 0.33.7: exactly the projects in focus,
   // in the order of their priorities, as many as there are (the row scrolls sideways)
@@ -565,6 +620,7 @@ export function startShell(root) {
       // 0.40.5: the focus session (plant and time left) beside +, on every page while it runs
       cmd.append(menuBtn, tabs, h('div', { class: 'cmd-field' }, iconEl('cmdline', 'cmd-icon'), input, kbd, helpBtn), talkBtn, growPill({ go }), plusBtn, pill, results);
       wireGrow();
+      wireTexCopy();
       // 0.48.1.1: the forest reaches up behind the bar by exactly its height
       new ResizeObserver(() => app.style.setProperty('--cmd-h', `${cmd.offsetHeight}px`)).observe(cmd);
       app.append(fab);
@@ -637,45 +693,51 @@ export function startShell(root) {
 
   // Hits from the knowledge come first; a command with a word that starts with the query moves to the top.
   // Where a jump leads (0.15.1): Start and every tool, in the order of the module bar. Alt+1 … Alt+9 go there too.
+  // 0.58.0: the inbox stands second but has no number (Alt+I), so every number leads where it always did
   const jumps = () => [{ id: 'home', icon: 'home', accent: 'shell', label: t('nav.home'), run: () => go('#/home') },
-    ...READY.map((m) => ({ id: m.id, icon: m.icon, accent: m.id, label: t(`rail.${m.id}`) === `rail.${m.id}` ? t(`module.${m.id}.name`) : t(`rail.${m.id}`), run: () => { if (m.href) location.href = m.href; else go(`#/m/${m.id}`); } }))];
+    ...[...READY].sort((a, b) => (b.id === 'inbox') - (a.id === 'inbox')).map((m) => ({ id: m.id, icon: m.icon, accent: m.id, label: t(`rail.${m.id}`) === `rail.${m.id}` ? t(`module.${m.id}.name`) : t(`rail.${m.id}`), run: () => { if (m.href) location.href = m.href; else go(`#/m/${m.id}`); } }))];
+
+  const numbered = () => jumps().filter((j) => j.id !== 'inbox');
 
   let lastNote = null;
+  // 0.52.0: the filter of every search, on top of the list; a tap keeps the field focused and the list where it is
+  const bar = filterBar({ place: 'cmd', onChange: () => { input.focus({ preventScroll: true }); selected = 0; showResults({ stay: true }); } });
   function entries(query) {
     const q = query.trim();
     const cmds = match(query);
     const lang = getLang();
     // Nothing typed: the bar is a springboard. Tools as tiles, your projects, what you opened last.
-    if (!q) {
+    const plusNote = /^\+\s*\S/.test(q);
+    const found = bar.find(plusNote ? '' : q, { limit: bar.on() ? 40 : 8 });
+    lastNote = found.note;
+    if (!q && !found.on) {
       const focus = focusProject();
       const mine = projects().filter((p) => p.state === 'active').sort((a, b) => (b.path === focus?.path) - (a.path === focus?.path)).slice(0, 4);
       return [
-        ...jumps().map((j, i) => ({ ...j, jump: true, hint: i < 9 ? String(i + 1) : '' })),
+        ...jumps().map((j) => ({ ...j, jump: true, hint: (/^[1-9]$/.exec(String(numbered().findIndex((x) => x.id === j.id) + 1)) || [''])[0] })),
         ...mine.map((p) => ({ project: p, label: p.title, detail: p.steps?.next ? `${t('project.next')} ${p.steps.next}` : p.goal, icon: 'target', accent: 'projects', run: () => go(nodeHref(p.path)) })),
         ...recentPaths().map(nodeByPath).filter((d) => d && d.type !== 'project').slice(0, 5).map((d) => ({ node: d, label: nodeTitle(d, lang), detail: typeLabel(d.type), icon: typeIcon(d.type), accent: typeAccent(d.type), run: () => go(nodeHref(d.path)) })),
       ];
     }
     // A hit found through one of its problems shows that problem instead of the first sentence.
-    const found = q ? searchDetailed(q, { limit: 8, scope: searchScope() }) : null;
-    lastNote = found?.note || null;
     // 0.30.0, "Problem zuerst": a path whose problems fit what you typed comes first, also when the search ranked it lower
-    if (found && q.length >= 3) {
-      const way = searchNodes(q, { limit: 2, filter: (x) => x.type === 'path' }).find((x) => bestProblem(x, q, lang) || found.hits[0]?.path === x.path);
+    if (q.length >= 3 && !found.on && !plusNote) {
+      const way = searchDetailed(q, { limit: 2, scope: searchScope(), filter: (x) => x.type === 'path' }).hits.find((x) => bestProblem(x, q, lang) || found.hits[0]?.path === x.path);
       if (way) found.hits = [way, ...found.hits.filter((x) => x.path !== way.path)].slice(0, 8);
     }
-    const nodes = (found ? found.hits : recentPaths().map(nodeByPath).filter(Boolean).slice(0, 4)).map((d) => {
-      const problem = q ? bestProblem(d, q, lang) : '';
+    const nodes = found.hits.map((d) => {
       return {
-        node: d, label: nodeTitle(d, lang), problem,
-        detail: [typeLabel(d.type), problem ? t('commandbar.solves', { problem }) : nodeLead(d, lang)].filter(Boolean).join(' · '),
+        node: d, label: nodeTitle(d, lang),
+        detail: [typeLabel(d.type), (q && whyLine(d, q)) || nodeLead(d, lang)].filter(Boolean).join(' · '),
         icon: typeIcon(d.type), accent: typeAccent(d.type), run: () => go(nodeHref(d.path)),
       };
     });
     const ql = q.toLowerCase();
+    if (found.on && !plusNote) cmds.length = 0;   // whoever filters looks for knowledge, not for a command
     const strong = q && cmds.length && cmds[0].label.toLowerCase().split(/\s+/).some((w) => w.startsWith(ql));
     const list = strong ? [...cmds.slice(0, 3), ...nodes] : [...nodes, ...cmds.slice(0, nodes.length ? 3 : 8)];
     // Catch what you typed as a note (0.15.0): into the project in focus, otherwise into the inbox. "+ text" puts it first.
-    const plus = /^\+\s*\S/.test(q);
+    const plus = plusNote;
     const noteText = plus ? q.replace(/^\+\s*/, '') : q;
     if (noteText.length >= 2 && indexState().hasKnowledge) {
       const f = focusProject();
@@ -774,7 +836,8 @@ export function startShell(root) {
     input.setAttribute('aria-expanded', 'true');
   }
 
-  function showResults() {
+  function showResults({ stay = false } = {}) {
+    const at = results.scrollTop;
     if (wantsHelp()) { showHelpList(); return; }
     app.classList.remove('cmd-help');
     shown = entries(input.value);
@@ -782,13 +845,15 @@ export function startShell(root) {
     results.replaceChildren();
     let section = null;
     let tiles = null;
+    const words = input.value.trim();
+    if (!/^\+\s*\S/.test(words) && indexState().hasKnowledge) results.append(bar.el);
+    if ((words || bar.on()) && !shown.some((c) => c.node) && !shown.some((c) => c.capture && /^\+/.test(words)) && (bar.on() || searchScope().length)) results.append(bar.none(''));
     shown.forEach((c, i) => {
-      const kind = c.jump ? 'jump' : c.project ? 'projects' : c.node ? (input.value.trim() ? 'hits' : 'recent') : 'commands';
+      const kind = c.jump ? 'jump' : c.project ? 'projects' : c.node ? (words || bar.on() ? 'hits' : 'recent') : 'commands';
       if (kind !== section) {
         section = kind;
         results.append(h('div', { class: 'cmd-sec', text: t(`commandbar.${kind}`) }));
         // how the hits were found (0.19.0): a corrected word, other names, what you opened before
-        if (kind === 'hits') results.append(scopeChips(() => { input.focus({ preventScroll: true }); showResults(); }));   // 0.44.2: in names, in problems
         if (kind === 'hits' && lastNote) { const n = searchNote(lastNote, 'cmd-note'); if (n) results.append(n); }
         if (kind === 'jump') { tiles = h('div', { class: 'cmd-jumps' }); results.append(tiles); }
       }
@@ -803,7 +868,7 @@ export function startShell(root) {
       }
       const lead = c.swatch ? h('span', { class: 'swatch small', style: { background: c.swatch } }) : iconEl(c.icon, 'tile small');
       if (c.accent) paintAccent(lead, c.accent);
-      const text = c.detail ? h('span', { class: 'cmd-text' }, h('span', { class: 'cmd-label', text: c.label }), h('span', { class: 'cmd-detail', text: c.detail })) : h('span', { class: 'cmd-label', text: c.label });
+      const text = c.detail ? h('span', { class: 'cmd-text' }, h('span', { class: 'cmd-label', text: c.label }), h('span', { class: 'cmd-detail' }, ...(c.node ? withFormulas(c.detail) : [c.detail]))) : h('span', { class: 'cmd-label', text: c.label });
       const row = h('div', { class: `cmd-row${i === selected ? ' sel' : ''}`, role: 'option', id: `cmd-opt-${i}`, 'aria-selected': String(i === selected) }, lead, text);
       if (c.node?.code) {
         const copy = h('button', { type: 'button', class: 'icon-btn cmd-copy', title: t('node.copyCode'), 'aria-label': `${t('node.copyCode')}: ${c.label}`, html: icon('copy') });
@@ -815,13 +880,13 @@ export function startShell(root) {
       row.addEventListener('click', () => runAt(i));
       results.append(row);
     });
-    if (!shown.length) results.append(h('div', { class: 'cmd-empty', text: t('commandbar.empty') }));
+    if (!shown.length && !bar.on()) results.append(h('div', { class: 'cmd-empty', text: t('commandbar.empty') }));
     results.append(h('div', { class: 'cmd-foot', text: footText() }));
     input.setAttribute('aria-activedescendant', shown.length ? `cmd-opt-${selected}` : '');
     app.classList.add('cmd-open');
     placeResults();
     input.setAttribute('aria-expanded', 'true');
-    keepInList(results.querySelector('.cmd-row.sel'));
+    if (stay) results.scrollTop = at; else keepInList(results.querySelector('.cmd-row.sel'));
   }
 
   // Scrolls only the list so the chosen row is seen. scrollIntoView also moved the page on the iPhone (0.22.0).
@@ -846,6 +911,8 @@ export function startShell(root) {
     if (c.node && input.value.trim()) rememberPick(input.value.trim(), c.node.slug);
     input.value = '';
     selected = 0;
+    bar.clear();
+    keepUntil = 0;
     hideResults();
     input.blur();
     c.run();
@@ -853,14 +920,22 @@ export function startShell(root) {
 
   input.addEventListener('focus', () => { selected = 0; showResults(); });
   input.addEventListener('input', () => { selected = 0; if (input.value.trim() && input.value.trim() !== '?') helpMode = false; showResults(); });
-  // 0.44.3: on the phone a tap on a chip (Namen, Probleme) takes the focus from the field, although the chip keeps
+  // 0.44.3: on the phone a tap on a chip of the filter takes the focus from the field, although the chip keeps
   // it with preventDefault on a mouse: the list closed. A tap inside the list now keeps it open and the field focused.
   let keepUntil = 0;
-  results.addEventListener('pointerdown', (e) => { if (e.target.closest('.cmd-scope')) keepUntil = Date.now() + 600; }, true);
+  // The same tap on "?", on an example of the help and on the copy button; and whoever already has the focus back when
+  // the timer looks (the iPhone takes it at the tap, the click returns it) keeps the list. hasFocus: another window closes it.
+  const keepOpen = (e) => { if (e.target.closest(e.pointerType === 'mouse' ? '.sf, .sf-none' : '.sf, .sf-none, .cmd-help-btn, .cmd-help-row, .cmd-copy')) keepUntil = Date.now() + 600; };
+  results.addEventListener('pointerdown', keepOpen, true);
+  helpBtn.addEventListener('pointerdown', keepOpen);
   input.addEventListener('blur', () => setTimeout(() => {
+    if (document.activeElement === input && document.hasFocus()) return;
     if (Date.now() < keepUntil) { input.focus({ preventScroll: true }); return; }
+    if (results.contains(document.activeElement)) return;   // 0.52.0: Tab leads into the filter
     hideResults();
   }, 120));
+  results.addEventListener('focusout', () => setTimeout(() => { if (Date.now() >= keepUntil && document.activeElement !== input && !results.contains(document.activeElement)) hideResults(); }, 120));
+  results.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); input.focus(); } });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); selected = Math.min(selected + 1, shown.length - 1); showResults(); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); selected = Math.max(selected - 1, 0); showResults(); }
@@ -868,7 +943,7 @@ export function startShell(root) {
     else if (matches(e, 'cmd.note')) { e.preventDefault(); const i = shown.findIndex((c) => c.capture); if (i >= 0) runAt(i); }
     else if (e.key === 'Enter') { e.preventDefault(); if (!wantsHelp()) runAt(selected); }
     else if (e.key === 'Escape' && helpMode && !/^\s*\?\s*$/.test(input.value)) { e.preventDefault(); helpMode = false; showResults(); }
-    else if (e.key === 'Escape') { e.preventDefault(); input.value = ''; hideResults(); input.blur(); }
+    else if (e.key === 'Escape') { e.preventDefault(); input.value = ''; bar.clear(); keepUntil = 0; hideResults(); input.blur(); }
   });
 
   // the keys of Settings › Keys (0.17.0); Alt+1 … 9 and Escape stay as they are
@@ -878,6 +953,7 @@ export function startShell(root) {
     // 0.48.1.1: "?" opens the line with everything it can do; the list of keys is a button there
     help: () => { if (document.querySelector('.modal-backdrop, .sheet-backdrop')) return false; helpMode = true; input.focus(); showResults(); },
     'go.home': () => go('#/home'),
+    'go.inbox': () => go('#/m/inbox'),
     'go.projects': () => go('#/m/projects'),
     'go.write': () => go('#/m/library'),
     'go.research': () => go('#/m/scraper'),
@@ -900,7 +976,7 @@ export function startShell(root) {
     if (e.altKey && !e.metaKey && !e.ctrlKey && /^Digit[1-9]$/.test(e.code)) {
       // On a Mac, Option+digit types signs ([ ] | \ { } on a German keyboard). While you type, the sign wins over the jump.
       if (typing && !/^[1-9]$/.test(e.key)) return;
-      const j = jumps()[Number(e.code.slice(5)) - 1];
+      const j = numbered()[Number(e.code.slice(5)) - 1];
       if (j) { e.preventDefault(); hideResults(); input.blur(); j.run(); }
     }
     // Escape closes the top dialog or sheet. In a text field it is left to the field (it may clear it), except in a
@@ -989,8 +1065,11 @@ export function startShell(root) {
   const typingInMain = () => main.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.value;
   // You are in the middle of something the open view holds (0.31.0): a dialog or sheet, the canvas on the whole
   // screen, or writing in an editor. A change from elsewhere then waits until you go to another page.
-  const busyInMain = () => typingInMain() || !!document.querySelector('.modal-backdrop, .sheet-backdrop')
-    || document.body.classList.contains('pc-full-open') || !!main.querySelector('.dictate-btn.on')
+  // 0.56.5: nor right after a tap: you are ticking off, and a button must not move away under your finger
+  let tappedAt = 0;
+  main.addEventListener('pointerdown', () => { tappedAt = Date.now(); }, true);
+  const busyInMain = () => Date.now() - tappedAt < 1500 || typingInMain() || !!document.querySelector('.modal-backdrop, .sheet-backdrop')
+    || document.body.classList.contains('pc-full-open') || !!main.querySelector('.dictate-btn.on, .dictate-btn.writing')
     || (main.contains(document.activeElement) && !!document.activeElement.closest('[contenteditable="true"], .cm-editor'));
 
   // ---------------------------------------------------------------- status bar
@@ -1030,12 +1109,14 @@ export function startShell(root) {
   function renderTabbar(route = currentRoute()) {
     const item = (id, iconName, label, on, onclick) => h('button', { type: 'button', class: on ? 'on' : '', 'aria-current': on ? 'page' : null, dataset: { id }, onclick }, iconEl(iconName), h('span', { text: label }));
     const isProject = route.kind === 'node' && nodeByPath(route.path)?.type === 'project';
+    // 0.58.0 (ENTE 29.12.): Heute, Inbox, Projekte, Library; research is with the other tools behind "More"
+    const box = item('inbox', 'inbox', t('module.inbox.name'), (route.kind === 'module' && route.mod.id === 'inbox') || (route.kind === 'node' && toolOfNode(route.path) === 'inbox'), () => go('#/m/inbox'));
+    withCount(box);
     tabbar.replaceChildren(
       item('home', 'home', t('nav.home'), route.kind === 'home', () => go('#/home')),
+      box,
       item('projects', 'target', t('module.projects.name'), (route.kind === 'module' && route.mod.id === 'projects') || isProject, () => go('#/m/projects')),
       item('shelf', 'shelf', t('module.shelf.name'), route.kind === 'module' && route.mod.id === 'shelf', () => go('#/m/shelf')),
-      // 0.36.1: research has its own place at the bottom, the rest behind "More"
-      item('scraper', 'globe', t('module.scraper.name'), (route.kind === 'module' && route.mod.id === 'scraper'), () => go('#/m/scraper')),
       item('tools', 'more', t('tabbar.more'), false, () => setDrawer(true)));
     tabbar.setAttribute('aria-label', t('tabbar.label'));
   }
@@ -1067,6 +1148,13 @@ export function startShell(root) {
   let tallest = 0;
   let tallW = 0;
   const typing = () => { const a = document.activeElement; return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) && !/^(checkbox|radio|button|submit|range|color|file)$/.test(a.type || ''); };
+  // The iPhone draws the text cursor itself, where the field stood when it last asked. When only the field moves (the
+  // keyboard opens, the bar slides up), WebKit does not ask again, and the cursor can stay beside the line. It does ask
+  // when an animation on the field ends: so once all is still, an empty one runs on it, which changes nothing you see.
+  let caretTimer = 0;
+  function settleCaret() {
+    if (typing()) document.activeElement.animate?.([], { duration: 1 });
+  }
   function fitViewport() {
     const height = vv ? vv.height : window.innerHeight;
     if (window.innerWidth !== tallW) { tallW = window.innerWidth; tallest = 0; }
@@ -1081,6 +1169,8 @@ export function startShell(root) {
     if (keyboard !== fitted.kb) app.classList.toggle('kb-open', keyboard);
     fitted = { h, top, kb: keyboard };
     if (window.scrollY && !keyboard) window.scrollTo(0, 0);
+    clearTimeout(caretTimer);
+    if (keyboard) caretTimer = setTimeout(settleCaret, 120);
   }
   vv?.addEventListener('resize', fitViewport);
   vv?.addEventListener('scroll', fitViewport);
@@ -1104,7 +1194,9 @@ export function startShell(root) {
     refreshPending();
     window.dispatchEvent(new CustomEvent('toollib:nodes', { detail: msg.paths }));
     const route = currentRoute();
-    if (route.kind === 'node' && msg.paths.includes(route.path)) render();
+    if (route.kind !== 'node' || !msg.paths.includes(route.path)) return;
+    // 0.49.1: not under your hands either: while you write here, it waits like what a sync brings
+    if (busyInMain()) { stale = !staleWaiting ? [...msg.paths] : stale && [...stale, ...msg.paths]; staleWaiting = true; } else render();
   });
 
   // Sync by itself (0.14.1.1): quiet, only a clash is reported. The page beside (0.33.0) leaves it to this window.

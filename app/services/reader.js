@@ -2,6 +2,8 @@
 // formulas), then the PDF; for other works the free version's PDF or page. Everything ends as Markdown with LaTeX
 // formulas, an outline, a list of references and a place for your highlights.
 // The clip node keeps it: abstract, then "## Text", "## References", "## Highlights" (functions at the end of this file).
+import { today } from './day.js';
+import { nlabTitle } from './nlab.js';
 import { fetchPage, hasFetcher, renderPage, researchSettings, ResearchError, wantsRender, helperReady } from './research.js';
 import { arxivFromUrl, bestFree, normArxiv } from './research-merge.js';
 
@@ -9,7 +11,6 @@ export class ReaderError extends Error {
   constructor(code, detail = '') { super(detail ? `${code}: ${detail}` : code); this.code = code; }
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
 const isPdf = (bytes, type) => /pdf/.test(type) || (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46);
 
 // ------------------------------------------------------------------ what to read
@@ -32,9 +33,9 @@ export function planFor(work, version = null) {
 }
 
 // ------------------------------------------------------------------ reading
-async function readStep(step, { signal, onStatus }) {
+async function readStep(step, { signal, onStatus, fresh }) {
   onStatus?.({ step: 'fetch', via: step.via, url: step.url });
-  const page = await fetchPage(step.url, { signal, keep: true, onProgress: (got, total) => onStatus?.({ step: 'fetch', via: step.via, url: step.url, got, total }) });
+  const page = await fetchPage(step.url, { signal, fresh, keep: true, onProgress: (got, total) => onStatus?.({ step: 'fetch', via: step.via, url: step.url, got, total }) });
   // a PDF the Mac helper kept: its place in your PDF folder (0.14.4)
   const done = { url: step.url, finalUrl: page.finalUrl, fetched: today(), ...(page.savedAs ? { file: page.savedAs, fileSha1: page.sha1 } : {}) };
   onStatus?.({ step: 'convert', via: step.via });
@@ -58,7 +59,7 @@ async function readStep(step, { signal, onStatus }) {
   const html = decodeHtml(page.bytes, page.contentType);
   const doc = await htmlToDoc(html, page.finalUrl || step.url);
   // little text but scripts: the Mac helper shows the page as Chromium does (0.14.4)
-  if (wantsRender(html, doc.markdown) && await helperReady()) {
+  if (!nlabTitle(done.finalUrl) && wantsRender(html, doc.markdown) && await helperReady()) {
     onStatus?.({ step: 'fetch', via: 'render', url: step.url });
     try {
       const shown = await renderPage(page.finalUrl || step.url, { signal });
@@ -73,11 +74,11 @@ async function readStep(step, { signal, onStatus }) {
 }
 
 // Tries the steps in order; the first that gives text wins. A failed first step is told (the reader shows it).
-export async function readWork(plan, { signal, onStatus } = {}) {
+export async function readWork(plan, { signal, onStatus, fresh = false } = {}) {
   let first = null;
   for (const step of plan.steps) {
     try {
-      const doc = await readStep(step, { signal, onStatus });
+      const doc = await readStep(step, { signal, onStatus, fresh });
       if (first && step !== plan.steps[0]) doc.warnings = [...(doc.warnings || []), `fallback:${first.code}`];
       return doc;
     } catch (e) {

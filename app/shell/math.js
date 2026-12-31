@@ -4,6 +4,7 @@
 // \html… commands do nothing. A formula KaTeX cannot read keeps its LaTeX in red.
 import { h } from '../services/ui.js';
 import { loadPref } from '../services/prefs.js';
+import { unmarkTex } from '../services/choices.js';
 
 // The macros of ENTE's paper draft and master thesis (Preamble/commands.tex), plus the parts of the physics
 // package that nodes use. Copying a formula gives the LaTeX as written, so it works in the paper unchanged.
@@ -109,19 +110,46 @@ export const allMacros = () => ({ ...MACROS, ...ownMacros() });
 // \nonumber) or commands of their own (\1 for the unit, \bf …); KaTeX showed such a formula in red as source.
 // It first tries the formula as it is, then without those parts, and only then shows the source, calmly.
 const tidyTex = (tex) => String(tex)
-  .replace(/\\(tag|label)\*?\{[^{}]*\}/g, '').replace(/\\(nonumber|notag)\b/g, '')
+  .replace(/\\(tag|label)\*?\{[^{}]*\}/g, '').replace(/\\(?:eq|[cC])?ref\{([^{}]*)\}/g, '\\text{$1}').replace(/\\(nonumber|notag)\b/g, '')
   .replace(/\\1(?![0-9])/g, '\\mathbb{1}').replace(/\\bf\b/g, '\\boldsymbol').trim();
+// Commutative diagrams (30.12.): KaTeX hangs the labels of vertical arrows beside the arrow without giving them room, so
+// a label wider than its column was cut off at the edge of the diagram: at the right the formula scrolled in a box that
+// was too narrow, at the left the label could not be reached at all. The diagram gets the missing room at its edges.
+// Measured on a copy out of sight, because the formula itself may not be on the page yet; in em, so it fits any size.
+async function roomForLabels(el) {
+  const tables = () => [...new Set([...el.querySelectorAll('.cd-vert-arrow')].map((x) => x.closest('.mtable')))];
+  const real = tables();
+  if (!real.length) return;
+  const copies = real.map((x) => x.cloneNode(true));
+  const off = h('div', { class: 'cd-measure', 'aria-hidden': 'true' }, copies.map((x) => h('div', {}, h('span', { class: 'katex' }, x))));
+  document.body.append(off);
+  off.getBoundingClientRect();   // the layout asks for the fonts
+  try {
+    await document.fonts?.ready;
+    copies.forEach((x, i) => {
+      const box = x.getBoundingClientRect();
+      const em = parseFloat(getComputedStyle(x).fontSize) || 16;
+      const over = [...x.querySelectorAll('.cd-label-left, .cd-label-right')].filter((y) => y.textContent).map((y) => y.getBoundingClientRect());
+      const left = Math.max(0, ...over.map((r) => box.left - r.left));
+      const right = Math.max(0, ...over.map((r) => r.right - box.right));
+      if (left > 0.5) real[i].style.paddingLeft = `${(left / em + 0.1).toFixed(2)}em`;
+      if (right > 0.5) real[i].style.paddingRight = `${(right / em + 0.1).toFixed(2)}em`;
+    });
+  } finally { off.remove(); }
+}
 function draw(el, tex, display) {
   const opts = { displayMode: display, throwOnError: true, trust: onlyChoiceSpots, strict: 'ignore', maxExpand: 1000, macros: allMacros(), output: 'htmlAndMathml' };
   for (const src of [tex, tidyTex(tex)]) {
-    try { katex.render(src, el, opts); el.classList.add('typeset'); el.classList.remove('tex-error'); return; } catch { /* next try */ }
+    try { katex.render(src, el, opts); roomForLabels(el).catch((e) => console.warn('diagram', e)); el.classList.add('typeset'); el.classList.remove('tex-error'); return; } catch { /* next try */ }
   }
   el.textContent = tex;
   el.classList.add('tex-error');
 }
 
-// Sets tex into el. Until KaTeX is there (first formula, a fraction of a second) the LaTeX shows as text.
-export function typeset(el, tex, display = false) {
+// Sets tex into el, which keeps the LaTeX to copy in data-tex (a tap copies it, tex-copy.js). Until KaTeX is there (first formula, a fraction of a second) the LaTeX shows as text.
+// copy (0.56.0): the LaTeX to copy when it differs from what is set (numbers in place of \label).
+export function typeset(el, tex, display = false, copy = tex) {
+  el.dataset.tex = unmarkTex(copy);
   if (katex) draw(el, tex, display);
   else {
     el.textContent = tex;
@@ -136,7 +164,7 @@ export const mathReady = () => (katex ? Promise.resolve(katex) : load());
 export function texError(tex, display = false) {
   if (!katex) return '';
   try {
-    katex.renderToString(String(tex).replace(/[\uE000-\uE002]/g, ''), { displayMode: display, throwOnError: true, trust: onlyChoiceSpots, strict: 'ignore', maxExpand: 1000, macros: allMacros() });
+    katex.renderToString(String(tex).replace(/[\uE000-\uE002]/g, '').replace(/\\label\{[^{}\n]*\}/g, '').replace(/\\(?:eq|[cC])?ref\{[^{}\n]*\}/g, '\\text{1}'), { displayMode: display, throwOnError: true, trust: onlyChoiceSpots, strict: 'ignore', maxExpand: 1000, macros: allMacros() });
     return '';
   } catch (e) {
     return String(e?.message || e).replace(/^KaTeX parse error:\s*/, '');

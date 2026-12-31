@@ -15,6 +15,7 @@ export const ACTIONS = [
   { id: 'create', area: 'global', keys: ['N'] },
   { id: 'help', area: 'global', keys: ['?'] },
   { id: 'go.home', area: 'global', keys: ['Alt+H'] },
+  { id: 'go.inbox', area: 'global', keys: ['Alt+I'] },          // 0.58.0
   { id: 'go.projects', area: 'global', keys: ['Alt+P'] },
   { id: 'go.write', area: 'global', keys: ['Alt+W'] },
   { id: 'go.research', area: 'global', keys: ['Alt+R'] },
@@ -185,6 +186,9 @@ export function withKeys(label, id) {
   return k.length ? `${label} (${k[0]})` : label;
 }
 // Sets title and aria-keyshortcuts of an element for an action; updates when you change the keys.
+// 0.56.0: one listener for all of them, found in the page: a listener per button kept every old top bar in memory.
+const retitle = new WeakMap();
+onKeysChange(() => { for (const el of document.querySelectorAll('[data-keyed]')) retitle.get(el)?.(); });
 export function keyTitle(el, label, id) {
   const set = () => {
     el.title = withKeys(label, id);
@@ -193,7 +197,8 @@ export function keyTitle(el, label, id) {
     else el.removeAttribute('aria-keyshortcuts');
   };
   set();
-  const off = onKeysChange(() => { if (el.isConnected) set(); else off(); });
+  el.dataset.keyed = '';
+  retitle.set(el, set);
   return el;
 }
 

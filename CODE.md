@@ -100,7 +100,19 @@ Farben kommen aus `app/shell/colors.js` (dieselben neun Farben für Werkzeuge, K
 
 ## Eine neue Einstellungsseite
 
-Eine Zeile in `PAGES` (`app/shell/settings/index.js`), die Texte `settings.sec.<id>` und `settings.sec.<id>.hint`, und eine Funktion, die die Karte baut (Beispiel: `helperCard` in `settings/research.js`). Eine Einstellung, die zwischen Geräten wandern soll, kommt zusätzlich in `KEYS` von `app/services/settings-file.js`.
+Eine Zeile in `PAGES` (`app/shell/settings/index.js`), die Texte `settings.sec.<id>` und `settings.sec.<id>.hint`, und eine Funktion, die die Karte baut (Beispiel: `helperCard` in `settings/research.js`). Mit `savePref` gespeichert, ist eine Einstellung von selbst in der Sicherung.
+
+## Sicherung der Einstellungen: alles ist von selbst dabei (30.12., ersetzt die Regel aus 0.59.1)
+
+Tests: `60-sicherung.mjs` (Node, ohne Browser, liest alle Speichernamen aus dem Quelltext) und `61-sicherung-ui.cjs`.
+
+- **Regel:** Was mit `savePref` gespeichert wird (Loom `toollib.*`, Kobra `kobra.*`), kommt in die Datei, auch Schlüssel. Eine neue Einstellung muss sich nirgends anmelden.
+- **Ausnahmen** stehen in `STAYS` (settings-file.js), nach Grund geordnet: gehört zum Gerät, wo du gerade bist, Entwurf, läuft gerade, Inhalt. Wer so etwas neu speichert, trägt es dort ein. Vergessen schadet wenig: es wandert dann mit.
+- **`KEYS`** prüft nur noch die Art bekannter Werte beim Laden. Eintragen ist freiwillig.
+- **Schlüssel** heißen am Ende `…Key`, `…Token`, `…Secret` oder `…Password`, dann zeigt die Vorschau sie nie. Sie liegen nur im Browser und in der verschlüsselten Datei, nie im Wissen.
+- **Name in der Vorschau:** `SETTING_LABEL` (backup.js) oder `DEFAULTS` (prefs.js). Ohne Namen steht die Einstellung in der Sammelzeile „Ansichten und weitere Einstellungen“.
+- **Standard:** Die Datei merkt sich auch, was auf Standard stand (`unset`), und Laden stellt es dahin zurück. Adressen, Konten und Schlüssel, die nur dieses Gerät hat, bleiben. Alte Dateien haben kein `unset` und laden wie bisher.
+- Nicht an `savePref` vorbei speichern (eigene `localStorage`-Namen, IndexedDB): der Test wird dann rot.
 
 ## Regeln, die man nicht brechen sollte
 
@@ -731,6 +743,7 @@ ENTEs sechs Steps im Loom-Projekt „ToolLib“: Bauten löschen und bearbeiten,
 - **Leiste am Mac**: die Seite läuft nicht mehr unter die Suchzeile; die Leiste hat ihren eigenen Grund, Seite und Scrollleiste beginnen darunter (mit Maus zeigt der Mac eine echte Scrollleiste, die lief mitten durch die Leiste). Suchzeile bis 720 px breit. Der Wald beginnt unter der Leiste.
 - **Kladde mit Maus**: verliert der Browser beim Loslassen den Zeiger vor `pointerup` (`lostpointercapture`/`pointercancel`), endet der Strich jetzt normal statt verworfen zu werden.
 - sw.js 0.48.1.3; deadlines.js, forest-scene.js, page-raster.js stehen jetzt in der Offline-Liste.
+
 ## 0.49.0 Zusammenführen, das den Inhalt versteht (24.12.)
 
 - **merge.js** (neu, reine Funktionen, läuft auch in Node): `mergeFile(pfad, vorfassung, hier, github)` gibt den gemeinsamen Text oder `null` (dann behält Sync beide Fassungen). Für Python-Leser: jede Datei wird zu einem dict (Schritt, Karte, Zeile → Inhalt), `pick()` entscheidet je Eintrag dreiseitig: Was nur eine Seite geändert hat, gilt.
@@ -741,3 +754,377 @@ ENTEs sechs Steps im Loom-Projekt „ToolLib“: Bauten löschen und bearbeiten,
   - Alles andere wie bisher zeilenweise. Passt eine `.json` danach nicht mehr zusammen, gibt es eine Konfliktdatei statt einer kaputten.
 - **Abbruch mitten im Abgleich** (sync.js `combine`, `moveTo`): Der Zweig rückt erst auf GitHubs Stand, wenn alle Dateien geschrieben sind. Vorher rückte er zuerst; wurde Loom dazwischen geschlossen, fehlten die Änderungen dieses Geräts. Laden zwei Geräte im selben Augenblick hoch, holt das zweite noch einmal und versucht es erneut (`GitPushError`), statt einen Fehler zu zeigen.
 - `mergeText`, `joinHunk` und `JOINABLE` sind aus sync.js nach merge.js gewandert. sw.js 0.49.0. Tests F16 bis F20 in `loom-pruefung/tests` (`zufall.mjs`, `faelle.mjs`).
+
+## 0.49.1 Schreiben, ohne sich zu überholen (24.12.)
+
+- **Schlange je Datei** (storage.js): `editFile(pfad, fn)` liest, ändert und schreibt am Stück; `writeFile` und `removeFile` stellen sich in dieselbe Schlange. Mit `navigator.locks` (Name `toollib-file:<pfad>`) gilt sie über alle Fenster, sonst im Fenster. Für Python-Leser: ein `asyncio.Lock` je Datei. In `fn` nie dieselbe Datei mit `writeFile`/`editFile` schreiben (sie wartet auf sich selbst), dafür gibt es `put` und `drop`.
+- **Knoten** (nodes.js): `editNode(pfad, fn)` für jede Änderung, `createNode(freierName, text)` für jeden neuen Knoten (zwei gleichzeitige bekommen zwei Namen). Alle Dienste und Ansichten nutzen sie. Neu dazu: nie `readNodeText` und danach `writeNode`, wenn sich der Text aus dem alten ergibt.
+- **Zusammenführen beim Speichern**: `saveNote(pfad, text, basis)`, `saveProjectNotes`, `saveCalc`, Textblöcke und Listen (`putPart` in md-parts.js), `saveInk`, `saveSource`. Die Basis ist der Text, mit dem der Editor begonnen hat. Rückgabe `{ text, changed, merged }`. `mergeText` in merge.js ist nie ein Zusammenstoß: Bei derselben Zeile bleiben beide.
+- **Editor**: `textChanges(alt, neu)` in merge.js gibt die einzelnen Stellen, an denen sich zwei Texte unterscheiden; `setValue` (md-editor.js) ersetzt nur diese. Cursor bleibt am Wort, und Rückgängig nimmt nur Eigenes zurück.
+- **Entwürfe** (drafts.js, draft-line.js, neu): jede Eingabe steht sofort in `localStorage` unter `toollib.draft.<pfad>` (Teile einer Datei: `<pfad>#notes`, `#calc`, `#<block>`, `#source`, `#form`, `#marks`; neue Notiz: `new-note`), nach dem Speichern verschwindet sie. `keepText` ist das Ganze für ein Textfeld: Entwurf, Speichern, Zusammenführen, Verwerfen. Beim Öffnen gewinnt der Entwurf, darüber steht „Entwurf wiederhergestellt · verwerfen“, bis man die Seite verlässt. Der Quelltext-Editor nutzt dasselbe statt `sessionStorage` (0.36).
+- **Abgleich** (sync.js): `takeIn` schreibt eine Datei von GitHub nur, wenn sie hier noch so ist wie im letzten Stand; was du während des Abgleichs geschrieben hast, wird eingearbeitet. `moveTo` nutzt das auch, wenn nur GitHub Neues hat (früher `checkout` mit `force`).
+- sw.js 0.49.1 mit drafts.js und draft-line.js. Tests F21 bis F27, N04 bis N09 in `loom-pruefung/tests`.
+
+## 0.50.0 Werkstatt schöner, Online-Tools an einem eigenen Ort (24.12.)
+
+ENTE (06.12.): „online Tool Tinkercad hinzufügen … einen neuen Abschnitt Online Tools in der Bar … lösche die weiteren Programme zum Woodwork und verbessere lieber den Workshop und mache ihn attraktiver zum nutzen“. Im Etappenplan war das 0.48.2 (Punkt 10); die Nummern 0.49.0 und 0.49.1 gingen an das Zusammenführen und die Entwürfe.
+
+- **Online-Tools** (shell/online-view.js, neu, Modul `online`, `#/m/online`, in der Leiste „Online“): `WORKSHOP_TOOLS` in workshop.js, `use: true` steht oben unter „Damit arbeitest du“ (Tinkercad), der Rest unter „Noch offen“ nach der ersten Art. Hat sich ENTE entschieden, reicht `use: true` in der Zeile. CutList Optimizer, OptiCutter und SketchUp sind weg, `toolsFor` auch; nennt ein alter Bau eins davon, wird es beim Lesen übergangen. `toolCard`, `pickProject`, `extLink` liegen dort und werden von der Bauseite mitbenutzt.
+- **Bild des Baus:** `pictureOf(vorlage, werte)` (workshop.js, ohne Browser) gibt Quader in mm in der Reihenfolge, in der sie gezeichnet werden (hinten zuerst), `pictureSvg` (workshop-view.js) zeichnet je Vorderseite, Oberseite, rechte Seite, auf Wunsch mit Maßen. Übersicht, Vorlagen, Neuer Bau (folgt beim Tippen), Bauseite. Eine neue Vorlage braucht dort ihren Zweig, sonst zeigt sie ihr Symbol. Das Bild kommt aus den Werten, nicht aus von Hand geänderten Teilen.
+- **Bauseite in vier Reitern:** Planen, Zuschnitt, Skizze, Einkauf; der letzte Reiter des letzten Baus in `ws.tab` (nur dieses Gerät). Der Skizzen-Editor entsteht erst beim Öffnen seines Reiters. Teile und Material sind bis 760 px Karten statt Tabelle (nur CSS, Beschriftung aus `data-label`, `data-form` an der Zeile).
+- **Werte und Teile:** `asMade` sagt, ob die Teile der Vorlage noch so sind, wie sie sie gemacht hat; dann wirkt ein neuer Wert sofort (beim Verlassen des Feldes). Sonst fragt „Teile neu berechnen“. `withValues` behält in beiden Fällen selbst ergänzte Teile und Materialien, Preise, Quellen, Lagermaße. Werte mit `yes: true` sind Schalter.
+- **Zahlen:** `num` liest deutsch („1.299,00 €“, „1.800“ = 1800); `fileNum` schreibt eine Zahl mit genau drei Nachkommastellen mit einer Null dahinter (12.1250), damit sie nicht als Tausender zurückkommt. Zahlenfelder sind Textfelder mit Ziffernblock (`numField`), beim Verlassen zeigen sie, was verstanden wurde.
+- **Rechnen:** `packSheets` legt mit und ohne Drehen und nimmt den Plan mit weniger Platten; Latte ohne Länge meldet `length`; `evalExpr` kennt das Dezimalkomma. „Zuschnittliste kopieren“ (`cutLines`) für den Baumarkt.
+- **Leiste:** unter 980 px Fensterhöhe rückt sie zusammen, unter 820 px ohne Gruppennamen, damit die Einstellungen sichtbar bleiben.
+- sw.js 0.50.0 mit online-view.js. Tests W07 bis W10 in `loom-pruefung/tests`; W02 bis W05 sind jetzt grün.
+
+## 0.51.0 nLab in der Recherche (24.12.)
+
+Im Etappenplan war das 0.48.3.
+
+- **Quelle** (research-sources.js `nlab`): statt `parse()` hat sie `find(q, get, limit)`; `runOne` (research.js) kennt beides. Treffer haben `ids.nlab`, damit eine nLab-Seite nie mit einem gleichnamigen Paper zusammenfällt (research-merge.js).
+- **nlab.js** (ohne Netz und ohne Browser, damit die Node-Tests es laden): Adressen (`nlabTitle`, `nlabUrl`), Titelsuche (`rankTitles`), Titelliste (`nlabTitles`: einmal in 14 Tagen `/nlab/all_pages`, liegt im Cache-Speicher `loom-nlab`), Volltext (`nlabFullText`).
+- **Höflich:** 2 s Abstand, gelesene Seiten 30 Minuten im Speicher (`fetchPage`, „Neu laden“ fragt frisch). Die robots.txt des nLab schließt `/nlab/search` und `/nlab/source` für Programme. Darum läuft der Volltext nur auf Knopfdruck und darf nie von selbst laufen (nicht aus „Lernen“, nicht aus einem Helfer); die Rohquelle holt Loom nicht. Für Helfer ist `nlabPages` da (Titelsuche).
+- **reader-nlab.js** (`prepareNlab`, vor reader-html.js): Das nLab schreibt itex, nicht LaTeX; `itexToTex` übersetzt (`\array`, `\underoverset`, Buchstabenfolgen aufrecht, nackte Argumente). Was die Seite sonst per Skript macht, passiert hier: Nummern der Abschnitte, Definitionen und Gleichungen, Texte der Verweise. Definitionen, Sätze, Beweise werden Zitate, die mit ihrem fetten Namen beginnen; `theoremBoxes` findet sie im Markdown wieder, `boxName` im Bild, daraus entsteht der Knopf „Karte“ (reader-view.js `boxButtons`). SVG-Diagramme sind nur ein Link.
+- **Links:** `markLocal` und `goAnchor` (reader-view.js): eine andere Seite geht über `onOpenPage`, `st.readBack` in research-view.js ist der Weg zurück; ein Anker springt. Viele Namen führen zu einer Seite; nach dem Laden heißt das Werk wie die Seite, auf der es landete, und ein schon gemerkter Fund öffnet sich.
+- **Wikipedia** (reader-html.js): Die Seiten-Schnittstelle schickt die Formeln ohne `annotation`; ihre Quelle steht jetzt in `data-mw` (`body.extsrc`). Vorher fehlten z. B. in „Dirac equation“ alle Formeln. `{{math}}` (`span.texhtml`) wird über `htmlToTex` zu `$…$`.
+- sw.js 0.51.0 mit nlab.js und reader-nlab.js. Tests L01 bis L06 in `loom-pruefung/tests/07-nlab.mjs`.
+- **Seit 31.12.2026 aus der Kopie auf GitHub** (ncatlab.org antwortet Programmen mit 403, die Abfrage umgeht Loom nicht). Titelliste, Seiten und Verbindungstest oben gelten so nicht mehr:
+  - `vendor/nlab/pages.txt`: Nummer, Name, Weiterleitungen aller Seiten, gebaut mit `tools/nlab-index`. Nicht in `FILES`: `nlabList` lädt sie beim ersten Gebrauch in den Cache `loom-nlab`, neu nur mit neuem `NLAB_AT`.
+  - `nlabFind(list, name)` folgt Weiterleitungen, Groß/Klein, Strichen und Akzenten; `nlabCopyUrl(id)` ist die Adresse in der Kopie. Der Browser darf sie direkt lesen, also auch am iPhone ohne Mac.
+  - `nlabNewer(ask)`: unbekannter Name, dann höchstens einmal am Tag die Nummern nach der letzten bekannten fragen.
+  - research.js `fetchNlab`: erst die Kopie, dann die Website über Helfer oder Holer. Geht beides nicht: Fehler `blocked` mit `detail` `nlab-missing` oder `nlab-away`, der Leser hat dazu eigene Texte. Als Seite gilt nur, was `id="revision"` enthält.
+  - Bilder von ncatlab.org werden Links (reader-nlab.js). Kein `renderPage` für nLab-Seiten, das brächte die Roboter-Abfrage als Text. Test: 44-nlab.cjs.
+
+## 0.51.1 Formeln kopieren beim Antippen (24.12.)
+
+- **tex-copy.js** (`wireTexCopy`, einmal in shell.js): ein Lauscher am Dokument für alle Formeln. `typeset` (math.js) schreibt das LaTeX in `data-tex`, die Ansichten müssen nichts tun. Der eigene Lauscher im Leser ist weg.
+- Er hört in der Fangphase (capture), damit in einer Notiz nicht zugleich der Editor aufgeht. Ausgenommen (`TAKEN`): Links, Knöpfe, Markierungen im Leser, der Editor und die Karten der Leinwand (dort wählt der Tipp die Karte). Ziehen und markierter Text kopieren nichts.
+- **iPhone:** `[data-tex]` braucht `cursor: pointer`, sonst schickt iOS keinen Klick bis zum Dokument.
+- sw.js 0.51.1 mit tex-copy.js. Tests M01 bis M05 in `loom-pruefung/tests/08-formeln.mjs`.
+
+## 0.51.2 Abgesetzte Formeln ohne Kasten (24.12.)
+
+- `mathBlock` (markdown.js) gibt nur noch `.math-display` zurück, ohne `.code-block`, Kopfzeile und Knopf. Codeblöcke behalten beides, auch solche in LaTeX.
+- `.math-display` ist nur so breit wie die Formel: Ein Tipp daneben meint in einer Notiz weiter den Text. Mit Nummer (`\tag`) nimmt sie die ganze Zeile, damit die Nummer rechts steht.
+- Zu breite Formeln blenden rechts aus, bis man am Ende ist (`tex-more`, reines CSS mit `animation-timeline`; ältere Browser zeigen nur die Kante).
+- sw.js 0.51.2. Test M06.
+
+## 0.52.0 Filter in jeder Suche (24.12.)
+
+ENTE (24.12.): „Suche braucht diese Filterfunktion: Probleme, Titel (und was noch gute Kriterien sind, passt zum Design ein, muss überall passend sein)“.
+
+- **Eine Leiste für alle** (`shell/filter-bar.js`, `filterBar({ place, onChange, facets, once })`, ersetzt scope-chips.js): `bar.el` in die Seite, `bar.find(wörter, { filter, limit })` statt `searchNodes`. Benutzt in Befehlszeile, Formelsammlung, Spickzettel, Archiv (Übersicht und jede Sammlung), „Verknüpfen“ (`pickNode`), „Aus deinem Wissen“ und „Anheften“ im Projekt, „Wissen“ neben Seite und Leser. Eine neue Suche über Knoten nimmt sie auch. Ausgenommen sind Vervollständigungen beim Schreiben und Listen mit eigenen Filtern (Netz, Library, Quellen, Recherche).
+- **Suchen in** (`SCOPE_FIELDS`, `WHERE` in search.js): Titel (mit anderen Namen, Schlagwörtern), Probleme, Hilft wenn (`use_when`), Liefert (`gives`), Braucht (`needs`), Text. Nichts gewählt = überall. Eine Einstellung für alle Stellen (`search.scope`, jetzt eine Liste; die alte Form wird beim Lesen umgeschrieben). Die drei KI-Felder sind eigene Felder im Index, zählen bei einer Suche überall aber nur über `text` wie bisher: Die Reihenfolge ohne Filter ist unverändert.
+- **Facetten** (`services/search-filter.js`, ohne Oberfläche): Art, Thema (Themen mit ihren Oberthemen, Gruppen der Snippets), Quelle, Geprüft, Enthält. In einer Facette gilt „eins davon“, nur bei Enthält „alles davon“. „fehlt“ gibt es nur bei Karten und Snippets (`WANTS`). `summary` hat dafür `checked` (yes/no/leer): Notizen und Projekte sind weder geprüft noch ungeprüft.
+- **Zahlen:** `refine` in `searchDetailed` nimmt erst nach dem Suchen weg, `pool` ist die Menge davor; `countsOf` zählt, was jede Wahl übrig ließe.
+- **Ohne Wörter** wählen die Facetten allein aus, nach Titel sortiert. Facetten gelten je Stelle, solange die App läuft; in Dialogen und nach dem Öffnen eines Treffers in der Befehlszeile beginnen sie leer.
+- `whyLine` zeigt am Treffer die Zeile, die passt: das Problem oder das KI-Feld, in dem du suchst.
+- sw.js 0.52.0 mit filter-bar.js und search-filter.js, ohne scope-chips.js. Tests Q01 bis Q11 in `loom-pruefung/tests/09-filter.mjs`.
+
+## 0.52.1 Filter in Dialogen und Seitenleisten (24.12.)
+
+- Das offene Filterfeld ist in Dialogen und neben Seite oder Leser höchstens 232 px hoch und scrollt, damit die Treffer sichtbar bleiben.
+- „Wissen“ neben der Seite und im Leser merken sich ihre Filter getrennt (`know.page`, `know.read`).
+- sw.js 0.52.1. Tests Q10 und Q11.
+
+## 0.53.0 Loom-Helfer, Teil 1 (24.12.)
+
+Plan (etappen-0712.md, dort „0.49“): neues Gespräch, Knöpfe neben dem Eingabefeld, folgt in jedes Fenster mit Erweiterungen je Modus, Zuhören schreibt in eine laufende Notiz, eine Schnittstelle für Rollen. Noch ohne Sprachmodell.
+
+- **Rollen** (`services/loom-roles.js`): das Gespräch fragt `ask(rolle, anfrage)`, nie ein Modell. `guide` (was du willst), `search` (Stellen in deinem Wissen), `voice` (ein eigener Satz dazu; spielt noch niemand, dann stehen die Stellen für sich). Ein Anbieter meldet sich mit `registerProvider({ id, model, ready, roles })`; gefragt wird zuerst der gewählte (`loom.model`), dann immer `own` (loom-mind.js). Nicht bereit, Fehler oder `null` heißt: der nächste. Die Antwort trägt `by: { provider, model }`, der Modellname steht im Gespräch darunter. **Für die Claude-Schicht:** Id in `LOOM_MODELS` (settings/loom.js) aufnehmen, Anbieter anmelden. Ein Anbieter schreibt nie selbst; Absichten eines Modells, die etwas anlegen (`note`, `card`, `attach`), müssen in `respond` erst zum Vorschlag werden. Das ist noch nicht gebaut.
+- **Laut denken** (`services/listen-note.js`): alles Gesagte kommt in eine laufende Notiz (`addLine`, Prefs `loom.aloud` und `loom.run`). Erste Zeile = Titel, danach Punkte; `withLine` setzt die Liste darüber fort (auch Aufgaben und Nummern). Eine Schlange hält die Reihenfolge, geschrieben wird mit `saveNote` samt Ausgangstext, also zusammengeführt mit dem, was du gerade im Editor tippst. Ort: gewähltes Projekt oder die Projektseite, sonst Eingang (`listenProject`), nie still das Projekt im Fokus. Nach drei stillen Stunden beginnt eine neue.
+- Währenddessen ist jeder Satz ein Gedanke („finde ich gut“ sucht nicht mehr nach „ich gut“). `heardAs`: „Loom, …“ ist ein Auftrag, „fertig“ und „neue Notiz“ steuern die Notiz. Das Mikrofon hört nach dem Aufschreiben weiter zu und geht nach einer Minute ohne Wort aus (`PAUSE_SECONDS`).
+- Wartet eine Aufnahme auf den Mac, steht ihre Zeile schon in der Notiz; der genaue Text ersetzt sie (`rough`).
+- **Je Ort** (`shell/loom-place.js`, `placeHere`): Heute, Projekt, Notiz, Karte, Leser, Seite, Kladde, Werkzeug, jeweils mit den passenden Knöpfen (`ACTIONS`); getan werden sie in `runPlace` (loom-talk.js). Leser, Kladde und Seiten wechseln ohne neue Adresse, darum schaut das offene Gespräch einmal je Sekunde.
+- **Gespräch** (loom-talk.js): `talkPanel` kennt nur noch das angedockte Gespräch (die eingebettete Spalte war seit 0.48.1.1 weg). Was Loom gerade tut, steht als Text über dem Feld (`.talk-state`; vorher nur ein Punkt, die Sekunden bis zum Senden waren unsichtbar). Quellen zeigen „ungeprüft“. Ein Gespräch aus der Liste bleibt offen, bis du die Seite wechselst (`pick`, `chatHere`). Der Griff am iPhone lässt sich ziehen.
+- **Fenster:** `chats.js` liest neu, wenn ein anderes Fenster schreibt (vorher überschrieben sich zwei Fenster); das eigene Recherche-Fenster (`?solo=1`) hat den Loom-Knopf.
+- CSS: alles zum Gespräch steht jetzt in einem Block („the conversation (0.53.0 …)“), vorher an elf Stellen.
+- „Hier laut denken“ in der Ansicht Fokus öffnet das Gespräch und schaltet Laut denken ein (vorher tat der Knopf bei geschlossenem Gespräch nichts).
+- sw.js 0.53.0 mit loom-roles.js, listen-note.js, loom-place.js. Tests H01 bis H13 in `loom-pruefung/tests/10-helfer.mjs`; A03 ist jetzt grün.
+
+## 0.53.1 Funde der unabhängigen Prüfung (24.12.)
+
+Bericht: `loom-pruefung/pruefer/bericht-0.53.0.md`. Behoben sind alle Punkte außer 8 (Safari überspringt Knöpfe mit Tab ab Werk).
+
+- Filter in der Suchleiste: `.cmd-results .sf-panel` hat eine Höchsthöhe, die Treffer bleiben sichtbar.
+- Foto bei „Notiz dazu“ geht über `noteOnto` und hängt an der Karte; `noteTitle` nennt eine reine Foto-Notiz „Foto“.
+- Heute neben dem offenen Gespräch (`widget-frame.js`, `layout`): Eine gemerkte Spalte, die nicht mehr passt, sucht sich den tiefsten freien Platz. Die gespeicherte Anordnung bleibt.
+- Formeln: `withFormulas` (markdown.js) setzt sie in den Suchtreffern, `inline` kennt `$$…$$` im Satz, `leadOf` schneidet nie durch eine Formel.
+- Laut denken: Punkt am Loom-Knopf, eigener Text im Feld auf Heute, nach drei stillen Stunden aus (`loom.aloud.at`); „- Holzleim“ bekommt keinen zweiten Strich.
+- Klein: Meldungen am iPhone oben, solange das Gespräch offen ist; der runde Knopf verschwindet bei offener Suche; `type.item`; Links in Loom-Farbe; Untertitel ohne 72-Zeichen-Grenze; `.sf .sf-label` nur noch im Filter; „warten“ hell kräftiger.
+- Tests H14 bis H18.
+
+## 0.54.0 Claude-Schicht (24.12.)
+
+Plan (etappen-0712.md, dort „0.50“). Entscheidung: Der Aufruf läuft über den Mac-Helfer (`claude -p`, ENTEs Anmeldung), nicht aus dem Browser; so gibt es keinen Schlüssel in Loom.
+
+- **Anbieter** (`services/claude.js`): meldet sich bei den Rollen als `claude` mit `later: true` (die Antwort kommt später). `modelFor(frage, wünsche)` schlägt Haiku, Sonnet oder Opus vor. `gather` sammelt die Karte der Seite samt `derived_from` und Konventionen, `contextOf` nur Namen (Themen, Gruppen, Fäden, verknüpfte Karten). `resumeTalk` nimmt eine wartende Antwort nach dem Neuladen wieder auf.
+- **Vorschläge** (`services/proposals.js`, ohne Oberfläche): `cleanProposals` lässt nur bekannte Arten, vorhandene Karten und sichere Links durch; `problemsOf` nennt, was fehlt (weniger als vier Probleme, Formel ohne LaTeX, kein Link); `checkSource` ruft die Seite ab und vergleicht den Titel; `applyProposal` schreibt und gibt das Rückgängig zurück (nur, solange der Text noch der angelegte ist).
+- **Oberfläche** (`shell/claude-ui.js`): `askSheet` (Frage, was mitgeht, Netz, Modell), `drawClaude` (Antwort), `review` (Vorschlag ansehen, ändern, annehmen), `filedRow` (Vorschläge aus `proposals/` auf Heute).
+- **Helfer 0.54.0:** Aufgabe `talk` mit eigener Sperre (eine Frage wartet nicht auf einen langen Schritt), Modell je Auftrag, höchstens 420 s, nur Lesen des Auftragsordners und auf Wunsch Websuche.
+- **loom.py 0.54.0:** `propose` legt eine Datei in `proposals/` ab; angenommen oder verworfen verschwindet sie.
+- „Projekt aus Datei“ und „Claude macht einen Schritt“ haben dieselbe Modellwahl.
+- Einstellungen: `loom.model` (`none` oder `claude`), `loom.claude.model`.
+- sw.js 0.54.0 mit claude.js, proposals.js, claude-ui.js. Tests V01 bis V12 in `loom-pruefung/tests/11-claude.mjs` (nachgebauter Helfer).
+
+## 0.54.1 Funde der Nachprüfung (24.12.)
+
+Bericht: `loom-pruefung/pruefer/bericht-0.53.1.md`. Ein Klick auf eine Formel in einem Suchtreffer öffnet den Treffer (`.cmd-row` in `TAKEN`, tex-copy.js). Laut denken schaut einmal je Minute und beim Zurückkommen nach, ob die drei Stunden um sind. Untertitel (`.page-head .lead`) dürfen zwei Zeilen haben. Tests H19 bis H21.
+
+## 0.54.2 Funde der Prüfung der Claude-Schicht (24.12.)
+
+Bericht: `loom-pruefung/pruefer/bericht-0.54.0.md`.
+
+- **Was vorher gesagt wurde** (`said`, `ownTo` in claude-ui.js): Notiertes, Aufträge, Fotos und Looms Antwort darauf gehen nie mit (`own` an der Nachricht). Von selbst fragt Claude nur bei einer Frage, wörtlich so, wie sie gestellt wurde. Titel von Notizen fehlen auch im Überblick des Projekts.
+- **Bilder von fremden Adressen** lädt Loom in KI-Texten nicht (`remote: false` in markdown.js, `noRemotePictures` in proposals.js): Die Adresse könnte Kartentext nach außen tragen. Quellen prüft Loom von selbst nur bei nLab, arXiv und Wikipedia, sonst auf Tipp.
+- Eine geänderte Frage steht im Gespräch; der Modellvorschlag folgt dem Tippen; nach „Annehmen“ bleibt die Stelle; „Rückgängig“ macht den Vorschlag wieder offen; Esc schließt das Blatt.
+- Tests V14 bis V17, V09 über den ganzen Auftrag.
+
+## 0.55.0 Netz „Nebel“ (24.12.)
+
+Entwurf A, gewählt am 10.12. Das alte Netz bleibt als „Linien“ (`renderLines` in net-view.js; `net.look`, Projekt-Slug und „Im Netz zeigen“ aus dem Archiv wählen es).
+
+- **Karte der Blasen** (`services/net-map.js`, ohne Oberfläche): `createMap(source)` legt Kreise in Kreise, und zwar erst, wenn man hineinsieht (`kidsOf`). Mehr als `PART` = 48 in einer Gruppe werden Teile („um …“), immer wieder; eine Million Karten kosten damit so viel wie die Handvoll, die man sieht (Test E08). `place` startet aus den Seeds und rechnet nur mit + − · / und `sqrt`, Startwerte gerundet: sonst sähe das Netz in Safari und Chrome verschieden aus. `knowledgeSource` gibt jeder Karte ein Zuhause (ihr erstes Thema).
+- **Ansicht** (`shell/fog-view.js`): Leinwand plus eine runde HTML-Karte. `FOG` = 90 px (Nebel hebt sich), `CLEAR` = 150 px (Inhalt steht), `KEEP` = 60 Inhalte im Speicher, `CLOUD` für Themen. `whichOpen`: im Flug nur das Ziel, sonst gewählt, dann worauf man zoomt (`aim`), dann Mitte. Flug nach van Wijk und Nuij. Kleine Karten sind fertige Bilder (`mistDot`), sonst ruckelt Safari ab 150 Stück.
+- **Inhalte** kommen aus den Dateien der Karten, die schon auf dem Gerät liegen, eine beim Aufgehen. Eine eigene Datei je Gruppe, wie im Plan, wäre eine Änderung am Wissen und lohnt erst, wenn nicht mehr alles auf das Gerät passt.
+- `window.__fog` ist nur für Tests. Merkt sich die Stelle in `net.fog`.
+- Tests E01 bis E11 in `loom-pruefung/tests/12-netz.mjs`. Die Maus des Test-WebKit trifft daneben, darum gemachte Ereignisse.
+
+## 0.55.1 Loom-Helfer, Teil 2 (24.12.)
+
+- **Davor und danach** (`services/next-cards.js`): `around(d)` aus `derived_from` und dem Vergleich von `needs` mit `gives`. Seltene Wörter zählen mehr; erst ab 60 % gemeinsamem Gewicht gilt es als passend, und was mehr als sechs Karten liefern, sagt nichts. `newTie` gibt den Vorschlag in `suggestions` (loom-mind.js).
+- **Gemeinsam durchgehen** (`services/together.js`; `learn.js` gibt es schon, das sind die Suchen der Recherche): die Runde steht in `loom.learn`, zwölf Stunden lang, je Gespräch. `learnReply` in loom-talk.js lässt Fragen und Aufträge durch. Überlegungen tragen `own` und gehen nur über „Mit Claude vergleichen“ hinaus.
+- **nLab** als Rückfall: `nlabFor`, nur auf Tipp, nur der Titelvergleich (`nlabPages`), nie die Volltextsuche.
+- **Bilder:** `smaller` (assets.js) verkleinert, `askSheet` sammelt, der Helfer schreibt sie nach `input/images/` und nimmt nur echte Bilder (Anfangsbytes). `/ai` meldet `can: ['images']`; ein älterer Helfer bekommt keine.
+- **Reste aus `bericht-0.54.2.md`:** Von selbst geht nur eine klare Frage an Claude (`plainQuestion` in loom-mind.js: Fragewort vorn, „?“ hinten, kein Doppelpunkt, nichts mit Notieren oder Merken); dasselbe gilt für „was vorher gesagt wurde“, außer du hast die Frage selbst geschickt (`own: false`). „Kannst du notieren: …?“ ist eine Notiz. Ungeprüfte Karten von Claude zeigen Bilder von fremden Adressen nur als Link (`remoteOk` in nodes.js, Kartenseite und Netz); `noRemotePictures` nimmt jedes „!“ und Umbrüche mit.
+- **Netz, Funde aus `bericht-0.55.0.md`:** `areaOf` steht nur noch in net-data.js, Snippets und Rezepte liegen damit unter „Programmieren“. Die Tasten hören am Dokument (`onKey`), Pfeile und Enter gehören im Kartentext dem Text. Am iPhone sitzt die Mitte 15 px höher, kleine Wolken schreiben ihren Namen in zwei Zeilen.
+- Tests E12, I01 bis I06 in `loom-pruefung/tests/13-teil2.mjs`.
+
+## 0.56.0 Quellen und Verweise (26.12.)
+
+- **`services/refs.js`** (neu, ohne Oberfläche): `scan(md)` zählt Formeln, Überschriften, Tabellen und Bilder eines Textes; `bookRefs(quelle, …)` macht daraus für ein ganzes Buch ein Objekt `{ get, list, dups }`: Name → `{ kind, num, title, slug, path }`. Für Python-Leser: ein dict, das einmal je Buch gebaut wird. `mathWithRefs` setzt Nummern als `\tag`, `refText` schreibt „Gl. (2.3)“, `writeRefs` schreibt Verweise als Text aus. `markdown.js`, `book-pdf.js` und `page-editor.js` benutzen dieselbe Zählung, deshalb können Vorschau, Leseansicht und PDF nicht auseinanderlaufen.
+- **`services/cite-text.js`** (neu): `citing(slugs, stil, sprache)` und `bookContext(lib, …)`, die Marken im Text und die Liste dazu. `cite.js`: Stile `authoryear` und `alpha`, `citeNames` (eindeutig mit a, b). Ein Buch merkt sich `cite` in seinem `pdf:`.
+- **`services/bib-in.js`** (neu): `parseSources(text)` liest BibTeX (eigener kleiner Leser: Klammern, `@string`, `#`, Akzente, kaputte Einträge), `\bibitem`, Nummern und Zeilen. `lookUp(eintrag)` fragt erst Crossref und INSPIRE, dann OpenAlex; `judge` sagt `sure`, `maybe` oder `no`; `keepSources` legt an. Der Dialog ist `shell/source-import.js`. Neues Feld `bibkey` in Clips.
+- **INSPIRE** in `research-sources.js` (`inspire`): ohne Schlüssel, der Browser darf fragen, 15 Fragen in 5 Sekunden (geprüft am 26.12.2026).
+- **Vorschlagsart `works`** in `proposals.js`, `claude-ui.js`, `helper.py` (Version 0.56.0) und `loom.py` (`sources`, `propose`).
+- **merge.js**: `mergeBook` und `mergeChapters` für die Datei eines Buchs. Ein Kapitel erkennt es am Titel, ein umbenanntes an seinen Seiten; jede Seite steht danach in genau einem Kapitel.
+- **`services/follow.js`** (neu): `follow(onNodesChange, box, draw)` statt eigener Lauscher je Kasten. Hält die Kästen nur schwach (`WeakRef`, wie `weakref` in Python), damit eine verlassene Seite aus dem Speicher verschwindet. Neue Teile, die sich bei Änderungen neu zeichnen, bitte so anmelden.
+- **chats.js**: Ist der Speicher des Browsers voll, wird nur das Gespeicherte gekürzt; das Gespräch bleibt bis zum Schließen, und Loom sagt es einmal.
+- **cite.js `tex`**: Ein Rückstrich im Titel wurde im BibTeX doppelt geschützt; behoben.
+- sw.js 0.56.0 mit refs.js, cite-text.js, bib-in.js, follow.js, source-import.js. Tests U01 bis U13 in `loom-pruefung/tests/20-quellen.mjs`, J20 bis J27 und J50 bis J56 in den Dateien `14-*`.
+
+## 0.56.1 Funde der Prüfung (26.12.)
+
+Berichte in `loom-pruefung/pruefer/bericht-0.56.0-*.md`. Neue Tests: `21-funde.test.mjs` (ohne Browser), J30 bis J41 in `22-funde.mjs`, J70 bis J94 in `14-projekte.mjs`, `06-recherche.test.mjs` ist ganz grün.
+
+- **collect-match.js** (neu, aus collect.js herausgelöst) hat alles, was nur Text liest: `VALUE`, `toNumber(s, { lang })`, `findValues`, `lookIn`. **collect-worker.js** führt eigene Suchausdrücke dort aus, `findIn` in collect.js beendet ihn nach 2 s (`code: 'slow'`). Für Python-Leser: ein Prozess mit `join(timeout)` und `terminate()`.
+- **Zahlen:** Bei einem Trennzeichen vor drei Ziffern entscheidet die Sprache der Seite (`<html lang>`, JSON gilt als englisch); „0.125“ ist nie 125.
+- **runQuery** lädt am Ende den Stand neu und setzt nur `result`. Zeilen von Seiten, die nicht geantwortet haben oder nicht dran waren, bleiben. Eine gelöschte Abfrage gibt `null` zurück.
+- **research-merge.js:** `normText` behält alle Schriften, `mergeRecords` vergleicht nur Titel mit einem gemeinsamen seltenen Wort (2000 Treffer unter 1 s), `normDoi` liest auch Adressen. `keepWork` arbeitet der Reihe nach, `clipFor` erkennt Werke auch an PMID, PMCID, OpenAlex, ISBN oder Adresse und Titel.
+- **research-view.js:** `drawList` gibt dem Treffer den Fokus zurück, wenn späte Antworten die Liste neu zeichnen, `st.unfolded` hält die Fassungen offen (J41).
+- **research-sources.js:** `plainTitle` entfernt nur echte Marken, `each` lässt einen kaputten Eintrag aus, arXiv bekommt keine Füllwörter. `volume` und `pages` gehen von der Quelle bis in Karte, Literaturliste und BibTeX. `retracted` kommt von OpenAlex.
+- **crawl.js:** Der Helfer meldet mit 502 `unreachable` eine kaputte Zielseite, das ist jetzt `network` und überspringt nur diese Seite. `s.home` ist der Rechner, auf dem die Startseite wirklich liegt, seine robots.txt gilt. `ruleLength` ohne regulären Ausdruck.
+- **Projekte:** `keepTyped` (steps-ui.js) hält Halbgetipptes je Feld über ein Neuzeichnen. `projectSteps` gibt Unterschritte (`subs`) mit, `subLines` findet sie auch hinter einer Leerzeile, ein Tabulator genügt. `restoreBoard` nimmt „Ausrichten“ ganz zurück.
+- **cite.js:** `splitName` gibt `group` (Kollaborationen) und `suffix` (Jr., III).
+- **Helfer 0.56.1:** 413 mit CORS-Kopfzeilen, Abbrechen lässt einen fertigen Auftrag stehen, `tidy` löscht nach 30 Tagen die Kopien von Karten und Bildern in Frage-Aufträgen.
+
+## 0.56.2 Funde vom 28.12., Etappe N1
+
+Tests: `30-haertetest.mjs` (NT07, NT18, NT30 bis NT33, NT39, NT40, NT44), `31-n1.mjs` (N101 bis N109).
+
+- **back.js** (neu): der Knopf „Zurück“ für Knoten und Notizen. Jeder Eintrag im Verlauf merkt sich in `history.state.from`, von welcher Adresse er geöffnet wurde (gesetzt in `entryId`, shell.js). `backButton` schreibt das Ziel auf den Knopf. Ohne Verlauf (Neustart, Link von außen) führt er nach `homeOf(path)`, der Übersicht des Werkzeugs. `onLongPress` führt immer dorthin, auch an den Werkzeugen.
+- **openTool** (shell.js): Vor dem letzten Ort eines Werkzeugs kommt seine Übersicht in den Verlauf (`history.pushState`). „Zurück“ führt also dorthin und nicht nach Heute.
+- **day.js** (neu): `today()` ist der Tag in Ortszeit. Nimm nie `toISOString().slice(0, 10)`, das ist der Tag in Greenwich. Für Python-Leser: `date.today()` statt `datetime.now(timezone.utc).date()`.
+- **i18n.js:** `{n} [Karte fehlt|Karten fehlen]` in strings.json wählt Einzahl oder Mehrzahl nach der Zahl, die im Satz davor steht. `Notiz(en)` geht weiter.
+- **loom-mind.js:** Ein Hauptwort am Anfang ist kein Auftrag. `openFor` öffnet nur, wenn der Titel passt, sonst gibt es Treffer zur Auswahl.
+- **fog-view.js:** `readR` ist größer und `.fog-card` hat mehr Rand, damit der Text im Kreis bleibt.
+- **styles.css:** `:where(a)` gibt jedem Link Looms Farbe (`--light`) und wiegt nichts, jede eigene Regel gewinnt. Nimm für Links nicht `--accent`: Das ist die Farbe des Werkzeugs, in Projekten lila und in der Recherche blau. Am iPhone steht der Titel einer Karte über seinen Knöpfen, Tippflächen sind mindestens 32 px hoch.
+
+## 0.56.3 Filterkasten und Archiv (28.12.)
+
+Tests: Q12 bis Q14 in `09-filter.mjs`.
+
+- **styles.css:** `.cmd-results .sf-panel` hatte seit 0.53.1 eine Höchsthöhe, aber kein `overflow-y`. Mit vielen Themen lagen die Zeilen deshalb über den Treffern. Jetzt scrollt der Kasten, und `st.top` (filter-bar.js) hält die Stelle nach einem Tipp.
+- **Filter „Archiv“:** `archive` in `FACETS` (search-filter.js). Die Wahl ist die id einer Sammlung oder `*` für alles im Archiv. `valuesOf` kann nicht warten, deshalb gibt `knownCollections()` (archive.js) die zuletzt gelesenen Sammlungen; Öffnen des Filters liest sie neu. Vorgeschlagene Sammlungen zählen nicht.
+
+## 0.56.4 Listen abhaken (28.12.)
+
+Tests: HK01 bis HK41 in `32-listen.mjs`.
+
+- **styles.css:** Der Knopf ⋯ eines Widgets auf Heute war unsichtbar, bis die Maus darüber stand, auch am iPhone. Safari dort nimmt einen Tipp, der einen versteckten Knopf erscheinen lässt, als Zeigen statt als Klick, und der Haken kann verloren gehen. Verstecke Knöpfe deshalb nur unter `@media (hover: hover)`.
+- **Kästchen in Notizen:** `.task-box::before` gibt dem Finger Platz um den Kasten.
+- **widget-blocks.js:** Kästchen im Widget „Notiz“ haken jetzt ab (`onTask`), vorher waren sie nur gemalt.
+
+## 0.56.5 Abgleich beim Abhaken und Löschen (29.12.)
+
+Tests: SY01 bis SY60 in `33-abgleich.mjs`.
+
+- **Ursache:** Der Inhalt eines Widgets hat keinen Kopf (`---`). `mergeText` (merge.js) mischte ihn deshalb nur Zeile für Zeile, und wo beide Seiten Nachbarzeilen geändert hatten, blieben beide Fassungen stehen: Gelöschtes kam wieder, Abgehaktes stand doppelt. Texte ohne Kopf gehen jetzt auch durch `mergeBody`, also Schritt für Schritt. Dazu reichte ein Gerät allein: Wurde Heute neu gezeichnet, während ein Tipp noch gespeichert wurde, ging die neue Liste vom alten Stand aus.
+- **Checkliste** (widget-blocks.js `check`): läuft über `keepText` (drafts.js) wie jeder Text. Jeder Tipp steht sofort im Entwurf (localStorage), auch wenn die App gleich zugeht, und eine neu gezeichnete Liste geht von dem aus, was du siehst.
+- **Heute:** `loadStart` liest in der Schlange der Datei (`inLine`). start.js merkt sich den Inhalt, den ein Widget selbst geschrieben hat (`onOwnSaved`), statt 0,6 Sekunden wegzusehen. `loadProject` liest ebenso in der Schlange.
+- **Schritte:** Haken, Licht, Löschen, Umbenennen, Schieben und Frist meinen einen Schritt über `stepRef` (`{ i, text }`), nicht nur über seine Nummer. Neue Stellen bitte auch so. Ist der Schritt weg, passiert nichts. Ein Haken setzt den Zustand, den der Kasten zeigt.
+- **autosync.js:** Nach der letzten Änderung hier vergehen 12 Sekunden, bevor von selbst abgeglichen wird (höchstens 2 Minuten, wenn immer weiter etwas kommt). Das gilt auch für den Blick jede Minute und beim Zurückkommen. Der Sync-Knopf wartet nicht.
+- **shell.js** `busyInMain`: Was ein Abgleich bringt, wird frühestens 1,5 Sekunden nach dem letzten Tipp gezeichnet.
+
+## 0.56.6 Textcursor in der Suchleiste am iPhone (29.12.)
+
+Tests: TC01 bis TC03 in `34-cursor.mjs`.
+
+- **Vermutete Ursache:** iOS zeichnet den Cursor selbst, an der Stelle, die Safari zuletzt gemeldet hat. Rutscht nur das Feld (Tastatur geht auf, die Leiste gleitet hoch), meldet Safari nichts neu, und der Cursor kann daneben stehen bleiben. Aus dem WebKit-Code gelesen, nicht am iPhone nachgestellt.
+- **shell.js** `settleCaret`: Bei offener Tastatur läuft 120 ms nach der letzten Bewegung eine leere Animation auf dem Feld mit dem Fokus. An ihrem Ende meldet Safari die Stelle neu. Gilt für alle Textfelder, nicht am Mac.
+
+## 0.57.0 Eine Liste für alle Quellen der Recherche (29.12.)
+
+- **source-list.js** (neu): die Liste in Einstellungen › Recherche › Quellen, nach Fächern. Eine Zeile nennt ihre id in `LEARN_SOURCES` (`learn`) und in `SOURCES` (`papers`, `'web'` ist SearXNG). Neue Quelle: Adapter in research-sources.js oder Teil in learn.js, dann eine Zeile hier. Die frühere Karte „Lernquellen“ gibt es nicht mehr, `#/settings/learn` führt auf die Seite Recherche.
+- **Häkchen:** `research.off` und `learn.off` merken sich nur, was aus ist. Eine neue Quelle ist deshalb von selbst an. Soll sie aus beginnen, bekommt ihr Adapter `startsOff: true`; an ist sie dann nur, wenn sie in `research.on` steht (bisher nur `dnb`). `sourceOn('web')` schaltet SearXNG unter „Paper“, Vorgabe an.
+- **learn.js:** Alle Teile, die Werke liefern, legen sie in einen Topf (`records`), `teachingWorks` führt sie nach jeder Antwort neu zusammen und verteilt sie auf „Einführungen“ und „Bücher“. Eine Gruppe dreht sich, bis ihr letzter Teil da ist (`open`). `holds(title, q)`: Anteil der Suchwörter im Titel, für Quellen, die ungenau antworten.
+- **INSPIRE:** Reviews `tc r`, Vorlesungen `tc l`. Die Titelwörter müssen vor `tc` stehen und auf beiden Seiten des `or`, sonst kommt nichts zurück.
+- **NCBI Bookshelf** fragt Loom über Europe PMC (`HAS_BOOK:Y`), nicht bei der NCBI selbst. Kapitel aus Handbüchern (StatPearls) stehen vor einzelnen Berichten.
+- **OERSI** will wissen, welches Programm fragt, das kann ein Browser nicht sagen: nur über Holer oder Mac-Helfer. Deutsches Material steht vorn.
+- **openstax.js** (neu): OpenStax hat keine Suche. Die Bücherliste kommt alle 14 Tage und liegt im Cache `loom-openstax`, gesucht wird auf dem Gerät.
+- **DNB:** SRU ohne Schlüssel, `location=onlinefree and catalog=dnb.hss`, erst im Titel (`TIT`), dann überall (`WOE`). Klammern in der Suche sind dort Syntax und werden entfernt.
+
+## 0.58.0 Inbox als eigene Seite (29.12.)
+
+Tests: IB01 bis IB44 in `35-inbox.cjs`.
+
+- **capture-bar.js (neu):** die Leiste zum Schreiben und Diktieren, dieselbe auf der Inbox und im Widget „Schnelle Notiz“. Sie wächst mit dem Text bis 6 Zeilen (Finger) oder 8 (Maus), nie über ein Drittel der sichtbaren Höhe, danach rollt der Text. Angefangenes liegt als Entwurf `inbox#new` in drafts.js.
+- **inbox-view.js (neu):** die Seite `#/m/inbox`: Offen und Alle Notizen, nach Tagen, Suche, Ablegen mit Rückgängig. Ab 1100 px steht die Notiz daneben (`renderNote` mit `embedded: true`), klebt oben und rollt selbst.
+- **shell.js:** Inbox nach Heute, mit Zahl. Am iPhone Heute, Inbox, Projekte, Library, Mehr; die Recherche liegt unter Mehr. Alt+I führt hin, Alt+1 bis 9 zählen wie vorher.
+- **back.js:** Eine Notiz ohne Projekt gehört zur Inbox, eine Notiz im Projekt wie bisher zu Projekte.
+- **dictate.js:** Die Sitzung hat `time` (Knopf „Stopp“ mit Zeit daneben) und `stopping()`.
+- **start.js:** Heute zeichnet nicht neu, solange du diktierst (`catchUp`), und holt es nach, sobald das Diktat zu Ende ist.
+- **trash.js:** Rückgängig nach dem Löschen legte eine Inbox-Notiz ins Projekt im Fokus, weil sie als neu galt (schon vor dieser Version). `restore` ruft jetzt `skipAutoLink`.
+
+## 0.59.1 Tankpreise in „Daten sammeln“, Sicherung der Einstellungen (30.12.)
+
+Tests: TK01 bis TK20 in `36-tank.cjs` (Netz nachgestellt). Plan: Etappe 1 von 2; Etappe 2 lässt den Holer (fetch-proxy) rund um die Uhr messen.
+
+- **Neu `services/fuel.js`:** fragt Tankerkönig direkt aus dem Browser (CORS erlaubt, kein Holer nötig): `nearby` (list.php, immer 25 km, Umkreis und Marke filtert die Oberfläche), `pricesNow` (prices.php, eine Anfrage für alle; ist die Liste jünger als 3 min, ohne Anfrage). Höchstens eine Anfrage pro Minute (`research.tankAsked`). Orte über Open-Meteo (`findPlace`, kein PLZ).
+- **Schlüssel** `research.tankKey`: nur auf dem Gerät, in der Sicherung der Einstellungen als geheim. Nie im Wissen. Der Standort wird nicht gespeichert.
+- **Abfrage** bleibt `data/<id>.json`, mit `fuel: { place, rad, type, stations }`; `result` steht nicht in der Datei, `listQueries` setzt `result.fetched` aus der letzten Messung.
+- **Verlauf** `data/<id>/<Montag>.csv`: eine Zeile je Messung, eine Datei je Woche, damit jeder Abgleich klein bleibt. Zusammenführen als Menge (merge.js `mergeMeasured`). Löschen der Abfrage nimmt ihn mit.
+- **collect.js:** `runQuery` geht bei `fuel` in `runFuel`; der Zeitplan meidet runde Minuten (`offRound`, Bitte von Tankerkönig); `dueAt` ist dort 5 min früher; ohne Schlüssel und ohne Holer holt der Zeitplan nichts. `COLLECTORS` (0.59.1) sind kleine Werkzeuge mit eigenem Fenster; research-view.js zeigt sie vor den Beispielen (`rs-own`, Texte `collect.own.<id>`), `is` findet die schon angelegte Abfrage. ‚Vorlage‘ bleibt frei für spätere echte Vorlagen je Datenart. `EVERY` kennt auch `2h`.
+- **Neu `shell/fuel-view.js`:** eigene Fläche statt links/Mitte/rechts, `collect-view.js drawFuel` hängt sie ein, „Deine Abfragen“ bleibt darunter. Linien `--fu0` bis `--fu5`; ab 2,2 h ohne Messung (täglich: 37 h) eine Lücke statt einer Linie.
+- **Sicherung der Einstellungen** (settings-file.js `KEYS`): dazu kamen alle aus `DEFAULTS` (prefs.js), Sprechen und PDF-Stile. Was neu in den Einstellungen steht, gehört auch dorthin; `37-einstellungen.cjs` wird sonst rot. Listen bis 500 Einträge.
+- **Ohne Schlüssel (0.59.3):** `townStations` liest drei Stadtseiten von benzinpreis-aktuell.de (robots.txt wird vorher geprüft), `pricesNow` wählt die Quelle, `canFuel` sagt dem Zeitplan, ob es eine gibt. Stationen tragen dann `town`. `TOWNS` sind die Thüringer Städte mit Seite. Verläufe nur mit `historyOf` und `priceIn` lesen: die acht Zeichen je Station sind bei alten Kennungen eine Prüfsumme (`short`), nicht der Anfang.
+
+## 0.59.4 Satzzeichen beim Diktieren (30.12.)
+
+ENTE: „Satzzeichen und so erkennt es nicht … auch zu erkennen, was ich gerade frage“.
+
+- Warum sie fehlten: beim sofortigen Mitschreiben am iPhone erkennt Safari (Apple), nicht Whisper. Safari liefert nackte Wörter; WebKit schaltet Apples Satzzeichen nicht ein, und eine Web-App kann das nicht ändern.
+- Neu services/punctuate.js: `punctuate(text, { lang, open })` setzt Punkt, Komma, Fragezeichen und Großschreibung am Satzanfang aus Pausen (Marke `PAUSE`) und Satzbau, ohne Modell. Lieber zu wenige Zeichen als falsche; Wort n bleibt Wort n; Text mit eigenen Zeichen bleibt unberührt; Einträge unter 4 Wörtern bekommen keinen Punkt.
+- speech.js `instantWriter` merkt sich Pausen ab 1,1 s ohne neues Wort und Rundenenden. Gilt überall, wo diktiert wird (dictate.js, loom-talk.js). Whisper (Mac, Gerät) setzt seine Zeichen selbst und läuft nicht hier durch.
+- Schalter `loom.punct` (Einstellungen › Loom › Sprechen). Er und das gelernte Wörterbuch (`loom.words`) sind in der Sicherung der Einstellungen (settings-file.js, Texte in shell/settings/backup.js).
+- loom-mind.js `understand`: Der Punkt am Ende eines Befehls („Öffne das Projekt Master Thesis.“) gehört nicht zum Namen oder zur Suche; Notizen behalten ihn. Test: `63-kommandos.cjs`.
+- styles.css: „Wer schreibt ab“ schneidet „Gerät“ am Mac nicht mehr ab.
+
+## 0.59.4 Verbesserte Wörter merken (30.12.)
+
+- Wer in Inbox, Notiz oder Seite ein diktiertes Wort verbessert, wird beim Speichern bzw. Verlassen des Textes gefragt „Künftig so schreiben?“ (dictate.js `offerWords`). Nur nach „Merken“ kommt es ins Wörterbuch `loom.words`: in Notizen ändert man auch den Sinn („Montag“ → „Dienstag“). Der Loom-Chat lernt wie bisher ohne Frage.
+- speech.js: `findWords` sucht, `keepWords` merkt, `learnWords` macht beides. md-editor.js: `dictate().corrected(fn)` verfolgt die diktierte Stelle, bis du den Text verlässt.
+- Einstellungen › Loom › Sprechen zeigt die gelernten Wörter, ein Tipp nimmt eins heraus. Sie sind in der Sicherung der Einstellungen.
+
+## 0.59.4 Beispiele in „Daten sammeln“ (30.12.)
+
+Tests: `35-sammeln.cjs`.
+
+- **collect.js:** `mendExample` bietet das Wiederherstellen an, wenn eine Abfrage aus einem Beispiel nichts mehr finden kann; geändert wird nie von selbst. `getPage` fragt selbst eingetragene Adressen einmal direkt, wenn Helfer oder Holer nichts bekommen. `startPages` fragt den Helfer erst, ob er suchen kann.
+- **collect-match.js:** JSON ohne Ausdruck: Name = Schlüssel, erst ganz, dann Anfang (`keyValues`).
+
+## 0.59.4 Befehle in der Suchleiste am iPhone (30.12.)
+
+Tests: `62-befehle.cjs`.
+
+- **Ursache:** War das Feld schon ausgewählt, nahm der Tipp auf „?“ ihm am iPhone kurz den Fokus. Der Klick gab ihn zurück und zeigte die Befehle, aber der Timer vom Fokusverlust (120 ms) schloss sie wieder. Schon seit 0.48.1.1, nicht durch die Cursor-Korrektur aus 0.56.6.
+- **shell.js:** Der Timer schließt nicht mehr, wenn das Feld den Fokus wieder hat. `keepOpen` gilt beim Tippen mit dem Finger auch für „?“, die Beispiele der Hilfe und den Kopierknopf. Neue Knöpfe in der Liste, die sie offen lassen sollen, gehören dort hinein.
+
+## 0.59.5: Mitschreiben hört nicht mehr einfach auf
+- Anlass: In Vivaldi gibt es `SpeechRecognition`, aber keinen Dienst dahinter. Loom fiel auf Whisper am Mac zurück, der war langsam, und nichts stand da.
+- speech.js: Merker `loom.instant.broken` { at, reason, n, ok }. Erst drei Fehler hintereinander schalten die Erkennung ab (`instantOff`), und nie dort, wo sie schon ging (`instantWorked`, `ok`). Alte Merker ohne `n` zählen nicht. `instantAgain` löscht. Netz weg mitten im Diktat: zwei neue Versuche in derselben Aufnahme.
+- `liveWriter`: `late` = so lange (s) sprichst du schon ohne ein Wort; braucht ein Durchgang über 4 s, gibt es weniger Vorschauen.
+- dictate.js `goOn`, loom-talk.js `fallBack`: gibt die Erkennung auf oder bleibt sie stumm (`deaf`, nur wo sie noch nie ging), geht dieselbe Aufnahme mit Whisper weiter. Nach 5 s ohne Wort steht der Grund da, mit Knopf. Auf den genauen Text vom Mac wird höchstens 3 s gewartet (`soon`).
+- Test vor jeder Version: loom-pruefung/tests/62-mitschreiben.cjs.
+
+## 0.59.6: Tankpreise und Zurück
+- Tankpreise: `testFuelKey` prüft den Schlüssel für `testResearch` (eine Anfrage, zählt in `research.tankAsked`). `keepPrices` schreibt beim Ankreuzen die Preise der Liste; `keepMeasurement` ergänzt in einer Minute, die es schon gibt, nur fehlende Tankstellen.
+- back.js: Eine Ansicht, die unter einer Adresse etwas offen hält (Leser in Research), merkt sich mit `setEntryWay` am Eintrag im Verlauf, ob sie von einer anderen Seite geöffnet wurde (`handed`) oder nicht (`own`). Wer ein Werk zum Lesen gibt, setzt nur `research.read`; `research.readFrom` und `library.open.from` gibt es nicht mehr.
+
+## 0.59.7: Lange Aufnahmen: Bildschirm bleibt an, nichts geht verloren (30.12.)
+- Neu services/awake.js: `keepAwake()` hält den Bildschirm wach, solange jemand es hält (Zähler), fragt nach App-Wechsel und beim nächsten Tippen wieder. `record` und `instantWriter` in speech.js rufen es selbst auf; neue Diktier-Stellen brauchen nichts weiter. Geht es nicht, sagt es ein Handy einmal (auch iOS vor 18.4 als Home-Bildschirm-App: Sperre ohne Wirkung, `lockIsEmpty`).
+- Neu services/takes.js: Eine Tonaufnahme liegt schon beim Aufnehmen in IndexedDB `toollib-takes`, alle 2 s und beim Verlassen. Wer `record()` benutzt, ruft `about(meta)` und am Ende `done()`, wenn der Text sicher ist. Was liegen bleibt, holt `rescue` (loom-talk.js) beim nächsten Start: abschreiben und in die Inbox, sonst Warteliste für den Mac. Neben der Browser-Erkennung läuft `record({ keep: false })`; `keep()` schaltet es ein, wenn Whisper übernimmt.
+- speech.js `instantWriter`: außer Sicht steht das Gesagte sofort fest (auch bewegliche Wörter), zurück in Loom hört es weiter. Ohne Tonaufnahme bis `INSTANT_SECONDS` (60 min), mit Tonaufnahme weiter 5 min. Läuft beides, fällt nach 5 min nur die Tonaufnahme weg, der Text geht weiter.
+- dictate.js `leave`: Notiz oder Seite verlassen verwirft nichts mehr. Kann niemand abschreiben, wartet die Aufnahme auf den Mac, statt verloren zu gehen. Esc verwirft weiter.
+- loom-talk.js: Das Feld hat einen Entwurf (`draft.loom.talk.field`).
+- Test: 70-wach.cjs. 62-mitschreiben.cjs löscht jetzt auch diesen Entwurf zwischen den Schritten.
+
+## Schreibansicht: Inhalt zuklappen, Diagramme mit Platz (30.12.)
+- library-view.js `showToc`: Klasse `toc-closed` an `.lb`, Einstellung `library.tocOpen`. Knopf „Inhalt“ oben neben „Zurück“ und Pfeil in der Leiste. „Nur der Abschnitt“ (`focus`) bleibt für sich; „Inhalt“ beendet es. Am Handy ist der Inhalt weiter ein Reiter, dort gilt die Einstellung nicht.
+- math.js `roomForLabels`: KaTeX hängt die Beschriftung senkrechter Pfeile (`\begin{CD}`) ohne eigenen Platz neben den Pfeil. Gemessen wird an einer unsichtbaren Kopie (`.cd-measure`), der fehlende Platz kommt als Rand in em an das Diagramm. Test: 71-schreiben.cjs.
+
+## 0.59.9: Fristen richtig verschieben, Diagramme mit dem Finger, weiche Kanten (31.12.)
+- Ursache Fristen: `later` in deadlines.js zählte bei Überfälligem ab heute. Und die Zeile sprang nach dem Tippen sofort weg, der nächste Tipp auf dieselbe Stelle traf die nächste Frist. So landeten nacheinander alle auf demselben Tag.
+- `setStepDue(path, i, j, to)`: `to` darf eine Funktion des Datums in der Datei sein; zwei schnelle „+7“ sind 14 Tage.
+- deadlines.js `held`: Eine mit +1/+7 verschobene Zeile behält ihren Platz (`slot`), bis die Maus die Fristen verlässt oder man woanders tippt. `date` ist immer das echte Datum: Listen ordnen und filtern nach `slot`, Kalender, Leiste und Zähler nach `date`. Test: 43-fristen.cjs.
+- `shell/chart-touch.js`: `slide(svg, { at, off })` ist der einzige Weg, ein Diagramm mit Finger oder Maus zu lesen; `readout(svg, box, pick)` zeichnet dazu Strich, Punkte und Schild. Jedes neue Diagramm nimmt eines davon. Kinder des SVG haben `pointer-events: none`, weil neu gezeichnete Teile sonst die Berührung verlieren.
+- `SOFT_TOP` in shell.js: Kästen, die unter einem stehenden Kopf scrollen und oben auslaufen (`.soft-top`). Kästen mit eigenen klebenden Werkzeugen oder Menüs darin gehören nicht hinein.
+- `mendExample`: „findet nichts mehr“ heißt, beim letzten Holen fand keine Variable etwas, obwohl Seiten antworteten. Spalten mit Werten bleiben. Test: 41-anzeige.cjs.
+
+## 0.60.0 Abgleich mit Warteschlange (30.12.)
+
+Tests: SY32 bis SY39, SY42 und SY43 in `33-abgleich.mjs`. Ersetzt die 12 Sekunden aus 0.56.5.
+
+- **Regel:** Ob abgeglichen werden darf, entscheidet der Zustand, nicht eine Uhr. Läuft ein Abgleich, startet kein zweiter. Was sich währenddessen ändert, wartet, und am Ende des ersten (`onSyncChange` in autosync.js) geht alles zusammen hoch. Vorher blieb so eine Änderung liegen, bis der Blick jede Minute sie fand, im schlechtesten Fall zehn Minuten.
+- **sync.js** `changesWait()`: Gibt es eine Änderung, die noch kein fertiger Abgleich mitgenommen hat? `pending` allein reicht nicht: Ein Haken in derselben Sekunde ändert die Größe der Datei nicht, und git sieht keinen Unterschied. Jede Änderung setzt eine Marke in `sync.marks` (localStorage, gilt also auch für ein zweites Fenster). Eine Vormerkung verschwindet nur, wenn die Marke seit dem Start des Abgleichs dieselbe ist.
+- **sync.js** `syncKnowledge()` während eines Abgleichs: Ein eigener Tipp auf Sync stellt sich einmal hinten an und läuft nur, wenn noch etwas wartet. `syncFree()` ist fertig, sobald kein Fenster mehr abgleicht.
+- **autosync.js:** `AFTER_CHANGE` (2 s) und `GAP` (15 s zwischen zwei Uploads) halten nur die Zahl der Commits klein, GitHub empfiehlt höchstens 6 Pushes je Minute und Repo. Die Sicherheit hängt nicht an ihnen. Ein Haken zählt nicht mehr als Schreiben (`TYPING`). Geht die App in den Hintergrund, startet sofort, was wartet. Wird ein Abgleich dabei abgeschnitten, gilt das nicht als Fehler mit fünf Minuten Pause.
+
+## 0.60.0 Automatischer Abruf ohne neuen Wert (30.12.)
+
+Test: B9 in `06-recherche.test.mjs`.
+
+- **collect.js** `runQuery(q, { auto: true })`: Holt die Uhr eine Abfrage und findet dasselbe wie vorher, schreibt Loom keine Datei, also kein Commit. Wann zuletzt nachgesehen wurde, steht in `collect.looked` nur auf dem Gerät, und `withLook` setzt es beim Lesen als `result.fetched` ein. Von Hand geholt wird immer gespeichert.
+
+## 0.60.0 Daten-Widgets und Export (30.12.)
+
+Tests: `36-export.cjs`, `37-widget.cjs`, `60-sicherung.mjs`.
+
+- `services/data-view.js`: bringt jede Abfrage in eine Form (`dataOf`: Spalten, Linien mit Punkten, Zeilen), dazu Zeitraum, Zusammenfassen, Tagesgang. `shell/data-widget.js`: Ansichten (`VIEW`), Diagramm (`chart`, SVG), Fenster (`editData`). Einstellungen stehen im Baustein `w_<id>` in start.md oder in der Projektdatei, geprüft von `dataView` in widget-store.js; geschrieben wird nur, was vom Anfangswert abweicht.
+- `services/data-backup.js`: Die Widgets auf Heute liegen in start.md und nicht im localStorage, `savePref` erfasst sie also nicht. backup.js reicht sie über `setOutside` in die Sicherung und schreibt sie beim Laden samt Platz und Größe zurück. Auf einem neuen Gerät warten sie unter `start.data.waiting`, bis die erste Kopie von GitHub da ist (die ersetzt den ganzen Ordner). Beim Laden wird kein Widget gelöscht, das nicht in der Datei steht.
+- `services/collect-export.js`, `shell/collect-export.js`: Export, Tankstellen nur über `keyOf`/`historyOf`.
+
+## 0.60.0 Mac-Helfer zuverlässig erreichen (30.12.)
+
+Tests: `70-helfer.py` (echte Zertifikate) und `71-erreichbar.cjs` (Netz nachgestellt, Mac und iPhone).
+
+- **Neu `services/helper-link.js`:** `waysTo` nennt die Adressen zum Helfer (die eingetragene, dazu Namen und Nummern, die er selbst in `/ping` nennt), `firstAnswer` fragt sie kurz nacheinander, die erste gute Antwort zählt. Nur https und nur Adressen im Heimnetz; das Zertifikat prüft der Browser wie immer. Gemerkt in `helper.reach`, nur auf diesem Gerät, baut sich von selbst wieder auf.
+- **research.js `helperReady`:** Nach einem Fehlschlag wieder nach 15, 30, 60, dann 120 s (vorher immer 120). Eine einzelne verlorene Anfrage sperrt den Helfer nicht mehr. Zurück in Loom oder wieder online: neu gefragt. `helperState().why` nennt den Grund, `helperFetch` wiederholt Lesen und Aufnahmen einmal (`repeat`), Aufträge an Claude nie.
+- **Neu `shell/helper-why.js`:** derselbe Satz überall. Schläft der Mac, kommt keine Antwort (`silent`). Fehlendes Vertrauen, falsche Adresse und ein Helfer, der nicht läuft, brechen sofort ab (`refused`); genauer sagt es der Browser einer Seite nicht.
+- **helper.py:** Ein neues Serverzertifikat gibt es nur noch für einen neuen Namen, eine neue Adresse oder vor dem Ablauf, nicht wenn ein Name kurz fehlt. Neue Adressen bemerkt er nach 20 s statt 10 min. `/ping` nennt `ips`. Im Protokoll steht, ob eine Anfrage von diesem Mac kam und ob ein Gerät dem Zertifikat nicht traut.
+
+
+## Diktat: wenn die Erkennung des Browsers taub bleibt (31.12.)
+
+Tests: `45-safari.cjs`, `46-gesprochen.cjs`.
+
+- **Ursache (sehr wahrscheinlich, in echtem Safari nicht nachgemessen):** Safaris Erkennung startet ab dem zweiten Diktat ohne Fehler und bekommt keinen Ton (verwandt: bugs.webkit.org 321436). Loom verließ sich auf sie, sobald sie einmal ging (`instantProven`), und warf die Aufnahme daneben weg.
+- **speech.js:** `goneDeaf` = zwei Sekunden Stimme in der Aufnahme daneben, kein Zeichen der Erkennung. Dann geht dieselbe Aufnahme mit Whisper weiter (`fallBack`, `goOn`), und bis zum Neuladen beginnen alle Diktate gleich so (`recognitionDeaf`, „Nochmal versuchen“ hebt es auf). `finish` bricht eine Runde ab, die nicht von selbst endet.
+- **record():** Kommt 2 s lang gar kein Ton, wird das Mikrofon neu geöffnet, höchstens zweimal, nicht solange die Erkennung etwas hört (`needed`). Hilft das nicht, meldet `dead`, dass kein Ton kommt. `silentKey` wählt die Meldung.
+- **loom-mind.js `spokenOrder`:** Nur bei Diktiertem und nur am Anfang zählt „Note …“, „Notiz …“, „Karte …“ wie mit Doppelpunkt. „Notiz ist weg“ ist kein Befehl mehr.
+
+## Bereiche verschieben (30.12.)
+- grips.js `areas('<seite>')` ist der gemeinsame Weg für alle Grenzen einer Seite: `row` (Spalten, ziehen und zu einem Streifen zuklappen), `step` (oberer Teil ganz oder kurz), `height` (Höhe der ersten Karte einer Randspalte), `tap` (iPhone: Kopf einklappen). `grip()` bleibt, bis Schreiben umgestellt ist.
+- Gemerkt mit savePref unter `areas.<seite>.wide` und `areas.<seite>.phone`, nur was vom Anfang abweicht. Dadurch von selbst in der Sicherung.
+- `row`: genau eine Spalte hat `rest` und nimmt, was übrig bleibt. `layout()` nennt die Anordnung; Recherche hat ab 1280 px vier Spalten (`four`), darunter zwei (`two`), jede mit eigenen Breiten.
+- Griffe und Streifen hängen am Rahmen, nicht in den Spalten, weil diese sich mit `replaceChildren` neu zeichnen.
+- Zurücksetzen: Einstellungen, Aussehen (`resetAreas`). Bisher nur Recherche; als Nächstes Schreiben, Projekt und Board. Test: 73-bereiche.cjs.
+
+## Nachlesen am Ende eines Diktats
+- Anlass: Beim Mitschreiben hört Whisper am Mac jedes Stück zwischen zwei Pausen für sich, mit fester Sprache. Ein rein englisches Stück wurde so teils übersetzt; die ganze Aufnahme gelesen stimmt es.
+- speech.js `worthAgain`, `readAgain`: Nach zwei oder mehr Stücken liest der Mac die ganze Aufnahme noch einmal, im Hintergrund. Nicht bei einem Stück, nach „warte“, über 2 Minuten, beim kleinen Modell und bei der Erkennung des Geräts. Ein Text, der viel kürzer oder länger ist, gilt nicht.
+- Der neue Text ersetzt nur, was unverändert dasteht: `again()` in md-editor.js und capture-bar.js, `better` in loom-talk.js.
+- Am iPhone nicht: Safari kann dort nicht zugleich erkennen und aufnehmen (WebKit 321436, die Aufnahme wird stumm). Keine Aufnahme neben `instantWriter` starten.
+- theme.js `calm`: Die Seite im Mac-Helfer (`?helper=1`) zeigt keine Bewegung, das kostete dauernd etwa einen halben Prozessorkern.
+- Tests: loom-pruefung/nachlesen/tests, 70 bis 72.

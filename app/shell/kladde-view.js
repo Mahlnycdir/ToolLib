@@ -8,7 +8,7 @@ import { h, toast, shareOrDownload, loadPref, savePref, copyText, openSheet, mod
 import { t, getLang } from '../i18n/i18n.js';
 import {
   PAGE_W, SHEET_H, MM, GRID, MARGIN, clamp, bboxOf, hit, makeStroke, hitStroke, simplify, roughlyStraight, snapAngle,
-  drawStroke, drawPaper, roundRect, contentTop, contentBottom, sheetCount, thumbnail, encodeInk,
+  drawStroke, drawPaper, roundRect, contentTop, contentBottom, sheetCount, thumbnail, encodeInk, decodeInk,
 } from '../services/ink.js';
 import {
   inkNotes, createInkNote, loadInkNote, saveInk, deleteInkNote, setLatex, latexOf, askMac, lupeOf, rememberLupe,
@@ -19,6 +19,7 @@ import { isConfigured } from '../services/sync.js';
 import { nodeByPath } from '../services/search.js';
 import { jpegPdf, canvasJpeg } from '../services/pdf-lite.js';
 import { typeset, mathReady } from './math.js';
+import { helperWhy } from './helper-why.js';
 import { openSnip, contentRect, whereChooser, defaultWhere } from './kladde-share.js';
 import { projectsOfNote, attachToProject, detachFromProject } from '../services/kladde-store.js';
 
@@ -685,8 +686,13 @@ export function renderKladde(main, mod, { go }) {
             n.attach = null;
             await attachToProject(n.path, w.project, w.section).catch((e) => console.warn('Kladde:', e));
           }
+          n.base = encodeInk(strokes);
           if (alive && n === note) updateProj();
-        } else await saveInk(n.path, { title: n.title, paper: n.paper, strokes });
+        } else {
+          const { ink } = await saveInk(n.path, { title: n.title, paper: n.paper, strokes, base: n.base });
+          n.base = ink;
+          takeStrokes(n, encodeInk(strokes), ink);
+        }
         thumbs.delete(n.path);
         if (alive && n === note) setStatus(t('kladde.status.saved'));
       } catch (e) {
@@ -696,6 +702,16 @@ export function renderKladde(main, mod, { go }) {
       }
     });
     return saving;
+  }
+
+  // 0.49.1: strokes that came from elsewhere (a sync, another window) while you wrote: onto the page, beside yours
+  function takeStrokes(n, sent, ink) {
+    if (ink === sent) return;
+    const lines = (x) => new Set(x.split('\n').filter((l) => l && !l.startsWith('kladde-ink')));
+    const [was, is] = [lines(sent), lines(ink)];
+    n.strokes = n.strokes.filter((st) => { const l = encodeInk([st]).split('\n')[1]; return !was.has(l) || is.has(l); });
+    n.strokes.push(...decodeInk([...is].filter((l) => !was.has(l)).join('\n')));
+    if (alive && n === note) invalidateBases();
   }
 
   async function leaveNote() {
@@ -720,7 +736,7 @@ export function renderKladde(main, mod, { go }) {
     if (!alive) return;
     if (!n) { toast(t('node.notFound'), 'error'); setNote(freshNote()); return; }
     const l = lupeOf(path) || { x: MARGIN, y: GRID * 2, w: 170 };
-    setNote({ path, title: n.title || defaultTitle(new Date()), created: Date.parse(n.at) || Date.now(), paper: n.paper, lupe: { x: l.x, y: l.y, w: l.w || 170, h: 0 }, strokes: n.strokes, text: n.text, inkRead: n.inkRead });
+    setNote({ path, title: n.title || defaultTitle(new Date()), created: Date.parse(n.at) || Date.now(), paper: n.paper, lupe: { x: l.x, y: l.y, w: l.w || 170, h: 0 }, strokes: n.strokes, base: n.base, text: n.text, inkRead: n.inkRead });
     closeLibrary();
   }
 
@@ -799,7 +815,7 @@ export function renderKladde(main, mod, { go }) {
   }
 
   async function cannotRead(reason) {
-    const text = reason === 'no-helper' ? t('kladde.noHelper.none') : reason === 'unreachable' ? t('kladde.noHelper.away') : t('kladde.noHelper.install');
+    const text = reason === 'no-helper' ? t('kladde.noHelper.none') : reason === 'unreachable' ? `${helperWhy()} ${t('kladde.noHelper.away')}` : t('kladde.noHelper.install');
     const actions = [{ label: t('action.cancel'), value: null }];
     if (reason === 'unreachable' && isConfigured()) actions.push({ label: t('kladde.askMac'), kind: 'primary', value: 'mac' });
     if (reason === 'no-helper') actions.push({ label: t('kladde.toSettings'), kind: 'primary', value: 'settings' });

@@ -16,10 +16,11 @@ export const STYLE = {
   toc: true, numbers: true, numberPos: 'center',    // contents; page numbers center · outer
   header: false,                                    // the title as a running line on top of every page
   sources: true,                                    // the sources at the end
+  cite: '',                                         // citation style (0.56.0): '' = as chosen in Sources · cite.js STYLES
 };
 const ONE_OF = {
   columns: [1, 2], margin: [15, 20, 25, 30], font: [10, 11, 12, 13], family: ['', 'sans', 'serif', 'book'], line: [1.3, 1.45, 1.6],
-  accent: ['none', 'forest', 'blue', 'wine', 'ink'], align: ['left', 'justify'], coverStyle: ['center', 'left', 'band'], numberPos: ['center', 'outer'],
+  accent: ['none', 'forest', 'blue', 'wine', 'ink'], align: ['left', 'justify'], coverStyle: ['center', 'left', 'band'], numberPos: ['center', 'outer'], cite: ['', 'physics', 'apa', 'authoryear', 'alpha'],
 };
 const BOOL = ['serif', 'cover', 'date', 'toc', 'numbers', 'header', 'sources'];
 const TEXT = ['subtitle', 'author'];
@@ -44,4 +45,8 @@ export function styleDiff(s, base = STYLE) {
 }
 // your own default for new books and notes (0.45): starts as STYLE
 export const myStyle = () => cleanStyle(loadPref('pdf.style', null));
+// the style of a book: its own `pdf:` in the library file, else yours
+export const bookStyle = (meta) => (meta?.pdf && typeof meta.pdf === 'object' ? cleanStyle(meta.pdf, myStyle()) : myStyle());
+// the citation style that is really used: the one of the book or document, else the one chosen in Sources
+export const citeOf = (s) => s?.cite || loadPref('library.src.style', 'physics');
 export const saveMyStyle = (s) => savePref('pdf.style', styleDiff(s));

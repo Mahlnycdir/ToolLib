@@ -12,28 +12,29 @@
 // a page, a research folder, a work you keep) joins it by itself. What sits in something that already belongs to the
 // project does not join one by one: pages of a run through a website (their folder does), works kept into a folder of
 // the project, pages of a library of the project.
-import { KNOWLEDGE, exists } from './storage.js';
-import { parseNode, readNodeText, removeField, setField, slugify, splitDue, threadsOfMeta, writeNode, yamlValue } from './nodes.js';
+import { today } from './day.js';
+import { KNOWLEDGE, exists, inLine } from './storage.js';
+import { createNode, editNode, parseNode, readNodeText, removeField, setField, slugify, splitDue, threadsOfMeta, yamlValue } from './nodes.js';
 import { allNodes, nodeByPath, nodeBySlug, refreshNode } from './search.js';
 import { noteChange, onNoteChange } from './sync.js';
 import { announce } from './channel.js';
 import { loadPref, savePref } from './prefs.js';
 import { canvasPathOf } from './canvas-store.js';
-import { keepInPart, partText, setPart } from './md-parts.js';
-import { blocksOf, cleanConfig, widgetList, wideList, withConfig, withContent, withoutBlock } from './widget-store.js';
+import { cleanPart, keepInPart, keepNotes, partText, putPart, setPart } from './md-parts.js';
+import { blocksOf, cleanConfig, contentPart, widgetList, wideList, withConfig, withContent, withoutBlock } from './widget-store.js';
 
 const q = (v) => JSON.stringify(String(v));
 // the steps under "## Next" and their lights (0.28.0)
 export const STEP_STATUS = ['open', 'next', 'wait', 'done'];
 const STEP_LINE = /^- \[([ xX!>])\] (.*)$/;
 // 0.40.4: sub-steps sit indented under their step ("  - [ ] …"), like nested tasks in Obsidian
-const SUB_LINE = /^[ \t]{2,}- \[([ xX!>])\] (.*)$/;
+// 0.56.1: a single tab is enough, that is how Obsidian indents
+const SUB_LINE = /^(?:\t|[ \t]{2})[ \t]*- \[([ xX!>])\] (.*)$/;
 const STATUS_OF = { ' ': 'open', '!': 'next', '>': 'wait', x: 'done', X: 'done' };
 const MARK_OF = { open: ' ', next: '!', wait: '>', done: 'x' };
 // 0.48.0.1: a step's deadline at the end of its line (nodes.js splitDue)
 export { splitDue };
 const withDue = (line, due) => (due ? `${line} 📅 ${due}` : line);
-const today = () => new Date().toISOString().slice(0, 10);
 const asList = (v) => (Array.isArray(v) ? v.map(String) : v ? [String(v)] : []);
 const slugOf = (path) => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '');
 export const STATES = ['active', 'paused', 'done'];
@@ -72,18 +73,20 @@ export function focusList() {
   return out;
 }
 export const focusRank = (path) => focusList().findIndex((d) => d.path === path) + 1;   // 0 = not in focus
+let saving = 0;   // 0.56.1: while your order is being written, start.md still says the old one: it must not win
 function storeOrder(list, { write = true } = {}) {
   const next = [...new Set(list.filter((p) => /^projects\/[\w.-]+\.md$/.test(p)))];
   if (order && next.join('|') === order.join('|')) return;
   order = next;
   savePref('focus.order', order);
-  if (write && saveOrder) saveOrder(order).catch?.((e) => console.warn('focus order', e));
+  if (write && saveOrder) { saving += 1; Promise.resolve(saveOrder(order)).catch((e) => console.warn('focus order', e)).finally(() => { saving -= 1; }); }
   tellFocus();
 }
 // start.md was read (here, from another window or a sync): its list wins. Without one the list is made once on this
 // device from the old focus and the projects of the control panel; nothing is written then (reading never writes,
 // so a fresh device can still clone), the file gets the list with your first change.
 export function adoptFocusOrder(list, seed = []) {
+  if (saving) return;
   if (Array.isArray(list)) { storeOrder(list, { write: false }); return; }
   if (order) return;
   const old = loadPref('focus', '');
@@ -155,8 +158,7 @@ export function projectText({ title, goal = '', date = today(), steps = [], link
 export async function createProject({ title, goal = '', steps = [], links = [], fromPath = '' }) {
   const name = String(title).trim();
   if (!name) throw new Error('A project needs a title');
-  const path = await freePath(slugify(name).slice(0, 40) || 'project');
-  await writeNode(path, projectText({ title: name, goal: String(goal).trim(), steps, links, fromPath }));
+  const path = await createNode(() => freePath(slugify(name).slice(0, 40) || 'project'), projectText({ title: name, goal: String(goal).trim(), steps, links, fromPath }));
   await written(path, 'added');
   touchProject(path);
   return path;
@@ -186,7 +188,8 @@ function sections(text) {
 
 // What the project view shows: { path, slug, title, goal, state, links, steps: [{ text, done }], notes }
 export async function loadProject(path) {
-  const text = await readNodeText(path);
+  // behind the changes that are on their way into the file (0.56.5), so a step you just ticked is never drawn open again
+  const text = await inLine(`${KNOWLEDGE}/${path}`, () => readNodeText(path));
   const node = parseNode(text, path);
   const s = sections(text);
   const steps = [];
@@ -346,16 +349,13 @@ export function boardOf(p, members = projectNodes(p.links)) {
   return secs;
 }
 
-async function projectFromText(path) {
-  const text = await readNodeText(path);
+function projectFromText(path, text) {
   const node = parseNode(text, path);
-  return { text, p: { links: asList(node.meta.links), ...boardParts(node.meta, text) } };
+  return { links: asList(node.meta.links), ...boardParts(node.meta, text) };
 }
 async function changeProject(path, fn) {
-  const { text, p } = await projectFromText(path);
-  const next = fn(text, p);
-  if (next == null || next === text) return false;
-  await writeNode(path, next);
+  const { changed } = await editNode(path, (text) => fn(text, projectFromText(path, text)));
+  if (!changed) return false;
   await written(path, 'edited');
   return true;
 }
@@ -484,7 +484,7 @@ export const setProjectLayout = (path, { list, sizes, col }) => changeProject(pa
 });
 export const addProjectBlock = (path, id, cfg) => changeProject(path, (text, p) => setField(withConfig(text, id, cfg, ['widgets', ...AFTER_LINKS]), 'widgets', yamlValue([...widgetsOf(p), id]), AFTER_LINKS));
 export const saveProjectBlock = (path, id, cfg) => changeProject(path, (text) => withConfig(text, id, cfg, ['widgets', ...AFTER_LINKS]));
-export const saveProjectBlockContent = (path, id, body) => changeProject(path, (text) => withContent(text, id, body));
+export const saveProjectBlockContent = (path, id, body, base = null) => savePart(path, contentPart(id), body, base);
 export const removeProjectWidget = (path, id) => changeProject(path, (text, p) => {
   let next = setField(text, 'widgets', yamlValue(widgetsOf(p).filter((x) => x !== id)), AFTER_LINKS);
   if (p.size[id]) { const size = { ...p.size }; delete size[id]; next = removeField(setField(next, 'size', JSON.stringify(size), ['widgets', ...AFTER_LINKS]), 'wide'); }
@@ -651,6 +651,20 @@ export const orderByThread = (path, ids = []) => changeProject(path, (text, p) =
   }
   return next;
 });
+// Back to the order before that (was: section → its cards, as p.board had it). 0.56.1: a section nobody had ordered by
+// hand gets its own order back too, by losing the line "Ausrichten" wrote for it.
+export const restoreBoard = (path, was) => changeProject(path, (text, p) => {
+  let next = text;
+  for (const sec of sectionsOf(p)) {
+    const now = p.board?.[sec.id];
+    if (!now) continue;
+    const before = was[sec.id];
+    if (!before) { next = removeField(next, `board_${sec.id}`); continue; }
+    const list = [...before.filter((x) => now.includes(x)), ...now.filter((x) => !before.includes(x))];
+    if (list.join('\n') !== now.join('\n')) next = setBoard(next, sec.id, list);
+  }
+  return next === text ? null : next;
+});
 export const setRead = toggleIn('read');
 export const setPinned = toggleIn('pins');
 export const setDue = (path, date, what = '') => changeProject(path, (text) => {
@@ -670,7 +684,7 @@ export const removeLink = (path, index) => changeProject(path, (text, p) => {
   return setPart(text, 'Links', p.links2.filter((_, i) => i !== index).map(linkLine).join('\n'));
 });
 // a line "## …" would start a new part of the file, so it gets a space in front (still a comment for the pad)
-export const saveCalc = (path, body) => changeProject(path, (text) => setPart(text, 'Calc', keepInPart(body)));
+export const saveCalc = (path, body, base = null) => savePart(path, 'Calc', body, base);
 // A focus session of `minutes`, written as "- 2026-11-12 14:30 · 25 min" under "## Time".
 export const addTime = (path, minutes, when = new Date()) => changeProject(path, (text, p) => {
   const pad = (n) => String(n).padStart(2, '0');
@@ -678,11 +692,17 @@ export const addTime = (path, minutes, when = new Date()) => changeProject(path,
   return setPart(text, 'Time', [...p.time, line].map((x) => `- ${x.day}${x.at ? ` ${x.at}` : ''} · ${x.minutes} min`).join('\n'));
 });
 
+// One part of the file as you wrote it; base: what it was when you began (then changes from elsewhere are merged in).
+// → { text, changed, merged } like saveNote
+async function savePart(path, name, body, base, keep = keepInPart) {
+  let text = '';
+  const changed = await change(path, (file) => { const r = putPart(file, name, body, base, keep); text = r.text; return r.next; });
+  return { text, changed, merged: text !== cleanPart(body, keep) };
+}
+
 async function change(path, fn, what = 'edited') {
-  const text = await readNodeText(path);
-  const next = fn(text);
-  if (next == null || next === text) return false;
-  await writeNode(path, next);
+  const { changed } = await editNode(path, fn);
+  if (!changed) return false;
   await written(path, what);
   return true;
 }
@@ -750,23 +770,35 @@ export const addStep = (path, step) => change(path, (text0) => {
   return lines.join('\n');
 });
 
-function stepLine(s, index) {
-  let n = -1;
-  for (let i = s.next + 1; i < s.nextEnd; i++) if (STEP_LINE.test(s.lines[i]) && ++n === index) return i;
-  return -1;
+// Which step is meant (0.56.5): its number, or better { i, text } as the page shows it (stepRef). A sync or a quick tap
+// before may have moved the steps since the page was drawn; then the text finds it, the nearest one if it stands twice.
+// -1: it is gone, and nothing is changed.
+export const stepRef = (list, i) => (list?.[i] ? { i, text: list[i].text } : i);
+const placeOf = (texts, ref) => {
+  if (ref == null || typeof ref !== 'object') return ref;
+  if (texts[ref.i] === ref.text) return ref.i;
+  return texts.reduce((best, x, k) => (x === ref.text && (best < 0 || Math.abs(k - ref.i) < Math.abs(best - ref.i)) ? k : best), -1);
+};
+const textAt = (line) => splitDue((line.match(STEP_LINE) || line.match(SUB_LINE))[2])[0];
+function stepLine(s, ref) {
+  const at = [];
+  for (let i = s.next + 1; i < s.nextEnd; i++) if (STEP_LINE.test(s.lines[i])) at.push(i);
+  return at[placeOf(at.map((i) => textAt(s.lines[i])), ref)] ?? -1;
+}
+// the lines of the sub-steps of the step at line i, as loadProject reads them: all up to the next step, also behind a
+// blank line or a remark (0.56.1: those showed, but ticking and renaming did nothing)
+function subLines(s, i) {
+  const out = [];
+  for (let k = i + 1; k < s.nextEnd && !STEP_LINE.test(s.lines[k]); k++) if (SUB_LINE.test(s.lines[k])) out.push(k);
+  return out;
 }
 // how many lines step i takes with its sub-steps
-function blockLength(s, i) {
-  let n = 1;
-  while (i + n < s.nextEnd && SUB_LINE.test(s.lines[i + n])) n++;
-  return n;
-}
+const blockLength = (s, i) => (subLines(s, i).at(-1) ?? i) - i + 1;
 // the line of sub-step j of step index
 function subLine(s, index, j) {
   const i = stepLine(s, index);
-  if (i < 0) return -1;
-  const n = blockLength(s, i);
-  return j >= 0 && j < n - 1 ? i + 1 + j : -1;
+  const at = i < 0 ? [] : subLines(s, i);
+  return at[placeOf(at.map((k) => textAt(s.lines[k])), j)] ?? -1;
 }
 // 0.40.4: sub-steps: add (at the end of the step's list), tick, light, rename, remove
 export const addSubStep = (path, index, step) => change(path, (text) => {
@@ -778,12 +810,13 @@ export const addSubStep = (path, index, step) => change(path, (text) => {
   lines.splice(i + blockLength(s, i), 0, `  - [ ] ${line}`);
   return lines.join('\n');
 });
-export const toggleSubStep = (path, index, j) => change(path, (text) => {
+// done: what the box shows after your tap; without it the step turns over
+export const toggleSubStep = (path, index, j, done = null) => change(path, (text) => {
   const s = sections(text);
   const k = s.next < 0 ? -1 : subLine(s, index, j);
   if (k < 0) return null;
   const lines = [...s.lines];
-  lines[k] = lines[k].replace(/^([ \t]+)- \[([ xX!>])\]/, (all, ind, c) => `${ind}- [${STATUS_OF[c] === 'done' ? ' ' : 'x'}]`);
+  lines[k] = lines[k].replace(/^([ \t]+)- \[([ xX!>])\]/, (all, ind, c) => ((STATUS_OF[c] === 'done') === done ? all : `${ind}- [${STATUS_OF[c] === 'done' ? ' ' : 'x'}]`));
   return lines.join('\n');
 });
 export const setSubStepStatus = (path, index, j, status) => change(path, (text) => {
@@ -807,18 +840,19 @@ export const removeSubStep = (path, index, j) => change(path, (text) => {
 export const moveSubStep = (path, index, j, by) => change(path, (text) => {
   const s = sections(text);
   const a = s.next < 0 ? -1 : subLine(s, index, j);
-  const b = s.next < 0 ? -1 : subLine(s, index, j + by);
+  const subs = a < 0 ? [] : subLines(s, stepLine(s, index));
+  const b = subs[subs.indexOf(a) + by] ?? -1;
   if (a < 0 || b < 0) return null;
   const lines = [...s.lines];
   [lines[a], lines[b]] = [lines[b], lines[a]];
   return lines.join('\n');
 });
-export const toggleStep = (path, index) => change(path, (text) => {
+export const toggleStep = (path, index, done = null) => change(path, (text) => {
   const s = sections(text);
   const i = s.next < 0 ? -1 : stepLine(s, index);
   if (i < 0) return null;
   const lines = [...s.lines];
-  lines[i] = lines[i].replace(/^- \[([ xX!>])\]/, (all, c) => `- [${STATUS_OF[c] === 'done' ? ' ' : 'x'}]`);
+  lines[i] = lines[i].replace(/^- \[([ xX!>])\]/, (all, c) => ((STATUS_OF[c] === 'done') === done ? all : `- [${STATUS_OF[c] === 'done' ? ' ' : 'x'}]`));
   return lines.join('\n');
 });
 // The light of a step (0.28.0): 'open', 'next' (red), 'wait' (handed in, yellow), 'done' (green).
@@ -834,10 +868,10 @@ export const setStepStatus = (path, index, status) => change(path, (text) => {
 // Moves step `from` in front of or behind step `to` (0.28.1: dragging steps); its light goes along.
 export const moveStep = (path, from, to, place = 'before') => change(path, (text) => {
   const s = sections(text);
-  if (s.next < 0 || from === to) return null;
+  if (s.next < 0) return null;
   const i = stepLine(s, from);
   let j = stepLine(s, to);
-  if (i < 0 || j < 0) return null;
+  if (i < 0 || j < 0 || i === j) return null;
   const lines = [...s.lines];
   // the step goes with its sub-steps (0.40.4); behind a step means behind its sub-steps too
   const n = blockLength(s, i);
@@ -899,8 +933,7 @@ export const clearDoneSteps = (path) => change(path, (text) => {
     if (m) { dropSubs = STATUS_OF[m[1]] === 'done'; if (!dropSubs) out.push(l); continue; }
     const sub = l.match(SUB_LINE);
     if (sub) { if (!dropSubs && STATUS_OF[sub[1]] !== 'done') out.push(l); continue; }
-    dropSubs = false;
-    out.push(l);
+    out.push(l);   // blank lines and remarks stay; sub-steps behind them still belong to the ticked step
   }
   if (out.length === before.length) return null;
   const lines = [...s.lines];
@@ -921,8 +954,9 @@ export const restoreSteps = (path) => change(path, (text) => {
 });
 
 // 0.48.0.1: the deadline of a step (j == null) or sub-step; '' takes it away
-export const setStepDue = (path, index, j, date) => change(path, (text) => {
-  if (date && !isDate(date)) return null;
+// 0.59.9: date can be a function of the date in the file, so two quick "+7" add up to 14 days
+export const setStepDue = (path, index, j, to) => change(path, (text) => {
+  if (typeof to !== 'function' && to && !isDate(to)) return null;
   const s = sections(text);
   const k = s.next < 0 ? -1 : j == null ? stepLine(s, index) : subLine(s, index, j);
   if (k < 0) return null;
@@ -930,7 +964,8 @@ export const setStepDue = (path, index, j, date) => change(path, (text) => {
   const m = lines[k].match(/^([ \t]*- \[[ xX!>]\] )(.*)$/);
   if (!m) return null;
   const [txt, due] = splitDue(m[2]);
-  if (due === (date || '')) return null;
+  const date = typeof to === 'function' ? to(due) : to;
+  if (due === (date || '') || (date && !isDate(date))) return null;
   lines[k] = `${m[1]}${withDue(txt, date || '')}`;
   return lines.join('\n');
 });
@@ -953,10 +988,10 @@ export async function copyStep(path, step, { after = -1, fresh = false } = {}) {
     const block = stepBlock(step, fresh);
     const { s } = withNext(text0);
     const lines = [...s.lines];
-    const i = after >= 0 ? stepLine(s, after) : -1;
+    const i = after === -1 ? -1 : stepLine(s, after);
     if (i >= 0) {
       lines.splice(i + blockLength(s, i), 0, ...block);
-      index = after + 1;
+      index = s.lines.slice(s.next + 1, i + 1).filter((l) => STEP_LINE.test(l)).length;
       return lines.join('\n');
     }
     // at the end, like addStep
@@ -996,11 +1031,16 @@ export const relocateStep = (path, from, to) => change(path, (text) => {
     const m = s.lines[k].match(STEP_LINE);
     if (m) { items.push({ mark: m[1], text: m[2], subs: [] }); continue; }
     const sub = s.lines[k].match(SUB_LINE);
-    if (items.length) items.at(-1).subs.push({ mark: sub[1], text: sub[2] });
+    if (!items.length) return null;   // a sub-step above the first step: nothing here may drop it
+    items.at(-1).subs.push({ mark: sub[1], text: sub[2] });
   }
-  const src = items[from.i];
-  const dst = items[to.i];
+  const find = (list, ref) => placeOf(list.map((x) => splitDue(x.text)[0]), ref);
+  const src = items[find(items, from.i)];
+  const dst = items[find(items, to.i)];
   if (!src || !dst) return null;
+  from = { ...from, j: from.j == null ? from.j : find(src.subs, from.j) };
+  to = { ...to, j: to.j == null ? to.j : find(dst.subs, to.j) };
+  if (to.j === -1) return null;
   let moving;
   if (from.j == null) {
     if (src === dst) return null;
@@ -1027,14 +1067,7 @@ export const relocateStep = (path, from, to) => change(path, (text) => {
   return lines.join('\n');
 });
 
-export const saveProjectNotes = (path, notes) => change(path, (text) => {
-  const s = sections(text);
-  const body = String(notes).replace(/\s+$/, '');
-  const lines = [...s.lines];
-  if (s.notes < 0) return `${text.replace(/\n*$/, '\n')}\n## Notes\n\n${body}\n`;
-  lines.splice(s.notes + 1, s.notesEnd - s.notes - 1, '', ...(body ? body.split('\n') : []), ...(s.notesEnd < lines.length ? [''] : []));
-  return `${lines.join('\n').replace(/\n*$/, '')}\n`;
-});
+export const saveProjectNotes = (path, notes, base = null) => savePart(path, 'Notes', notes, base, keepNotes);
 
 // ------------------------------------------------------------------ what is new joins the project in focus
 // A node that was just added (noteChange 'added') and that you made: it joins the project in focus. The check runs

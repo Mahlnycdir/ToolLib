@@ -7,7 +7,9 @@
 // fetchPage() (0.14.1) brings pages, PDFs and arXiv sources to the reader the same way; renderPage() (0.14.4) asks the
 // helper for a page as Chromium shows it after its scripts ran.
 import { loadPref, savePref } from './prefs.js';
-import { SOURCES, sourceById } from './research-sources.js';
+import { LEARN_ONLY, SOURCES, sourceById } from './research-sources.js';
+import { NLAB_TEST, nlabCopyUrl, nlabFind, nlabFullText, nlabList, nlabNewer, nlabTitle, nlabUrl } from './nlab.js';
+import { addressSpace, firstAnswer, lastReached, rememberWay, waysTo } from './helper-link.js';
 import { absorb, mergeRecords, parseQuery } from './research-merge.js';
 
 const LIMIT = 15;
@@ -23,7 +25,9 @@ export function researchSettings() {
     helperToken: String(loadPref('research.helperToken', '') || '').trim(),
     openalexKey: String(loadPref('research.openalexKey', '') || '').trim(),
     s2Key: String(loadPref('research.s2Key', '') || '').trim(),
+    tankKey: String(loadPref('research.tankKey', '') || '').trim(),   // fuel.js
     off: loadPref('research.off', []),
+    on: loadPref('research.on', []),
   };
 }
 export const saveResearchSetting = (key, value) => savePref(`research.${key}`, typeof value === 'string' ? value.trim() : value);
@@ -31,11 +35,15 @@ export const hasWorker = (s = researchSettings()) => !!(s.worker && s.token);
 export const hasHelper = (s = researchSettings()) => !!(s.helper && s.helperToken);
 // a way to fetch what the browser may not read itself: the helper or the worker
 export const hasFetcher = (s = researchSettings()) => hasWorker(s) || hasHelper(s);
-export const sourceOn = (id, s = researchSettings()) => !(s.off || []).includes(id);
+// research.off lists what you switched off. A source that came later and starts off (startsOff, 0.57.0) counts as on
+// only when you switched it on: research.on. So an update never asks a new place about your papers by itself.
+export const sourceOn = (id, s = researchSettings()) => !(s.off || []).includes(id) && (!sourceById(id)?.startsOff || (s.on || []).includes(id));
 export function setSourceOn(id, on) {
-  const off = new Set(researchSettings().off || []);
+  const s = researchSettings();
+  const off = new Set(s.off || []);
   if (on) off.delete(id); else off.add(id);
   saveResearchSetting('off', [...off]);
+  if (sourceById(id)?.startsOff) saveResearchSetting('on', [...new Set([...(s.on || []).filter((x) => x !== id), ...(on ? [id] : [])])]);
 }
 
 // ------------------------------------------------------------------ fetching
@@ -44,21 +52,31 @@ export class ResearchError extends Error {
     super(`${code}${status ? ` ${status}` : ''}${detail ? `: ${detail}` : ''}`);
     this.code = code;   // offline, no-worker, worker-token, worker-origin, worker, helper-token, helper-origin, helper, no-helper, no-render, blocked, rate, key, not-found, http, network, timeout, parse
     this.status = status;
+    this.detail = detail;
   }
 }
 
 // Requests to the same site keep a distance (arXiv asks for three seconds).
-const nextAt = new Map();
+// 0.56.1: a search you broke off gives its place back. Before, eight searches typed quickly made the last one wait for the
+// other seven.
+const turns = new Map();   // site → { last: when the last one went out, waiting: Set of { at } }
 async function wait(src, signal) {
+  if (signal?.aborted) throw new ResearchError('aborted');
   const gap = src.gap || 150;
+  if (!turns.has(src.id)) turns.set(src.id, { last: -Infinity, waiting: new Set() });
+  const turn = turns.get(src.id);
   const now = Date.now();
-  const at = Math.max(now, nextAt.get(src.id) || 0);
-  nextAt.set(src.id, at + gap);
-  if (at > now) await sleep(at - now, signal);
+  const me = { at: Math.max(now, turn.last + gap, ...[...turn.waiting].map((x) => x.at + gap)) };
+  turn.waiting.add(me);
+  try {
+    if (me.at > now) await sleep(me.at - now, signal);
+    turn.last = Math.max(turn.last, me.at);
+  } finally { turn.waiting.delete(me); }
 }
 const sleep = (ms, signal) => new Promise((resolve, reject) => {
-  const id = setTimeout(resolve, ms);
-  signal?.addEventListener('abort', () => { clearTimeout(id); reject(new ResearchError('aborted')); }, { once: true });
+  const stop = () => { clearTimeout(id); reject(new ResearchError('aborted')); };
+  const id = setTimeout(() => { signal?.removeEventListener('abort', stop); resolve(); }, ms);
+  signal?.addEventListener('abort', stop, { once: true });
 });
 
 // One signal for "you stopped it" and "it took too long".
@@ -74,13 +92,6 @@ function timed(signal, ms) {
 // Chromium browsers (Chrome, Vivaldi, Edge, Brave) and Firefox let a web page reach this computer (localhost) or
 // the home network only after you allowed it (0.19.0). The request says which it is, so the browser asks properly
 // instead of failing quietly; the permission is checked first, and the connection test tells what to do.
-export function addressSpace(url) {
-  let host = '';
-  try { host = new URL(url).hostname.replace(/^\[|\]$/g, '').toLowerCase(); } catch { return null; }
-  if (host === 'localhost' || host === '::1' || /^127\./.test(host)) return 'loopback';
-  if (/\.local$/.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || /^169\.254\./.test(host) || /^f[cd][0-9a-f]{0,2}:/.test(host) || /^fe80:/.test(host)) return 'local';
-  return null;
-}
 // 'granted' | 'prompt' | 'denied' | 'unknown' (Safari asks nothing; then it is 'unknown')
 export async function networkPermission(url) {
   const space = addressSpace(url);
@@ -93,37 +104,59 @@ export async function networkPermission(url) {
 }
 const spaceOpt = (url) => { const space = addressSpace(url); return space ? { targetAddressSpace: space } : {}; };
 
-// Asked first when it answers; a Mac that sleeps or a phone away from home costs one short /ping every two minutes.
+// Asked first when it answers. A Mac that sleeps or a phone away from home costs one short /ping now and then: soon
+// again after the first miss (a phone that just woke up often misses once), every two minutes when it stays silent.
 const HELPER_OK_MS = 5 * 60 * 1000;
-const HELPER_DOWN_MS = 2 * 60 * 1000;
-let helper = { key: '', ok: null, at: 0, info: null, pending: null };
-export const helperState = () => ({ ok: helper.ok, info: helper.info });
+const HELPER_DOWN_MS = [15, 30, 60, 120].map((s) => s * 1000);
+const noHelperYet = (key = '') => ({ key, ok: null, at: 0, info: null, pending: null, base: '', fails: 0, why: '' });
+let helper = noHelperYet();
+// why (when ok is false): offline, network (the browser's permission), token, origin, error, refused, silent
+export const helperState = () => ({ ok: helper.ok, info: helper.info, why: helper.ok ? '' : helper.why });
+// the address that answers: yours, or another one of the same helper (helper-link.js)
+const helperBase = (s) => (helper.key === `${s.helper}|${s.helperToken}` && helper.base) || s.helper;
 export async function helperReady(settings = researchSettings(), { fresh = false } = {}) {
   if (!hasHelper(settings)) return false;
   const key = `${settings.helper}|${settings.helperToken}`;
-  if (helper.key !== key) helper = { key, ok: null, at: 0, info: null, pending: null };
+  if (helper.key !== key) helper = noHelperYet(key);
   const age = Date.now() - helper.at;
   if (!fresh && helper.ok === true && age < HELPER_OK_MS) return true;
-  if (!fresh && helper.ok === false && age < HELPER_DOWN_MS) return false;
+  if (!fresh && helper.ok === false && age < HELPER_DOWN_MS[Math.min(helper.fails, HELPER_DOWN_MS.length) - 1]) return false;
   if (helper.pending) return helper.pending;
   const mine = helper;
   mine.pending = (async () => {
-    const c = new AbortController();
-    const id = setTimeout(() => c.abort(), 4000);
+    let r = {};
     const perm = await networkPermission(settings.helper);
-    try {
-      if (perm.state === 'denied') throw new Error('local network not allowed');
-      const res = await fetch(`${settings.helper}/ping`, { headers: { 'X-Toollib-Token': settings.helperToken }, credentials: 'omit', cache: 'no-store', signal: c.signal, ...spaceOpt(settings.helper) });
+    const ping = async (base, signal) => {
+      const res = await fetch(`${base}/ping`, { headers: { 'X-Toollib-Token': settings.helperToken }, credentials: 'omit', cache: 'no-store', signal, ...spaceOpt(base) });
       const body = await res.json().catch(() => ({}));
-      mine.ok = res.ok && body.ok === true;
-      mine.info = mine.ok ? body : { status: res.status, error: body.error || '' };
-    } catch {
-      mine.ok = false;
-      // why, as far as the browser tells: the permission for the local network, or nothing at all
-      const after = perm.state === 'unknown' ? perm : await networkPermission(settings.helper);
-      mine.info = after.state === 'denied' || after.state === 'prompt' ? { network: after.state, space: after.space } : null;
-    } finally {
-      clearTimeout(id);
+      return { ok: res.ok && body.ok === true, status: res.status, body };
+    };
+    const offline = () => navigator.onLine === false && addressSpace(settings.helper) !== 'loopback';
+    if (perm.state !== 'denied' && !offline()) {
+      const ways = waysTo(settings.helper);
+      r = await firstAnswer(ways, ping, { ms: fresh ? 7000 : 4000 });
+      // broken off at once, for the first time: the Wi-Fi of a phone that just woke up is often not there yet
+      if (r.refused && r.ms < 1500 && !mine.fails) {
+        await sleep(900);
+        r = await firstAnswer(ways, ping, { ms: 4000 });
+      }
+    }
+    mine.ok = r.ok === true;
+    if (mine.ok) {
+      mine.info = r.body;
+      mine.base = r.base;
+      mine.fails = 0;
+      mine.why = '';
+      rememberWay(settings.helper, r.base, r.body);
+    } else {
+      // why, as far as the browser tells: an answer that says no, the permission for the local network, or nothing
+      const after = r.status || perm.state === 'unknown' ? perm : await networkPermission(settings.helper);
+      const asks = !r.status && (after.state === 'denied' || after.state === 'prompt');
+      mine.info = r.status ? { status: r.status, error: r.body.error || '' } : asks ? { network: after.state, space: after.space } : null;
+      mine.why = r.status === 401 ? 'token' : r.body?.error === 'origin-not-allowed' ? 'origin' : r.status ? 'error'
+        : asks ? 'network' : offline() ? 'offline' : r.refused ? 'refused' : 'silent';
+      mine.base = '';
+      mine.fails += 1;
     }
     mine.at = Date.now();
     mine.pending = null;
@@ -131,7 +164,25 @@ export async function helperReady(settings = researchSettings(), { fresh = false
   })();
   return mine.pending;
 }
-const helperDown = () => { helper.ok = false; helper.at = Date.now(); };
+// One request broke off: ask again before the next one. (Until 0.59 the helper then counted as away for two minutes,
+// although often only this one request was lost, e.g. because the phone went to sleep.)
+const helperDown = () => { helper.ok = null; helper.at = 0; };
+// Back in Loom after a while, or in a network again: what was true before says nothing now. Where the helper has
+// answered before, Loom asks in advance, so the first dictation does not wait for it.
+if (typeof document !== 'undefined') {
+  let hiddenAt = 0;
+  const again = () => {
+    const s = researchSettings();
+    if (document.visibilityState === 'hidden' || !hasHelper(s)) return;
+    Object.assign(helper, { ok: null, at: 0, fails: 0 });
+    if (lastReached(s.helper)) networkPermission(s.helper).then((p) => (p.state === 'granted' || p.state === 'unknown') && helperReady(s)).catch(() => {});
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+    else if (helper.ok !== true || Date.now() - hiddenAt > 60000) again();
+  });
+  window.addEventListener('online', again);
+}
 const helperHeaders = (s, more = {}) => ({ ...more, 'X-Toollib-Token': s.helperToken });
 
 // The helper or the worker answered itself (no X-Final-URL): its own error, not the site's.
@@ -144,6 +195,8 @@ async function ownError(res, via) {
   if (res.status === 403) return new ResearchError('blocked', { status: 403, detail: err });
   if (err === 'not-html') return new ResearchError('type', { status: res.status });
   if (err === 'no-render') return new ResearchError('no-render');
+  // the helper is there, only the site did not answer it (0.56.1: one such page ended a whole run as "helper away")
+  if (via === 'helper' && err === 'unreachable') return new ResearchError('network', { status: res.status });
   if (via === 'helper' && res.status === 404) return new ResearchError('not-found', { status: 404, detail: err });
   if (via === 'helper' && res.status === 504) return new ResearchError('timeout', { status: 504 });
   return new ResearchError(via, { status: res.status, detail: err });
@@ -179,6 +232,7 @@ export async function getFor(src, req, { settings = researchSettings(), signal, 
   if (!fresh && hit && Date.now() - hit.time < CACHE_MS) return hit.data;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new ResearchError('offline');
   await wait(src, signal);
+  const remember = (data) => { if (!req.once) cache.set(req.url, { time: Date.now(), data }); };   // once: who asked keeps it
   const headers = { Accept: req.as === 'text' ? 'application/atom+xml, application/xml, text/xml, */*' : 'application/json', ...(req.headers || {}) };
   const t = timed(signal, TIMEOUT_MS);
   try {
@@ -188,7 +242,7 @@ export async function getFor(src, req, { settings = researchSettings(), signal, 
       try {
         const res = await fetch(req.url, { headers, signal: t.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
         data = await readAnswer(res, req, '', src);
-        cache.set(req.url, { time: Date.now(), data });
+        remember(data);
         return data;
       } catch (e) {
         if (t.signal.aborted) throw t.signal.reason instanceof ResearchError ? t.signal.reason : new ResearchError('aborted');
@@ -199,7 +253,7 @@ export async function getFor(src, req, { settings = researchSettings(), signal, 
     if (await helperReady(settings)) {
       let res = null;
       try {
-        res = await fetch(`${settings.helper}/fetch?url=${encodeURIComponent(req.url)}`, { headers: helperHeaders(settings, headers), signal: t.signal, credentials: 'omit', cache: 'no-store', ...spaceOpt(settings.helper) });
+        res = await fetch(`${helperBase(settings)}/fetch?url=${encodeURIComponent(req.url)}`, { headers: helperHeaders(settings, headers), signal: t.signal, credentials: 'omit', cache: 'no-store', ...spaceOpt(helperBase(settings)) });
       } catch {
         if (t.signal.aborted) throw t.signal.reason instanceof ResearchError ? t.signal.reason : new ResearchError('aborted');
         helperDown();   // the Mac sleeps or you are away: the worker takes over
@@ -207,7 +261,7 @@ export async function getFor(src, req, { settings = researchSettings(), signal, 
       if (res) {
         data = await readAnswer(res, req, 'helper', src);
         blocked.delete(src.id);
-        cache.set(req.url, { time: Date.now(), data });
+        remember(data);
         return data;
       }
     }
@@ -224,21 +278,87 @@ export async function getFor(src, req, { settings = researchSettings(), signal, 
       throw new ResearchError('worker', { detail: 'unreachable' });
     }
     data = await readAnswer(res, req, 'worker', src);
-    cache.set(req.url, { time: Date.now(), data });
+    remember(data);
     return data;
   } finally {
     t.done();
   }
 }
 
+// What a source says in an answer. One that does not read is not kept, so the next search asks again (0.56.1).
+function readRecords(src, data, req) {
+  try { return src.parse(data, req); } catch (e) { cache.delete(req.url); console.warn(src.id, e); throw new ResearchError('parse'); }
+}
+
 // ------------------------------------------------------------------ pages and files for the reader
 const PAGE_TIMEOUT_MS = 120 * 1000;
-const hostGap = (host) => (/(^|\.)arxiv\.org$/.test(host) ? 3100 : 400);
+const hostGap = (host) => (/(^|\.)arxiv\.org$/.test(host) ? 3100 : /(^|\.)ncatlab\.org$/.test(host) ? 2000 : 400);
+// 0.51.0: pages of the nLab you just read stay for a while: going from page to page and back asks each one once
+const pages = new Map();   // url -> { time, page }
+const PAGES_MS = 30 * 60 * 1000;
 
 // A page, a PDF or an arXiv source: { bytes, finalUrl, contentType, via, savedAs, sha1 }. Through your Mac helper when
 // it answers, else your fetcher; without either only sites that allow it (CORS) answer. keep: the helper keeps a PDF
 // in your PDF folder (savedAs: its path there). onProgress(received, total) while the body comes in.
-export async function fetchPage(url, { signal, settings = researchSettings(), onProgress, keep = false } = {}) {
+// fresh: ask again, also when the page is still here.
+export async function fetchPage(url, { fresh = false, ...opts } = {}) {
+  const key = nlabTitle(url) ? url.replace(/#.*$/, '') : '';
+  const hit = key && pages.get(key);
+  if (hit && !fresh && Date.now() - hit.time < PAGES_MS) return hit.page;
+  const page = key ? await fetchNlab(url, { ...opts, fresh }) : await fetchOne(url, opts);
+  if (key) {
+    pages.delete(key);
+    pages.set(key, { time: Date.now(), page });
+    if (pages.size > 20) pages.delete(pages.keys().next().value);
+  }
+  return page;
+}
+// A page of the nLab from the copy the nLab publishes for programs (see nlab.js): no helper, no fetcher. Only a page the
+// copy does not have is asked for at the site. When that fails too, the error says why (detail), whatever stood in the way.
+async function fetchNlab(url, { signal, onProgress, fresh = false, ...opts } = {}) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new ResearchError('offline');
+  const t = timed(signal, PAGE_TIMEOUT_MS);
+  const ask = (u) => fetch(u, { signal: t.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: fresh ? 'reload' : 'default' });
+  let why = 'nlab-missing';
+  try {
+    const name = nlabTitle(url);
+    const list = await nlabList();
+    let page = nlabFind(list, name);
+    if (!page) {
+      await nlabNewer(async (u) => {
+        const r = await ask(u);
+        if (!r.ok && r.status !== 404) throw new Error(`nLab copy ${r.status}`);
+        return r.ok ? r.text() : null;
+      });
+      page = nlabFind(list, name);
+    }
+    if (page) {
+      const r = await ask(nlabCopyUrl(page.id));
+      if (r.ok) {
+        const bytes = new Uint8Array(await r.arrayBuffer());
+        onProgress?.(bytes.length, bytes.length);
+        return { bytes, finalUrl: nlabUrl(page.title), contentType: 'text/html; charset=utf-8', via: 'direct', savedAs: '', sha1: '' };
+      }
+      if (r.status !== 404) why = 'nlab-away';
+    }
+  } catch (e) {
+    if (t.signal.aborted && signal?.aborted) throw new ResearchError('aborted');
+    console.warn('nLab copy', e);
+    why = 'nlab-away';
+  } finally {
+    t.done();
+  }
+  try {
+    const page = await fetchOne(url, { signal, onProgress, ...opts });
+    // the question for robots is no page
+    if (/id="revision"/.test(new TextDecoder().decode(page.bytes))) return page;
+  } catch (e) {
+    if (e.code === 'aborted' || e.code === 'offline') throw e;
+    if (e.code === 'not-found') throw e;
+  }
+  throw new ResearchError('blocked', { detail: why });
+}
+async function fetchOne(url, { signal, settings = researchSettings(), onProgress, keep = false } = {}) {
   let host = '';
   try {
     const u = new URL(url);
@@ -268,7 +388,7 @@ export async function fetchPage(url, { signal, settings = researchSettings(), on
     }
     if (await helperReady(settings)) {
       try {
-        res = await fetch(`${settings.helper}/fetch?url=${encodeURIComponent(url)}${keep ? '&keep=1' : ''}`, { headers: helperHeaders(settings, { Accept: '*/*' }), signal: t.signal, credentials: 'omit', cache: 'no-store', ...spaceOpt(settings.helper) });
+        res = await fetch(`${helperBase(settings)}/fetch?url=${encodeURIComponent(url)}${keep ? '&keep=1' : ''}`, { headers: helperHeaders(settings, { Accept: '*/*' }), signal: t.signal, credentials: 'omit', cache: 'no-store', ...spaceOpt(helperBase(settings)) });
         via = 'helper';
       } catch {
         if (t.signal.aborted) throw t.signal.reason instanceof ResearchError ? t.signal.reason : new ResearchError('aborted');
@@ -281,7 +401,7 @@ export async function fetchPage(url, { signal, settings = researchSettings(), on
     } else if (hasWorker(settings)) {
       via = 'worker';
       try {
-        res = await fetch(`${settings.worker}/fetch?url=${encodeURIComponent(url)}`, { headers: { Accept: '*/*', 'X-Toollib-Token': settings.token }, signal: t.signal, credentials: 'omit', cache: 'no-store' });
+        res = await fetch(`${settings.worker}/fetch?url=${encodeURIComponent(url)}${nlabTitle(url) ? '&ttl=3600' : ''}`, { headers: { Accept: '*/*', 'X-Toollib-Token': settings.token }, signal: t.signal, credentials: 'omit', cache: 'no-store' });
       } catch {
         if (t.signal.aborted) throw t.signal.reason instanceof ResearchError ? t.signal.reason : new ResearchError('aborted');
         throw new ResearchError('worker', { detail: 'unreachable' });
@@ -334,18 +454,24 @@ export async function fetchPage(url, { signal, settings = researchSettings(), on
 
 // A request to the helper itself (0.14.4, the PDF folder): the answer, or a ResearchError ('helper' when it does not answer).
 // body + type (0.33.4): raw bytes, e.g. a recording as audio/wav for /speech/text
-export async function helperFetch(path, { method = 'GET', json = null, body = null, type = '', signal, settings = researchSettings() } = {}) {
+// repeat: a request that broke off goes out once more, over another address if need be
+export async function helperFetch(path, { method = 'GET', json = null, body = null, type = '', signal, settings = researchSettings(), repeat = method === 'GET' } = {}) {
   if (!(await helperReady(settings))) throw new ResearchError(hasHelper(settings) ? 'helper' : 'no-helper', { detail: 'unreachable' });
+  const send = () => fetch(`${helperBase(settings)}${path}`, {
+    method, body: json ? JSON.stringify(json) : body, headers: helperHeaders(settings, json ? { 'Content-Type': 'application/json' } : type ? { 'Content-Type': type } : {}),
+    signal, credentials: 'omit', cache: 'no-store', ...spaceOpt(helperBase(settings)),
+  });
   let res;
   try {
-    res = await fetch(`${settings.helper}${path}`, {
-      method, body: json ? JSON.stringify(json) : body, headers: helperHeaders(settings, json ? { 'Content-Type': 'application/json' } : type ? { 'Content-Type': type } : {}),
-      signal, credentials: 'omit', cache: 'no-store', ...spaceOpt(settings.helper),
-    });
+    res = await send();
   } catch {
     if (signal?.aborted) throw new ResearchError('aborted');
     helperDown();
-    throw new ResearchError('helper', { detail: 'unreachable' });
+    // asked for again only where a second time does no harm: reading, or writing down a recording (repeat)
+    if (repeat && await helperReady(settings)) {
+      try { res = await send(); } catch { if (signal?.aborted) throw new ResearchError('aborted'); helperDown(); }
+    }
+    if (!res) throw new ResearchError('helper', { detail: 'unreachable' });
   }
   if (!res.ok) throw await ownError(res, 'helper');
   return res;
@@ -372,7 +498,7 @@ export async function renderPage(url, { signal, settings = researchSettings() } 
   try {
     let res;
     try {
-      res = await fetch(`${settings.helper}/render?url=${encodeURIComponent(url)}`, { headers: helperHeaders(settings), signal: t.signal, credentials: 'omit', cache: 'no-store', ...spaceOpt(settings.helper) });
+      res = await fetch(`${helperBase(settings)}/render?url=${encodeURIComponent(url)}`, { headers: helperHeaders(settings), signal: t.signal, credentials: 'omit', cache: 'no-store', ...spaceOpt(helperBase(settings)) });
     } catch {
       if (t.signal.aborted) throw t.signal.reason instanceof ResearchError ? t.signal.reason : new ResearchError('aborted');
       helperDown();
@@ -406,6 +532,9 @@ export function startSearch(raw, { onUpdate, only } = {}) {
   const query = parseQuery(raw);
   const settings = researchSettings();
   const ctrl = new AbortController();
+  // 0.56.1: a source that does not answer held the whole search for 75 seconds; enough() goes on without it
+  const late = new AbortController();
+  ctrl.signal.addEventListener('abort', () => late.abort(), { once: true });
   const records = [];
   const status = {};
   let works = [];
@@ -421,9 +550,13 @@ export function startSearch(raw, { onUpdate, only } = {}) {
     if (blocked.has(src.id) && !(await helperReady(settings))) { status[src.id] = { state: 'error', n: 0, error: 'blocked', status: 403 }; return; }
     try {
       let n = 0;
-      for (const req of reqs) {
-        const data = await getFor(src, req, { settings, signal: ctrl.signal });
-        const found = src.parse(data, req);
+      if (src.find) {
+        const found = await src.find(query, (req) => getFor(src, req, { settings, signal: late.signal }), LIMIT);
+        n = found.length;
+        records.push(...found);
+      } else for (const req of reqs) {
+        const data = await getFor(src, req, { settings, signal: late.signal });
+        const found = readRecords(src, data, req);
         n += found.length;
         records.push(...found);
       }
@@ -432,6 +565,7 @@ export function startSearch(raw, { onUpdate, only } = {}) {
     } catch (e) {
       if (ctrl.signal.aborted) return;
       if (e instanceof ResearchError && e.code === 'blocked') blocked.add(src.id);
+      if (late.signal.aborted) { status[src.id] = { state: 'error', n: 0, error: 'timeout', status: 0 }; emit(); return; }
       status[src.id] = { state: 'error', n: 0, error: e instanceof ResearchError ? e.code : 'network', status: e.status || 0 };
     }
     emit();
@@ -458,7 +592,7 @@ export function startSearch(raw, { onUpdate, only } = {}) {
     emit();
     return { query, works, status };
   })();
-  return { query, cancel: () => ctrl.abort(), done };
+  return { query, cancel: () => ctrl.abort(), enough: () => late.abort(), done };
 }
 
 // Looks for more versions of one work by its title (an arXiv preprint of a paid article, the published version of
@@ -473,7 +607,7 @@ export async function findVersions(work, { onUpdate, signal, settings = research
     for (const req of src.versionRequests(current, settings)) {
       try {
         const data = await getFor(src, req, { settings, signal });
-        const r = absorb(current, src.parse(data, req));
+        const r = absorb(current, readRecords(src, data, req));
         if (r.added || r.work !== current) {
           current = r.work;
           added += r.added;
@@ -487,6 +621,12 @@ export async function findVersions(work, { onUpdate, signal, settings = research
   }));
   return { work: current, added, failed };
 }
+
+// ------------------------------------------------------------------ the nLab (0.51.0)
+const askNlab = (signal) => (req) => getFor(sourceById('nlab'), req, { signal });
+export const nlabPages = (q, { signal, limit = 5 } = {}) => sourceById('nlab').find({ kind: 'text', value: q }, askNlab(signal), limit);
+// Its full text: only on a press of yours, see nlab.js.
+export const searchNlabText = (q, { signal } = {}) => nlabFullText(q, askNlab(signal));
 
 // ------------------------------------------------------------------ settings test
 // One line per check: { id, status: 'ok'|'warn'|'fail'|'info', key, vars }. onLine(lines) after every answer.
@@ -512,7 +652,7 @@ export async function testResearch(onLine, { only = '' } = {}) {
       else if (st.info?.status === 401) set('helper', 'fail', 'research.test.helperToken');
       else if (st.info?.error === 'origin-not-allowed') set('helper', 'fail', 'research.test.helperOrigin', { origin: location.origin });
       else if (st.info) set('helper', 'fail', 'research.test.workerError', { status: st.info.status });
-      else set('helper', 'fail', 'research.test.helperUnreachable', { url: `${s.helper}/ping` });
+      else set('helper', 'fail', `research.test.helper.${st.why}${addressSpace(s.helper) === 'loopback' ? '.here' : ''}`, { url: `${s.helper}/ping` });
     })());
     await checks[0];   // the sources below then know whether the helper answers
   }
@@ -535,9 +675,19 @@ export async function testResearch(onLine, { only = '' } = {}) {
       }
     })());
   }
+  // the key for the fuel prices: loaded here only, fuel.js itself needs this file
+  set('tank', 'busy', 'research.test.busy', { name: 'Tankerkönig' });
+  checks.push((async () => {
+    const { testFuelKey } = await import('./fuel.js');
+    const { code, secs } = await testFuelKey();
+    const [status, key] = { ok: ['ok', 'ok'], none: ['info', 'none'], format: ['fail', 'format'], badkey: ['fail', 'bad'], wait: ['warn', 'wait'] }[code] || ['warn', 'away'];
+    set('tank', status, `research.test.tank.${key}`, { n: secs });
+  })().catch(() => set('tank', 'warn', 'research.test.tank.away')));
+  const learnOff = loadPref('learn.off', []);
   const probe = (id, req, ok, extra) => {
-    const src = sourceById(id);
-    if (!sourceOn(id, s)) return;
+    const own = LEARN_ONLY.find((x) => x.id === id);
+    const src = own || sourceById(id);
+    if (own ? learnOff.includes(id) : !sourceOn(id, s)) return;
     set(id, 'busy', 'research.test.busy', { name: src.name });
     checks.push((async () => {
       try {
@@ -556,8 +706,14 @@ export async function testResearch(onLine, { only = '' } = {}) {
   probe('arxiv', { url: 'https://export.arxiv.org/api/query?id_list=1810.04414&max_results=1', as: 'text' }, 'research.test.ok');
   probe('s2', { url: 'https://api.semanticscholar.org/graph/v1/paper/search?query=bosonization&limit=1&fields=title', as: 'json', headers: s.s2Key ? { 'x-api-key': s.s2Key } : {} }, s.s2Key ? 'research.test.keyOk' : 'research.test.ok');
   probe('europepmc', { url: 'https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=nursing&format=json&pageSize=1', as: 'json' }, 'research.test.ok');
+  probe('inspire', { url: 'https://inspirehep.net/api/literature?q=a%20coleman&size=1&fields=titles', as: 'json' }, 'research.test.ok');
   probe('doaj', { url: 'https://doaj.org/api/search/articles/physics?pageSize=1', as: 'json' }, 'research.test.ok');
   probe('doab', { url: 'https://directory.doabooks.org/rest/search?query=physics&expand=metadata&limit=1', as: 'json' }, 'research.test.ok');
+  probe('nlab', { url: NLAB_TEST, as: 'text' }, 'research.test.ok');
+  probe('dnb', { url: 'https://services.dnb.de/sru/dnb?version=1.1&operation=searchRetrieve&recordSchema=oai_dc&maximumRecords=1&query=TIT%3DPhysik', as: 'text' }, 'research.test.ok');
+  probe('physicsse', { url: 'https://api.stackexchange.com/2.3/info?site=physics', as: 'json' }, 'research.test.ok');
+  probe('oersi', { url: 'https://oersi.org/api/search/oer_data/_search?q=physik&size=1&_source_includes=name', as: 'json' }, 'research.test.ok');
+  probe('openstax', { url: 'https://openstax.org/apps/cms/api/v2/pages/?type=books.Book&fields=title&limit=1', as: 'json' }, 'research.test.ok');
   await Promise.all(checks);
   return lines;
 }

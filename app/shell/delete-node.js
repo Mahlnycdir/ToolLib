@@ -2,6 +2,7 @@
 import { h, modal, toast } from '../services/ui.js';
 import { getLang, t } from '../i18n/i18n.js';
 import { nodeByPath } from '../services/search.js';
+import { inbox } from '../services/notes.js';
 import { removeNode, whatGoes } from '../services/remove.js';
 import { titleOf } from '../services/nodes.js';
 import { forgetEdits } from './run-panel.js';
@@ -32,6 +33,7 @@ export async function askDelete(path, { go, title = '', stay = false } = {}) {
     dismissValue: false,
   });
   if (!ok) return false;
+  const inInbox = inbox().some((x) => x.path === path);
   let undo;
   try {
     undo = await removeNode(path);
@@ -42,7 +44,7 @@ export async function askDelete(path, { go, title = '', stay = false } = {}) {
   }
   if (d?.type === 'snippet') forgetEdits(path);
   const module = moduleOfType(d?.type || '');
-  const back = module === 'shell' ? '#/home' : `#/m/${module}`;
+  const back = inInbox ? '#/m/inbox' : module === 'shell' ? '#/home' : `#/m/${module}`;
   toast(t('delete.done', { title: name }), 'ok', 8000, {
     label: t('delete.undo'),
     run: async () => {

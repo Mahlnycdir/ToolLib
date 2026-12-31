@@ -10,7 +10,7 @@
 // the project (`thread:`). So a canvas can never contradict the knowledge.
 //
 // For Python readers: load returns plain dicts; save takes them and writes one JSON file, like json.dump.
-import { KNOWLEDGE, exists, readText, writeFile } from './storage.js';
+import { KNOWLEDGE, editFile, exists, readText } from './storage.js';
 import { noteChange } from './sync.js';
 import { post } from './channel.js';
 
@@ -42,7 +42,6 @@ export async function loadCanvas(projectPath) {
 export async function saveCanvas(projectPath, { cards, groups, files, edges = [] }) {
   const path = canvasPathOf(projectPath);
   const file = `${KNOWLEDGE}/${path}`;
-  const had = await exists(file);
   const nodes = [
     ...groups.map((g) => ({ id: g.id, type: 'group', x: num(g.x), y: num(g.y), width: num(g.w), height: num(g.h), label: g.label || '', ...(g.color ? { color: g.color } : {}), ...(g.auto ? { auto: true } : {}) })),
     ...[...cards].filter(([slug]) => files(slug)).map(([slug, b]) => ({ id: slug, type: 'file', file: files(slug), x: num(b.x), y: num(b.y), width: num(b.w), height: num(b.h), ...(b.sized ? { sized: true } : {}) })),
@@ -50,8 +49,8 @@ export async function saveCanvas(projectPath, { cards, groups, files, edges = []
   const ids = new Set(nodes.map((n) => n.id));
   const lines = edges.filter((e) => ids.has(e.from) && ids.has(e.to)).map((e, i) => ({ id: `e${i}-${e.from}-${e.to}`.slice(0, 120), fromNode: e.from, toNode: e.to, ...(e.color ? { color: e.color } : {}), ...(e.label ? { label: e.label } : {}) }));
   const text = `${JSON.stringify({ nodes, edges: lines }, null, 1)}\n`;
-  if (had) { try { if ((await readText(file)) === text) return false; } catch { /* write anew */ } }
-  await writeFile(file, text);
+  const { changed, had } = await editFile(file, () => text);
+  if (!changed) return false;
   await noteChange(path, had ? 'edited' : 'added');
   post({ kind: 'canvas', path });
   return true;

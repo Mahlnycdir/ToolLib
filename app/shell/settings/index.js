@@ -20,12 +20,12 @@ import { normalize } from '../../services/search.js';
 import { colourVar } from '../colors.js';
 import { connectionsMap } from './status.js';
 import { languageCard, searchCard, defaultsCard, aboutCard, planCard } from './general.js';
-import { appearanceCard, accentsCard } from './look.js';
+import { appearanceCard, accentsCard, areasCard } from './look.js';
 import { loomTalkCard, loomSpeechCard, loomModelCard } from './loom.js';
 import { editorCard, commandsCard, macrosCard } from './write.js';
 import { keysCard, keyboardCard } from './keys.js';
 import { syncCard, syncBehaviourCard } from './knowledge.js';
-import { researchCard, helperCard, researchSourcesCard, learnCard } from './research.js';
+import { researchCard, helperCard, researchSourcesCard } from './research.js';
 import { kobraCard } from './kobra.js';
 import { pythonCard } from './python.js';
 import { deviceCard } from './device.js';
@@ -38,12 +38,12 @@ import { trashCard } from './trash.js';
 export const PAGES = [
   { id: 'loom', icon: 'sparkle', group: 'app', colour: 'yellow', cards: () => [loomTalkCard(), loomSpeechCard(), loomModelCard()] },   // 0.32.0
   { id: 'general', icon: 'settings', group: 'app', colour: 'blue', cards: (o) => [languageCard(), searchCard(), defaultsCard(), aboutCard(o.onCheckUpdate)] },
-  { id: 'look', icon: 'palette', group: 'app', colour: 'rose', cards: (o) => [appearanceCard(), accentsCard(o.onChange)] },
+  { id: 'look', icon: 'palette', group: 'app', colour: 'rose', cards: (o) => [appearanceCard(), areasCard(), accentsCard(o.onChange)] },
   { id: 'write', icon: 'pen', group: 'app', colour: 'violet', cards: () => [editorCard(), commandsCard(), macrosCard()] },
   { id: 'keys', icon: 'keyboard', group: 'app', colour: 'teal', keyboard: true, cards: () => [keysCard()] },
   { id: 'knowledge', icon: 'git', group: 'links', colour: 'green', anchors: ['access'], cards: (o) => [syncCard(o), syncBehaviourCard(o)] },
   { id: 'helper', icon: 'server', group: 'links', colour: 'orange', cards: () => [helperCard()] },
-  { id: 'research', icon: 'search', group: 'links', colour: 'sky', cards: () => [researchCard(), researchSourcesCard(), learnCard()] },
+  { id: 'research', icon: 'search', group: 'links', colour: 'sky', anchors: ['learn'], cards: () => [researchCard(), researchSourcesCard()] },
   { id: 'kobra', icon: 'code', group: 'links', colour: 'yellow', cards: () => [kobraCard()] },
   { id: 'storage', icon: 'download', group: 'device', colour: 'green', cards: (o) => storageCards(o) },   // 0.39.4
   { id: 'python', icon: 'py', group: 'device', colour: 'yellow', cards: () => [pythonCard()] },

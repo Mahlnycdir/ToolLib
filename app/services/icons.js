@@ -68,6 +68,7 @@ const P = {
   arrowRight: '<path d="M5 12h14M13.5 6.5 19 12l-5.5 5.5"/>',
   calendar: '<rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
   vars: '<path d="M7 4.5c-2 2-2 13 0 15M17 4.5c2 2 2 13 0 15M9.5 9l5 6M14.5 9l-5 6"/>',
+  panelLeft: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M9.5 5v14"/>',
   outline: '<path d="M4 6h16M8 12h12M8 18h12M4 12h.01M4 18h.01"/>',
   format: '<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>',
   eraser: '<path d="M9 20h11M5.5 15.5l9-9a2 2 0 0 1 2.8 0l1.2 1.2a2 2 0 0 1 0 2.8L12 17l-3 3H7.5l-2-2a2 2 0 0 1 0-2.5z"/>',

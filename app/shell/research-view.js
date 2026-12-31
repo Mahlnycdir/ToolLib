@@ -4,7 +4,7 @@
 // collect; a run through a website and the PDF inbox of the Mac are one entry each. On the iPhone the list and what
 // you picked take turns. "Read" turns the whole window into the reader; "Own window" opens it alone (?solo=1).
 // 0.35.0 "Recherche neu" (design board R): four tasks as tiles on top, each with one sentence, and one surface each:
-//   Suchen         papers and books in seven sources (or learning a subject): the sources as dots with their hits,
+//   Suchen         papers, books and the nLab in ten sources (or learning a subject): the sources as dots with their hits,
 //                  "nur freie Volltexte", merged hits with marks (free, cited n×, kept), on the right the work with
 //                  Lesen · Behalten · Karte daraus and what it already hangs on
 //   Lesen          an address, an arXiv id or a DOI straight into the reader (Wikipedia, Wikibooks, arXiv with all
@@ -13,13 +13,14 @@
 //   Daten sammeln  values from several pages as a table (collect-view.js)
 // Left beside the search: Mappen (the projects things go into) and Unterwegs (runs, queries); right: Loom reads
 // along (what your knowledge already has, what you read last).
+import { follow } from '../services/follow.js';
 import { matches, keyTitle } from '../services/keys.js';
 import { h, toast, copyText, loadPref, savePref, promptDialog, confirmDialog, modal, actionSheet, keepScroll } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { SOURCES, sourceById } from '../services/research-sources.js';
 import { bestFree, rankWorks, parseQuery, webUrl } from '../services/research-merge.js';
-import { canWebSearch, findVersions, hasFetcher, helperReady, helperState, researchSettings, setSourceOn, sourceOn, startSearch, webSearch } from '../services/research.js';
+import { canWebSearch, findVersions, hasFetcher, helperReady, helperState, researchSettings, searchNlabText, setSourceOn, sourceOn, startSearch, webSearch } from '../services/research.js';
 import { importInbox, onInbox, openOriginal } from '../services/pdf-inbox.js';
 import { clipFor, clipsIn, deleteClips, deleteFolder, dissolveFolder, folders, keepWork, orphanPages, runPages, updateClipVersions, workFromClip } from '../services/research-store.js';
 import { mark } from '../services/trail.js';
@@ -30,15 +31,18 @@ import { nodeHref } from './node-view.js';
 import { renderMarkdown } from './markdown.js';
 import { planFor } from '../services/reader.js';
 import { mountReader } from './reader-view.js';
+import { cameFrom, entryWay, setEntryWay } from './back.js';
 import { createFromWork } from './card-dialog.js';
 import { crawlState, onCrawl, pageWork, parseStart } from '../services/crawl.js';
+import { nlabSearchUrl, nlabTitle } from '../services/nlab.js';
 import { crawlDialog, crawlPanel, pageTree } from './crawl-view.js';
 import { projectAccent } from './projects-view.js';
 import { ownHelp } from './problem-ui.js';
 import { collectView, ago } from './collect-view.js';
-import { EXAMPLES, collectRunning, listQueries, onQueries } from '../services/collect.js';
+import { EXAMPLES, COLLECTORS, collectRunning, listQueries, onQueries } from '../services/collect.js';
 import { knowledgeFor, madeFrom } from '../services/reader-cards.js';
 import { trail } from '../services/trail.js';
+import { areas } from './grips.js';
 import { typeTile } from './node-view.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
@@ -46,6 +50,8 @@ const solo = () => new URLSearchParams(location.search).has('solo');
 const narrow = () => window.matchMedia('(max-width: 759px)').matches;
 const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
+const onLine = (fn) => { window.addEventListener('online', fn); window.addEventListener('offline', fn); };
+const SHOWN = 80;
 // What stays while the app is open, also when you look at something else in between.
 const st = {
   query: loadPref('research.query', ''),
@@ -53,6 +59,8 @@ const st = {
   search: null,          // the running search
   selected: null,        // key of the work on the right
   web1: null,            // a page from the web on the right (learning, SearXNG)
+  shown: SHOWN,          // how many hits the list shows, more with a press
+  unfolded: '',          // the work whose versions are unfolded
   extra: new Map(),      // key -> work with more versions found later
   kept: null,            // work of a kept clip on the right
   list: 'hits',          // hits | kept | inbox
@@ -67,6 +75,8 @@ const st = {
   address: '',           // an address in the search field (0.14.3): go through the website or read the page
   web: null,             // the same search on the web through SearXNG (0.14.4): { query, state, results, error }
   mode: loadPref('research.mode', 'learn'),   // learn | papers (0.15.1): what a search of words looks for first
+  nlab: null,            // the full text of the nLab, after a press on its button (0.51.0): { query, state, total, pages }
+  readBack: [],          // the pages you came from by links of the nLab: "Back" goes through them (0.51.0)
   learn: null,           // { query, groups, finished }: the search for learning
   learnSearch: null,
   webPdf: new Map(),     // key of a work -> { state, results }: "Search the web for a PDF"
@@ -85,6 +95,7 @@ export function queueTask(task, extra = {}) {
   savePref('research.task', task);
   if (extra.query) savePref('collect.open', extra.query);
   if (extra.title) savePref('collect.title', extra.title);
+  st.collectFetch = !!extra.fetch;   // Claude changed the query: fetch with it at once
 }
 // The work in the reader comes back after a reload and after iOS closed the app (0.31.0, ENTE: "Wenn ich reloade,
 // werde ich aus dem Paper geworfen"); kept on this device only, for a week.
@@ -120,8 +131,8 @@ export function errorText(id, code, status = '') {
   const text = t(own, { status: status || '' });
   return (text !== own ? text : t(`research.err.${code}`, { status: status || '' })).replace(/\s+/g, ' ').trim();
 }
-export const versionLabel = (v) => `${t(KIND_LABEL[v.kind] || KIND_LABEL.other)} · ${t(v.free ? 'research.free' : 'research.paid')}`;
-const LEARN_ICON = { overview: 'globe', intro: 'sparkle', books: 'book', courses: 'list', practice: 'code', web: 'search' };
+export const versionLabel = (v) => `${t(nlabTitle(v.url) ? 'nlab.page' : KIND_LABEL[v.kind] || KIND_LABEL.other)} · ${t(v.free ? 'research.free' : 'research.paid')}`;
+const LEARN_ICON = { overview: 'globe', intro: 'sparkle', books: 'book', courses: 'list', practice: 'code', questions: 'comment', web: 'search' };
 const authorLine = (a, n = 3) => (a.length > n ? `${a.slice(0, n).join(', ')} ${t('research.etal')}` : a.join(', '));
 const currentFolder = () => folders().find((f) => f.path === st.folder) || null;
 const workOf = (w) => st.extra.get(w.key) || w;
@@ -196,7 +207,8 @@ export function renderResearch(main) {
   const readerHost = h('div', { class: 'rs-reader' });
   // 0.37.1 (ENTE: "Beispiele vorgeben … sodass man genau weiß, wie man das nutzen kann"): examples to tap under the tasks
   const examples = h('div', { class: 'rs-examples', 'aria-label': t('research.ex') });
-  root.append(h('div', { class: 'rs-taskzone' }, tasksBar, examples), top, side, mid, right, loomSide, readStart, collectHost, readerHost);
+  const taskZone = h('div', { class: 'rs-taskzone' }, tasksBar, examples);
+  root.append(taskZone, top, side, mid, right, loomSide, readStart, collectHost, readerHost);
   main.append(root);
 
   // ---------------------------------------------------------------- the bar on top
@@ -208,7 +220,7 @@ export function renderResearch(main) {
   const form = h('form', { class: 'rs-search', role: 'search' }, input, go);
   form.addEventListener('submit', (e) => { e.preventDefault(); run(input.value); input.blur(); });
   // Learn or papers (0.15.1): learning asks for overviews, introductions, books, courses and code; papers asks the
-  // seven paper sources. The choice stays; switching runs the same words in the other way.
+  // paper sources. The choice stays; switching runs the same words in the other way.
   const modes = h('div', { class: 'segmented small rs-mode', role: 'group', 'aria-label': t('research.mode') });
   const drawModes = () => modes.replaceChildren(...['learn', 'papers'].map((m) => {
     const b = h('button', { type: 'button', class: st.mode === m ? 'on' : '', 'aria-pressed': String(st.mode === m), dataset: { mode: m } }, iconEl(m === 'learn' ? 'sparkle' : 'file'), h('span', { text: t(`research.mode.${m}`) }));
@@ -243,6 +255,22 @@ export function renderResearch(main) {
     srcBar,
     h('div', { class: 'rs-row2' }, tabs, h('div', { class: 'rs-row2-end' }, filterBtn, crawlBtn, into)),
     filterPanel);
+  // 30.12. (ENTE): the borders between the areas move (grips.js); on the phone the head folds with a tap
+  const own = areas('research');
+  const attrs = ['data-task', 'data-mode'];
+  const columns = () => (narrow() || root.dataset.mode === 'read' || !['search', 'crawl'].includes(root.dataset.task) ? '' : getComputedStyle(side).display !== 'none' ? 'four' : 'two');
+  own.row(root, { attrs, layout: columns, cols: [
+    { id: 'folders', el: side, name: t('research.mappen'), def: 220, min: 170, shut: true },
+    { id: 'hits', el: mid, name: t('research.tab.results'), min: 280, rest: true },
+    { id: 'detail', el: right, name: t('research.tab.detail'), def: (w) => (columns() === 'two' ? Math.max(340, w * 0.44) : Math.max(360, w * 0.34)), min: 280, shut: true },
+    { id: 'loom', el: loomSide, name: 'Loom', def: 280, min: 200, shut: true }] });
+  own.step(root, { attrs, el: taskZone, id: () => `tasks.${root.dataset.task}`, name: t('areas.tasks') });
+  const placeTop = own.step(root, { attrs, el: top, id: () => 'search', name: t('areas.search'), on: () => !srcBar.hidden });
+  own.height(root, { attrs, side, id: 'foldersHeight', name: t('research.mappen') });
+  const foldHead = own.tap(root, { into: top, id: 'head', name: t('areas.search'), sum: () => {
+    const on = tabs.querySelector('.on');
+    return on && (st.list !== 'hits' || (learning() ? st.learn : st.result)) ? [st.list === 'hits' ? st.query : focusProject()?.title || t('research.into.inbox'), on.textContent] : null;
+  } });
   const notice = h('div', { class: 'rs-notice' });
   const list = h('ol', { class: 'rs-list' });
   mid.append(notice, list);
@@ -310,8 +338,18 @@ export function renderResearch(main) {
   const exampleList = (task) => t(`research.ex.${task === 'search' && st.mode === 'learn' ? 'learn' : task}`).split('|').map((x) => x.trim()).filter(Boolean);
   function drawExamples() {
     const task = st.task;
-    examples.replaceChildren(h('span', { class: 'muted small rs-ex-label', text: t('research.ex') }), ...exampleList(task).map((x) => h('button', { type: 'button', class: 'chip small rs-ex', text: x, onclick: () => useExample(task, x) })),
+    // 0.59.1: collectors come first and look like more than an example
+    const owns = task === 'collect' ? [h('span', { class: 'muted small rs-ex-label', text: t('collect.own') }), ...COLLECTORS.map((x) => h('button', { type: 'button', class: 'rs-own', onclick: () => useCollector(x) }, iconEl(x.icon), h('span', { class: 'rs-own-t' }, h('strong', { text: t(`collect.own.${x.id}`) }), h('span', { class: 'muted small rs-own-s', text: t(`collect.own.${x.id}.s`) })))), h('span', { class: 'rs-own-end' })] : [];
+    examples.replaceChildren(...owns, h('span', { class: 'muted small rs-ex-label', text: t('research.ex') }), ...exampleList(task).map((x) => h('button', { type: 'button', class: 'chip small rs-ex', text: x, onclick: () => useExample(task, x) })),
       h('span', { class: 'muted small rs-ex-how', text: t(`research.ex.${task}.how`) }));
+  }
+  // the query you have from it (the one fetched last), else a new one
+  async function useCollector(x) {
+    const have = (await listQueries().catch(() => [])).find(x.is);
+    if (st.task !== 'collect') return;
+    collectEl = collectView({ ...(have ? { id: have.id } : { preset: x.preset }), onOpen: (qid) => savePref('collect.last', qid) });
+    if (have) savePref('collect.last', have.id);
+    collectHost.replaceChildren(collectEl);
   }
   function useExample(task, x) {
     if (task === 'search') { input.value = x; run(x); return; }
@@ -334,7 +372,8 @@ export function renderResearch(main) {
       const title = loadPref('collect.title', '');
       if (want || title || !collectEl || !collectEl.isConnected) {
         savePref('collect.open', ''); savePref('collect.title', '');
-        collectEl = collectView({ id: want || (title ? '' : loadPref('collect.last', '')), title: title.trim(), onOpen: (qid) => savePref('collect.last', qid) });
+        collectEl = collectView({ id: want || (title ? '' : loadPref('collect.last', '')), title: title.trim(), fetch: !!want && !!st.collectFetch, onOpen: (qid) => savePref('collect.last', qid) });
+        st.collectFetch = false;
         collectHost.replaceChildren(collectEl);
       }
     } else { collectHost.replaceChildren(); collectEl = null; }
@@ -436,6 +475,9 @@ export function renderResearch(main) {
 
   // ---------------------------------------------------------------- the reader (0.14.1)
   let reading = null;
+  // from a page of the nLab to the next: "Back" leads to the one before, not out of the reader
+  // (and from any page you came from by a link in the reader)
+  const onward = () => { if (st.read) st.readBack = [...st.readBack, st.read].slice(-30); };
   function showReader() {
     reading?.destroy();
     reading = null;
@@ -443,37 +485,41 @@ export function renderResearch(main) {
     readerHost.replaceChildren();
     root.dataset.mode = st.read ? 'read' : '';
     if (!st.read) return;
-    const { work, version } = st.read;
+    const { work, version, anchor } = st.read;
     reading = mountReader(readerHost, {
-      work, version, folderPath: '', query: st.result?.query.text || st.query || '',
-      onBack: closeReader,
+      work, version, anchor, folderPath: '', query: st.result?.query.text || st.query || '',
+      onBack: () => { const last = st.readBack.pop(); if (last) openReader(last.work, last.version); else closeReader(); },
+      onOpenPage: (url) => { onward(); openReader(pageWork(url), null, new URL(url).hash); },
       // a reference searched from the reader: the search runs here, also when you came from the library or your pages
       // (0.30.1, ENTE: "Search in Research" led back to the library and nothing else happened)
       onSearch: async (term) => { await closeReader({ stay: true }); input.value = term; run(term); },
       // a link to another page you went through (0.14.3) opens that page here
       onOpenClip: async (path) => {
         const next = await workFromClip(path).catch(() => null);
-        if (next) { st.kept = next; st.selected = null; openReader(next); }
+        if (next) { onward(); st.kept = next; st.selected = null; openReader(next); }
       },
       onChange: () => { if (view?.root.isConnected) drawList(); },
     });
   }
   async function closeReader({ stay = false } = {}) {
+    st.readBack = [];
     const clipPath = st.read?.work.clip?.path || (st.read && clipFor(st.read.work)?.path) || '';
     if (clipPath) mark('read', { path: clipPath, title: st.read.work.title });
     st.read = null;
     showReader();
-    // came from your pages (0.16.0) or the library (0.29.0): back there, unless you go on searching here
-    const from = loadPref('research.readFrom', '');
-    if (from) savePref('research.readFrom', '');
-    if (from && !stay) { location.hash = from; return; }
+    // opened from another page (a project, the library, Heute): back there, unless you go on searching here. Only on the
+    // history entry it was opened on: who left and clicked Research again stays in Research (ENTE 30.12.; before, the
+    // page stood in a setting that outlived the visit, and Back led to the library).
+    const handed = entryWay() === 'handed' && cameFrom();
+    setEntryWay('own');
+    if (handed && !stay) { history.back(); return; }
     if (st.kept?.clip && clipPath === st.kept.clip.path) { try { st.kept = await workFromClip(clipPath) || st.kept; } catch { /* keep what is shown */ } }
     view.drawAll();
   }
-  function openReader(work, version = null) {
+  function openReader(work, version = null, anchor = '') {
     const kept = work.clip?.path || clipFor(work)?.path;
     if (kept) mark('read', { path: kept, title: work.title });
-    st.read = { work, version };
+    st.read = { work, version, anchor };
     showReader();
   }
   // A clip node or your pages hand over a path ("Read" there): open the reader on it here.
@@ -481,10 +527,19 @@ export function renderResearch(main) {
     const path = loadPref('research.read', '');
     if (!path) return;
     savePref('research.read', '');
+    // a new visit of Research for this work: Back leads to the page it was opened on. Already in Research: to what was open.
+    const visit = !entryWay();
+    setEntryWay(visit ? 'handed' : entryWay());
     try {
       const work = await workFromClip(path);
-      if (work) { st.kept = work; st.selected = null; openReader(work); view.drawAll(); }
+      if (work) {
+        if (visit) st.readBack = [];
+        else if (st.read && st.read.work.clip?.path !== path) onward();
+        st.kept = work; st.selected = null; openReader(work); view.drawAll();
+        return;
+      }
     } catch (e) { console.warn('Could not open the reader', e); }
+    if (visit && root.isConnected) setEntryWay('own');   // nothing opened: what is open here belongs to Research
   }
 
   // ---------------------------------------------------------------- where what you keep goes
@@ -532,6 +587,7 @@ export function renderResearch(main) {
       tab('hits', (learning() ? st.learn : st.result) ? t('research.hits', { n }) : t('research.hitsNone')),
       tab('kept', p ? t('research.tab.kept', { n: kept.clips.length + kept.sites.length }) : t('research.tab.keptNone')),
       inbox.count ? tab('inbox', t('research.tab.inbox', { n: inbox.count })) : null].filter(Boolean));
+    foldHead();
   }
 
   // ---------------------------------------------------------------- filters, sources, what is missing (folded away)
@@ -568,7 +624,7 @@ export function renderResearch(main) {
   }
   function drawSrcBar() {
     const papers = !learning();
-    srcBar.hidden = !papers;
+    if (srcBar.hidden !== !papers) { srcBar.hidden = !papers; placeTop(); }
     if (!papers) return;
     const free = h('label', { class: 'rs-free' }, h('span', { class: 'small', text: t('research.onlyFree.short') }), h('input', { type: 'checkbox', role: 'switch', class: 'switch', checked: st.onlyFree ? true : null, 'aria-label': t('research.onlyFree') }));
     free.querySelector('input').addEventListener('change', (e) => { st.onlyFree = e.target.checked; savePref('research.onlyFree', st.onlyFree); view.drawList(); drawSrcBar(); drawLoomSide(); });
@@ -618,7 +674,17 @@ export function renderResearch(main) {
   }
 
   // ---------------------------------------------------------------- the list on the left
+  // Answers come in one after another and draw the list anew: the hit you stand on keeps the focus (0.56.1).
   function drawList() {
+    const at = list.contains(document.activeElement) ? document.activeElement : null;
+    const key = at?.closest('.rs-hit')?.dataset.key;
+    const cls = ['rs-hit-main', 'rs-hit-read', 'rs-keep-quick'].find((c) => at?.classList.contains(c));
+    fillList();
+    if (!key || !cls || list.contains(document.activeElement)) return;
+    const row = [...list.querySelectorAll('.rs-hit')].find((r) => r.dataset.key === key);
+    row?.querySelector(`.${cls}`)?.focus({ preventScroll: true });
+  }
+  function fillList() {
     list.replaceChildren();
     if (st.folder) return drawFolder();
     if (st.task === 'crawl') return drawRuns();
@@ -641,7 +707,7 @@ export function renderResearch(main) {
       const own = ownHelp(st.query, { go: (hash) => { location.hash = hash; } });
       if (own) list.append(h('li', { class: 'rs-own' }, own));
     }
-    if (learning()) { drawLearn(); return; }
+    if (learning()) { drawLearn(); if (st.learn?.finished) appendNlab(st.learn.query, learnOn('nlab')); return; }
     if (!st.result) {
       list.append(h('li', { class: 'rs-empty' }, h('p', { text: t('research.intro') }),
         h('ul', { class: 'muted small' }, ['research.example.topic', 'research.example.doi', 'research.example.arxiv', 'research.example.pmid'].map((k) => h('li', { text: t(k) })))));
@@ -650,12 +716,50 @@ export function renderResearch(main) {
     const works = shownWorks();
     if (!works.length) {
       list.append(h('li', { class: 'rs-empty muted', text: st.result.finished ? t(st.onlyFree && st.result.works.length ? 'research.noneFree' : 'research.none') : t('research.searching') }));
+      if (st.result.finished) appendNlab(st.query, sourceOn('nlab'));
       appendWeb();
       return;
     }
-    for (const w of works.slice(0, 80)) list.append(hitRow(w));
-    if (!st.result.finished) list.append(h('li', { class: 'rs-empty muted small' }, iconEl('refresh', 'spin'), h('span', { text: ` ${t('research.more')}` })));
+    for (const w of works.slice(0, st.shown)) list.append(hitRow(w));
+    if (works.length > st.shown) {
+      const n = Math.min(SHOWN, works.length - st.shown);
+      list.append(h('li', { class: 'rs-empty rs-showmore' }, h('p', { class: 'muted small', text: t('research.shownOf', { n: st.shown, total: works.length }) }),
+        h('button', { type: 'button', class: 'btn small', text: t('research.showMore', { n }), onclick: () => { const at = st.shown; st.shown += SHOWN; drawList(); list.querySelectorAll('.rs-hit .rs-hit-main')[at]?.focus({ preventScroll: true }); } })));
+    }
+    if (!st.result.finished) list.append(h('li', { class: 'rs-empty muted small' }, iconEl('refresh', 'spin'), h('span', { text: ` ${t('research.more')} ` }), h('button', { type: 'button', class: 'link-btn small rs-enough', text: t('research.enough'), onclick: () => st.search?.enough?.() })));
+    else appendNlab(st.query, sourceOn('nlab'));
     appendWeb();
+  }
+
+  // ---------------------------------------------------------------- the full text of the nLab (0.51.0)
+  // The hits above come from its titles. Its own search in the texts runs only when you press (its robots.txt closes it
+  // to programs): one request per press.
+  function appendNlab(q, on) {
+    if (!on || !q || parseQuery(q).kind !== 'text') return;
+    // the site lets in browsers only: the way that always works is its own search in a new tab
+    const site = () => h('a', { class: 'btn small rs-nlab-site', href: nlabSearchUrl(q), target: '_blank', rel: 'noopener noreferrer' }, iconEl('external'), h('span', { text: t('nlab.full.browser') }));
+    if (!hasFetcher()) { list.append(h('li', { class: 'rs-empty rs-nlab' }, site(), h('p', { class: 'small muted', text: t('nlab.full.site') }))); return; }
+    const x = st.nlab?.query === q ? st.nlab : null;
+    if (!x || x.state === 'error') {
+      const b = h('button', { type: 'button', class: 'btn small rs-nlab-go' }, iconEl('search'), h('span', { text: t('nlab.full') }));
+      b.addEventListener('click', async () => {
+        st.nlab = { query: q, state: 'busy', total: 0, pages: [] };
+        drawList();
+        let next;
+        try { next = { query: q, state: 'done', ...(await searchNlabText(q)) }; } catch (e) { next = { query: q, state: 'error', closed: e?.code === 'blocked', why: errorText('nlab', e?.code || 'network', e?.status), total: 0, pages: [] }; }
+        if (st.nlab?.query !== q) return;   // you asked something else meanwhile
+        st.nlab = next;
+        if (view?.root.isConnected) view.drawList();
+      });
+      list.append(h('li', { class: 'rs-empty rs-nlab' }, x ? site() : b, h('p', { class: `small ${x && !x.closed ? 'warn-text' : 'muted'}`, text: !x ? t('nlab.full.hint') : x.closed ? t('nlab.full.site') : `nLab: ${x.why}` }), x && !x.closed ? b : null));
+      return;
+    }
+    list.append(h('li', { class: 'rs-web-head rs-nlab-head' }, iconEl('sigma'), h('strong', { text: t('nlab.full.title') }),
+      x.state === 'busy' ? iconEl('refresh', 'spin') : h('span', { class: 'rs-count', text: String(x.total) })));
+    if (x.state !== 'done') return;
+    if (!x.pages.length) list.append(h('li', { class: 'rs-empty muted small', text: t('nlab.full.none') }));
+    for (const p of x.pages) list.append(webRow({ title: p.title, url: p.url, content: '' }, { crawl: false }));
+    if (x.total > x.pages.length) list.append(h('li', { class: 'rs-empty muted small', text: t('nlab.full.more', { n: x.pages.length, total: x.total }) }));
   }
 
   // ---------------------------------------------------------------- learning a subject (0.15.1)
@@ -724,7 +828,7 @@ export function renderResearch(main) {
   const isKept = (clip) => { if (!clip) return false; const p = focusProject(); return !p || keptIn(clip.slug).some((x) => x.path === p.path); };
 
   function webRow(r, { crawl: canCrawl = true, overview = false } = {}) {
-    const host = hostOf(r.url) || r.url;
+    const host = nlabTitle(r.url) ? 'nLab' : hostOf(r.url) || r.url;
     const work = webWork(r);
     const on = st.web1?.url === r.url;
     const row = h('li', { class: `rs-hit rs-web${overview ? ' rs-overview' : ''}${on ? ' on' : ''}`, dataset: { url: r.url } },
@@ -753,7 +857,7 @@ export function renderResearch(main) {
       h('button', { type: 'button', class: 'rs-hit-main', 'aria-pressed': String(on) },
         h('span', { class: 'rs-hit-title', text: w.title || t('research.untitled') }),
         meta ? h('span', { class: 'rs-hit-meta muted small', text: meta }) : null,
-        h('span', { class: 'rs-hit-tags' }, badge(best),
+        h('span', { class: 'rs-hit-tags' }, w.retracted ? h('span', { class: 'rs-tag withdrawn', text: t('research.retracted') }) : null, badge(best),
           w.cited ? h('span', { class: 'rs-tag cited', text: t('research.cited', { n: w.cited }) }) : null,
           clip ? h('span', { class: 'rs-tag kept' }, iconEl('check'), h('span', { text: keptIn(clip.slug)[0]?.title || t('research.keptShort') })) : null)),
       quick(isKept(clip), () => keepIt(workOf(w)), readable(w) ? () => { st.kept = null; st.selected = w.key; openReader(workOf(w)); } : null));
@@ -997,9 +1101,10 @@ export function renderResearch(main) {
     const box = h('article', { class: 'rs-work' });
     const ids = w.ids || {};
     box.append(h('h2', { class: 'rs-work-title', text: w.title || t('research.untitled') }));
+    if (w.retracted) box.append(h('p', { class: 'rs-line warn', role: 'note' }, iconEl('warn'), h('span', { text: t('research.retracted.long') })));
     if (w.authors.length) box.append(h('p', { class: 'rs-authors', text: authorLine(w.authors, 12) }));
     const idRow = h('p', { class: 'rs-ids small' });
-    const where = [w.venue, w.year].filter(Boolean).join(', ');
+    const where = [[w.venue, w.venue && w.volume].filter(Boolean).join(' '), w.venue && w.pages, w.year].filter(Boolean).join(', ');
     if (where) idRow.append(h('span', { class: 'muted', text: where }));
     const idLink = (label, href) => idRow.append(h('a', { href, target: '_blank', rel: 'noopener noreferrer', text: label }));
     if (ids.doi) idLink(`DOI ${ids.doi}`, `https://doi.org/${ids.doi}`);
@@ -1047,7 +1152,7 @@ export function renderResearch(main) {
 
     if (w.abstract) {
       box.append(h('h3', { text: t('research.abstract') }));
-      box.append(h('div', { class: 'rs-abstract' }, renderMarkdown(w.abstract.replace(/^(:::|#)/gm, '\\$1'), {})));
+      box.append(h('div', { class: 'rs-abstract' }, renderMarkdown(w.abstract.replace(/^(:::|#)/gm, '\\$1'), { refs: null, remote: false })));
     }
     // versions folded: most of the time the first free one is all you need
     const vl = h('ul', { class: 'rs-versions' });
@@ -1062,6 +1167,8 @@ export function renderResearch(main) {
     }
     if (!w.versions.length) vl.append(h('li', { class: 'muted small', text: t('research.noVersion') }));
     const fold = h('details', { class: 'rs-fold' }, h('summary', {}, h('span', { text: t('research.versionsN', { n: w.versions.length }) }), vs === 'busy' ? iconEl('refresh', 'spin') : null), vl);
+    fold.open = st.unfolded === w.key;   // stays open when a late answer draws the details anew (0.56.1)
+    fold.addEventListener('toggle', () => { if (fold.isConnected) st.unfolded = fold.open ? w.key : ''; });
     if (vs && vs !== 'busy') {
       const why = vs.failed.filter((x) => x.error === 'no-worker').length ? ` ${t('research.versionsNoWorker')}` : '';
       fold.append(h('p', { class: 'muted small rs-versions-note', text: `${vs.added ? t('research.versionsAdded', { n: vs.added }) : t('research.versionsNone')}${why}` }));
@@ -1113,16 +1220,20 @@ export function renderResearch(main) {
 
   function moreVersions(w) {
     const key = w.key;
-    st.versions.set(key, 'busy');
+    const { versions, extra } = st;
+    const old = () => st.versions !== versions;   // you searched again meanwhile
+    versions.set(key, 'busy');
     if (selectedWork()?.key === key) drawDetail();
     findVersions(w, {
       onUpdate: (next) => {
+        if (old()) return;
         if (st.kept && st.kept.key === key) st.kept = { ...next, clip: st.kept.clip };
-        else st.extra.set(key, next);
+        else extra.set(key, next);
         if (view?.root.isConnected) { drawList(); if (selectedWork()?.key === key) drawDetail(); }
       },
     }).then((r) => {
-      st.versions.set(key, { added: r.added, failed: r.failed });
+      if (old()) return;
+      versions.set(key, { added: r.added, failed: r.failed });
       if (view?.root.isConnected) { drawList(); if (selectedWork()?.key === key) drawDetail(); }
     });
   }
@@ -1163,8 +1274,9 @@ export function renderResearch(main) {
   }
 
   // the project in focus changes here or elsewhere: what "Keep in" and "Kept" show follows
-  const stopQ = onQueries(() => { if (!root.isConnected) { stopQ(); return; } drawSide(); });
-  const stopFocus = onFocusChange(() => { if (!root.isConnected) { stopFocus(); return; } view.drawAll(); });
+  follow(onQueries, root, () => drawSide());
+  follow(onFocusChange, root, () => { view.drawAll(); });
+  follow(onLine, root, () => drawNotice());   // 0.56.1: "Offline" goes when the network is back
 
   // a run made elsewhere ("+", a project) comes to the front
   const show = loadPref('research.showFolder', '');
@@ -1177,6 +1289,7 @@ export function renderResearch(main) {
   const pendingCrawl = loadPref('crawl.open', '');
   if (pendingCrawl) { savePref('crawl.open', ''); setTimeout(() => openCrawl(pendingCrawl), 50); }
   showReader();
+  if (!loadPref('research.read', '') && (!entryWay() || !st.read)) setEntryWay('own');
   readQueued();
   if (st.queued) { st.queued = false; run(st.query); } else if (!st.result && !st.learn && st.query) input.focus();
   return view;
@@ -1198,6 +1311,7 @@ export function workForAddress(raw) {
 export function queueSearch(q) {
   st.query = String(q || '').trim();
   st.queued = !!st.query;
+  if (st.queued) { st.task = 'search'; savePref('research.task', 'search'); }   // 0.56.1: it ran unseen behind "Daten sammeln"
 }
 
 // ------------------------------------------------------------------ searching
@@ -1254,7 +1368,11 @@ function run(raw, { words = false, keep = false } = {}) {
   st.paperQuery = q;
   st.selected = null;
   st.kept = null;
-  st.extra.clear();
+  // new maps, so an answer still on its way for the search before cannot mix with this one; both start again together
+  // (0.56.1: the free versions found were gone, the note "found" stayed, and nobody looked again)
+  st.extra = new Map();
+  st.versions = new Map();
+  st.shown = SHOWN;
   st.list = 'hits';
   st.result = { query: parseQuery(q), works: [], status: {}, finished: false };
   if (narrow()) st.pane = 'results';
@@ -1280,7 +1398,7 @@ function run(raw, { words = false, keep = false } = {}) {
 
 // The same words on the web, when the Mac helper has SearXNG (0.14.4).
 async function searchWeb(q) {
-  if (!(await helperReady()) || !canWebSearch() || parseQuery(q).kind !== 'text') return;
+  if (!sourceOn('web') || !(await helperReady()) || !canWebSearch() || parseQuery(q).kind !== 'text') return;   // sourceOn: 0.57.0
   st.web = { query: q, state: 'busy', results: [] };
   if (view?.root.isConnected) view.drawList();
   try {

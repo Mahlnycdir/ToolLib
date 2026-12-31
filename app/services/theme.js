@@ -42,7 +42,10 @@ export function setAppearance(v) {
 }
 
 // 0.32.0: "Light breathes" (look.motion). Off = html.calm: the warm light, the mist and the focus card stand still.
-export const calm = () => loadPref('look.motion', true) === false;
+// The page the Mac helper keeps open without a window stands still too: nobody sees it, and drawing the light took
+// about half a processor core all day.
+const unseen = () => loadPref('helper.mode', false) === true || new URLSearchParams(location.search).has('helper');
+export const calm = () => loadPref('look.motion', true) === false || unseen();
 export function setMotion(on) {
   savePref('look.motion', !!on);
   applyTheme();

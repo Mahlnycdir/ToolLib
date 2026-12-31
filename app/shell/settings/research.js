@@ -3,30 +3,13 @@
 import { h, toast } from '../../services/ui.js';
 import { t, getLang } from '../../i18n/i18n.js';
 import { loadPref, savePref } from '../../services/prefs.js';
-import { researchSettings, saveResearchSetting, setSourceOn, sourceOn, testResearch } from '../../services/research.js';
-import { SOURCES } from '../../services/research-sources.js';
+import { helperState, researchSettings, saveResearchSetting, setSourceOn, sourceOn, testResearch } from '../../services/research.js';
+import { SOURCE_LIST } from '../../services/source-list.js';
 import { errorText } from '../research-view.js';
 import { crawlDefaults } from '../../services/crawl.js';
-import { LEARN_SOURCES, learnOn, setLearnOn } from '../../services/learn.js';
-import { card, iconEl, secretField } from './parts.js';
-
-// ------------------------------------------------------------------ learning sources and the start mode of research
-export function learnCard() {
-  const box = card(t('settings.learn'));
-  box.id = 'settings-learn';
-  const list = h('ul', { class: 'research-sources' });
-  for (const src of LEARN_SOURCES) {
-    const id = `learn-src-${src.id}`;
-    const cb = h('input', { type: 'checkbox', id, checked: learnOn(src.id) ? true : null });
-    cb.addEventListener('change', () => setLearnOn(src.id, cb.checked));
-    list.append(h('li', {}, h('label', { class: 'rs-check', for: id }, cb, h('span', {}, h('strong', { text: src.name }), h('span', { class: 'muted small', text: ` · ${src.groups.map((g) => t(`learn.group.${g}`)).join(', ')}${src.helper ? ` · ${t('settings.learn.helper')}` : ''}` })))));
-  }
-  const mode = loadPref('research.mode', 'learn');
-  const seg = h('div', { class: 'segmented', role: 'group', 'aria-label': t('settings.learn.mode') });
-  for (const m of ['learn', 'papers']) seg.append(h('button', { type: 'button', class: m === mode ? 'on' : '', text: t(`research.mode.${m}`), onclick: (e) => { savePref('research.mode', m); for (const b of seg.children) b.classList.toggle('on', b === e.currentTarget); } }));
-  box.append(h('p', { class: 'muted small', text: t('settings.learn.hint') }), h('div', { class: 'set-field' }, h('span', { class: 'field-label', text: t('settings.learn.mode') }), seg), list);
-  return box;
-}
+import { learnOn, setLearnOn } from '../../services/learn.js';
+import { iconEl, secretField } from './parts.js';
+import { addressSpace } from '../../services/helper-link.js';
 
 // Research (0.14.0): your fetcher for the sites the browser may not read directly, the free keys, the sources.
 // One field of the research settings, saved when it loses the focus; secret ones get a "Show" button.
@@ -64,14 +47,15 @@ export function researchCard() {
   const token = researchField(s, 'token', t('settings.research.token'), { type: 'password', autocomplete: 'off' }, t('settings.research.token.hint'));
   const oa = researchField(s, 'openalexKey', t('settings.research.openalex'), { type: 'password', autocomplete: 'off' }, t('settings.research.openalex.hint'), { href: 'https://openalex.org/settings/api', text: 'openalex.org/settings/api' });
   const s2 = researchField(s, 's2Key', t('settings.research.s2'), { type: 'password', autocomplete: 'off' }, t('settings.research.s2.hint'), { href: 'https://www.semanticscholar.org/product/api', text: 'semanticscholar.org/product/api' });
+  const tank = researchField(s, 'tankKey', t('settings.research.tank'), { type: 'password', autocomplete: 'off' }, t('settings.research.tank.hint'), { href: 'https://onboarding.tankerkoenig.de/', text: 'onboarding.tankerkoenig.de' });
   const lines = testLines();
-  const test = testButton([worker, token, oa, s2], () => testResearch(lines.show));
+  const test = testButton([worker, token, oa, s2, tank], () => testResearch(lines.show));
   return h('section', { class: 'card', id: 'settings-research' },
     h('h2', { text: t('settings.research') }),
     h('p', { class: 'muted', text: t('settings.research.hint') }),
     worker.row, token.row,
     h('h3', { class: 'set-sub', text: t('settings.research.keys') }),
-    oa.row, s2.row,
+    oa.row, s2.row, tank.row,
     h('div', { class: 'btn-row' }, test), lines.result);
 }
 
@@ -92,25 +76,52 @@ export function helperCard() {
   helper.input.before(addrRow);
   addrRow.append(helper.input, tryTab);
   const lines = testLines();
-  const test = testButton([helper, helperToken], () => testResearch(lines.show, { only: 'helper' }));
+  // Trust once and for all: going on past the certificate warning only holds for a while, then the warning is back.
+  // Shown wherever the helper is another device, also while it answers: after such a warning everything looks fine.
+  const trust = h('details', { class: 'helper-trust', id: 'helper-trust' }, h('summary', { text: t('helper.trust.title') }),
+    h('p', { class: 'muted small', text: t('helper.trust.why') }),
+    h('ol', {}, ...[1, 2, 3, 4].map((n) => h('li', { text: t(`helper.trust.${n}`) }))));
+  const drawTrust = () => { trust.hidden = !helper.input.value.trim() || addressSpace(helper.input.value.trim()) === 'loopback'; };
+  helper.input.addEventListener('input', drawTrust);
+  drawTrust();
+  const test = testButton([helper, helperToken], async () => {
+    await testResearch(lines.show, { only: 'helper' });
+    if (helperState().why === 'refused') trust.open = true;
+  });
   return h('section', { class: 'card', id: 'settings-helper' },
     h('h2', { text: t('settings.research.helperTitle') }),
     h('p', { class: 'muted', text: t('settings.research.helperIntro') }),
     helper.row, helperToken.row,
-    h('div', { class: 'btn-row' }, test), lines.result);
+    h('div', { class: 'btn-row' }, test), lines.result, trust);
 }
 
-// Which paper sources the search asks, and what a run through a website starts with.
-export function researchSourcesCard() {
+// One list of all sources (0.57.0): a row per source, a tick for "Learn" and one for "Papers"; no box where it has
+// nothing to give. Below, what a run through a website starts with.
+function sourceList() {
   const s = researchSettings();
-  const list = h('ul', { class: 'research-sources' });
   const lang = getLang();
-  for (const src of SOURCES) {
-    const box = h('input', { type: 'checkbox', checked: sourceOn(src.id, s) ? true : null, id: `research-src-${src.id}` });
-    box.addEventListener('change', () => setSourceOn(src.id, box.checked));
-    list.append(h('li', {}, h('label', { class: 'rs-check', for: `research-src-${src.id}` }, box,
-      h('span', {}, h('strong', { text: src.name }), h('span', { class: 'muted small', text: ` · ${src.what[lang] || src.what.en}${src.cors === 'no' ? ` · ${t('settings.research.viaWorker')}` : ''}` })))));
-  }
+  const cell = (row, mode) => {
+    const src = row[mode];
+    if (!src) return h('span', { class: 'rsrc-cell' });
+    const learn = mode === 'learn';
+    const box = h('input', { type: 'checkbox', id: `${learn ? 'learn' : 'research'}-src-${src}`, 'aria-label': `${row.name}: ${t(`research.mode.${mode}`)}`, checked: (learn ? learnOn(src) : sourceOn(src, s)) ? true : null });
+    box.addEventListener('change', () => (learn ? setLearnOn : setSourceOn)(src, box.checked));
+    return h('label', { class: 'rsrc-cell' }, box);
+  };
+  const via = { fetcher: 'settings.research.viaWorker', helper: 'settings.learn.helper' };
+  return h('div', { class: 'rsrc-list' }, ...SOURCE_LIST.map((g) => h('section', { 'aria-label': t(`sources.${g.id}`) },
+    h('div', { class: 'rsrc-row rsrc-head' }, h('h3', { text: t(`sources.${g.id}`) }), ...['learn', 'papers'].map((m) => h('span', { class: 'rsrc-col', text: t(`research.mode.${m}`) }))),
+    ...g.rows.map((r) => h('div', { class: 'rsrc-row' },
+      h('span', { class: 'rsrc-name' }, h('strong', { text: r.name }), h('span', { class: 'muted small', text: `${r.what[lang] || r.what.en}${r.via ? ` · ${t(via[r.via])}` : ''}` })),
+      cell(r, 'learn'), cell(r, 'papers'))))));
+}
+function startMode() {
+  const mode = loadPref('research.mode', 'learn');
+  const seg = h('div', { class: 'segmented', role: 'group', 'aria-label': t('settings.learn.mode') });
+  for (const m of ['learn', 'papers']) seg.append(h('button', { type: 'button', class: m === mode ? 'on' : '', 'aria-pressed': String(m === mode), text: t(`research.mode.${m}`), onclick: (e) => { savePref('research.mode', m); for (const b of seg.children) { b.classList.toggle('on', b === e.currentTarget); b.setAttribute('aria-pressed', String(b === e.currentTarget)); } } }));
+  return h('div', { class: 'set-field' }, h('span', { class: 'field-label', text: t('settings.learn.mode') }), seg);
+}
+export function researchSourcesCard() {
   // going through a website (0.14.3): what a new run starts with
   const cd = crawlDefaults();
   const crawlNum = (key, label, value, attrs, hint) => {
@@ -122,7 +133,7 @@ export function researchSourcesCard() {
     h('span', {}, h('b', { text: t('crawl.pdfs') }), h('span', { class: 'field-hint', text: t('crawl.pdfs.hint') })));
   pdfs.firstChild.addEventListener('change', (e) => savePref('crawl.pdfs', e.target.checked));
   return h('section', { class: 'card', id: 'settings-research-sources' },
-    h('h2', { text: t('settings.research.sources') }), list,
+    h('h2', { text: t('settings.research.sources') }), h('p', { class: 'muted small', text: t('settings.research.sources.hint') }), startMode(), sourceList(),
     h('h3', { class: 'set-sub', text: t('settings.crawl') }),
     h('p', { class: 'muted small', text: t('settings.crawl.hint') }),
     h('div', { class: 'cr-row' }, crawlNum('depth', t('crawl.depth'), cd.depth, { min: '0', max: '10', step: '1' }, t('crawl.depth.hint')),

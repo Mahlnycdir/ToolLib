@@ -41,6 +41,7 @@ export function cleanConfig(c) {
     out.depth = Number(c.depth) === 2 ? 2 : 1;
   } else if (c.kind === 'data') {
     out.query = /^[a-z0-9-]{1,60}$/.test(String(c.query || '')) ? String(c.query) : '';
+    dataView(c, out);
   } else if (c.kind === 'build') {
     out.build = /^nodes\/builds\/[a-z0-9][a-z0-9-]{0,80}\.md$/.test(String(c.build || '')) ? String(c.build) : '';
   } else if (c.kind === 'countdown') {
@@ -49,6 +50,30 @@ export function cleanConfig(c) {
   }
   return out;
 }
+
+// How a data widget shows its query (0.60.0; services/data-view.js says what each field does). Only what differs from the
+// start is written, so a line in start.md stays short. `own`: set up in its window; a widget from before stays its table.
+const one = (v, list, d) => (list.includes(v) ? v : d);
+const keys = (v, max) => [...new Set((Array.isArray(v) ? v : []).filter((x) => typeof x === 'string' && x).map((x) => x.slice(0, 600)))].slice(0, max);
+function dataView(c, out) {
+  out.own = c.own === true;
+  out.as = one(c.as, ['line', 'num', 'bars', 'day', 'table'], 'table');
+  out.col = keys(c.col, 32);
+  out.off = keys(c.off, 60);
+  out.span = one(c.span, [1, 3, 7, 30, 365, 0], 3);
+  out.group = one(c.group, ['', 'hour', 'day', 'week'], '');
+  out.stat = one(c.stat, ['avg', 'min', 'max'], 'avg');
+  out.pick = one(c.pick, ['min', 'max', 'avg'], 'min');
+  out.order = one(c.order, ['up', 'down', 'given'], 'up');
+  out.rows = one(c.rows, [3, 5, 10, 20], 5);
+  out.curve = one(c.curve, ['smooth', 'line', 'step'], 'smooth');
+  out.color = one(c.color, [-1, 0, 1, 2, 3, 4, 5], -1);
+  out.fill = c.fill !== false; out.marks = c.marks !== false; out.zero = c.zero === true;
+  out.goal = typeof c.goal === 'number' && Math.abs(c.goal) < 1e12 ? c.goal : null;
+  out.unit = c.unit && typeof c.unit === 'object' && !Array.isArray(c.unit) ? Object.fromEntries(Object.entries(c.unit).filter(([k, v]) => k.length <= 40 && !['__proto__', 'constructor', 'prototype'].includes(k) && typeof v === 'string').slice(0, 32).map(([k, v]) => [k, str(v, 12)])) : {};
+}
+const DATA_START = {}; dataView({}, DATA_START);
+const slim = (cfg) => (cfg?.kind === 'data' ? Object.fromEntries(Object.entries(cfg).filter(([k, v]) => !(k in DATA_START) || JSON.stringify(v) !== JSON.stringify(DATA_START[k]))) : cfg);
 
 // The blocks among `ids`: Map id → { ...config, content }.
 export function blocksOf(meta, text, ids) {
@@ -67,8 +92,10 @@ export function blocksOf(meta, text, ids) {
 export const widgetList = (v, known) => [...new Set(asList(v).filter((w) => known.includes(w) || isBlockId(w)))];
 export const wideList = (v) => [...new Set(asList(v).filter((w) => /^[a-z0-9]{2,16}$/.test(w)))];
 
+export const contentPart = (id) => partName(id);   // the name of the part that holds a block's content
+
 // Changes on the text of a board file (each returns the new text).
-export const withConfig = (text, id, cfg, after = ['widgets']) => setField(text, cfgKey(id), JSON.stringify(cleanConfig(cfg)), after);
+export const withConfig = (text, id, cfg, after = ['widgets']) => setField(text, cfgKey(id), JSON.stringify(slim(cleanConfig(cfg))), after);
 export const withContent = (text, id, body) => setPart(text, partName(id), keepInPart(body));
 export const withoutBlock = (text, id) => removePart(removeField(text, cfgKey(id)), partName(id));
 

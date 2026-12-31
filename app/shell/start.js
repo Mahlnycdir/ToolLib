@@ -4,7 +4,7 @@
 // kept in start.md in your knowledge (start-store.js), so the Mac and the iPhone show the same:
 //   pult      the control panel: the projects in focus, priority 1 open (pult.js)
 //   resume    where you left off
-//   inbox     quick notes and what waits in the inbox
+//   inbox     the bar for a quick note (0.58.0: the notes themselves are on the page Inbox)
 //   projects  your other projects
 //   tools     your tools
 //   and building blocks you put together (a list from a search, a note, a checklist, links, a piece of the network,
@@ -17,24 +17,25 @@
 // For Python readers: renderStart draws the fixed parts at once and the board from the last start it read (cache),
 // then reads start.md again and draws the board anew if something changed; every change to the board writes the file
 // and draws again (start-store.js onStartChange).
+import { follow, onKeyDown } from '../services/follow.js';
 import { forestStage } from './forest-scene.js';
 import { h, toast, savePref, loadPref, redrawInPlace } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
+import { captureBar } from './capture-bar.js';
 import { PLANNED, READY, paintAccent } from './modules.js';
 import { indexState, nodeByPath } from '../services/search.js';
 import { isConfigured, knowledgeStats, syncState } from '../services/sync.js';
 import { isStandalone, platform } from '../services/pwa.js';
 import { focusList, focusProject, onFocusChange, projects, setFocus } from '../services/projects.js';
 import { focusRows, openFocusSheet } from './focus-ui.js';
-import { capture, inbox } from '../services/notes.js';
-import { dictateButton } from './dictate.js';
 import { trail } from '../services/trail.js';
 import { newBlockId } from '../services/widget-store.js';
 import {
   DEFAULT_START, DEFAULT_THEMES, START_WIDGETS, addStartBlock, cachedStart, loadStart, onStartChange, removeStartWidget, restoreStartWidget, saveStartBlock, saveStartContent, setPult, setStartLayout,
   setStartThemes, setStartWidgets, startSnapshot, restoreOldOrder,
 } from '../services/start-store.js';
+import { finishDataWidgets } from '../services/data-backup.js';
 import { problemBox } from './problem-ui.js';
 import { nodeHref, nodeTitle, typeLabel, typeTile } from './node-view.js';
 import { paintProject, ringText } from './projects-view.js';
@@ -49,7 +50,7 @@ import { deadlinesWidget } from './deadlines.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 const originalOf = (copy) => copy.replace(/\.conflict-[a-z0-9-]+(\.[^./]+)?$/, '$1');
-const ICON = { due: 'calendar', pult: 'target', resume: 'history', inbox: 'inbox', projects: 'folder', tools: 'blocks', focus: 'target', loom: 'sparkle', problem: 'route', step: 'play', themes: 'sparkle', bench: 'edit', grow: 'leaf', forest: 'leaf' };
+const ICON = { due: 'calendar', pult: 'target', resume: 'history', inbox: 'edit', projects: 'folder', tools: 'blocks', focus: 'target', loom: 'sparkle', problem: 'route', step: 'play', themes: 'sparkle', bench: 'edit', grow: 'leaf', forest: 'leaf' };
 // widgets that bring their own surface (no frame; the head shows only while you arrange)
 const BARE = new Set(['focus', 'loom', 'problem', 'step', 'themes', 'bench']);
 
@@ -60,12 +61,26 @@ function greeting() {
 
 // 0.48.0.1 (ENTE 11.12.: "Bei der Einkaufsliste springe ich immer noch nach oben"): a widget that saves its own content
 // (checklist, note) has already drawn itself; the board then only takes note of it instead of drawing everything anew
-let ownSaveUntil = 0;
-const saveOwnContent = (id, text) => {
-  ownSaveUntil = Date.now() + 1500;
-  return saveStartContent(id, text).finally(() => { ownSaveUntil = Date.now() + 600; });
+// 0.56.5: it takes note of exactly the content that widget wrote. Before, it looked away for 0.6 seconds, and what a sync
+// brought in that time was never shown.
+let ownSaves = 0;
+const ownSaved = new Set();
+const onOwnSaved = (fn) => { ownSaved.add(fn); return () => ownSaved.delete(fn); };
+const saveOwnContent = async (id, text, base) => {
+  ownSaves++;
+  let r = null;
+  try { r = await saveStartContent(id, text, base); return r; } finally {
+    ownSaves--;
+    // the widget takes in what was merged first, then the board looks whether anything else is new
+    setTimeout(() => { for (const fn of ownSaved) fn(id, r?.text); }, 0);
+  }
 };
-const boardKey = (s, arranging) => JSON.stringify([s.widgets, s.size, s.pult, s.themes, arranging, [...s.blocks].map(([id, b]) => [id, b])]);
+// what a board shows: its frame, and the content of every building block
+const boardKey = (s, arranging) => ({
+  frame: JSON.stringify([s.widgets, s.size, s.pult, s.themes, arranging, [...s.blocks].map(([id, b]) => [id, { ...b, content: '' }])]),
+  texts: new Map([...s.blocks].map(([id, b]) => [id, b.content || ''])),
+});
+const sameBoard = (a, b) => !!a && a.frame === b.frame && a.texts.size === b.texts.size && [...a.texts].every(([id, x]) => b.texts.get(id) === x);
 
 export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
   main.dataset.view = 'start';
@@ -87,6 +102,7 @@ export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
     document.body.classList.toggle('arranging-now', on);
     draw(cachedStart() || { ...DEFAULT_START, pult: null, themes: DEFAULT_THEMES, blocks: new Map(), size: DEFAULT_START.size }, true);
   };
+  document.body.classList.remove('arranging-now');   // left while arranging
   arrange.addEventListener('click', () => setArranging(!arranging));
   // 0.48.1.1 (ENTE 15.12.): Heute stands on the forest: your focus rounds of the week grow in front, a sapling while one runs
   main.append(forestStage(h('header', { class: 'start-head' },
@@ -101,28 +117,36 @@ export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
   // ---------------------------------------------------------------- your board: everything else is a widget (0.33.0)
   const board = h('div', { class: 'start-board' });
   main.append(board);
-  let shown = '';
+  let shown = null;
   function draw(s, force = false) {
     const key = boardKey(s, arranging);
-    if (!force && key === shown && board.firstChild) return;
+    if (!force && sameBoard(shown, key) && board.firstChild) return;
     shown = key;
     redrawInPlace(board, () => board.replaceChildren(startGrid(s, { go, ready, arranging, onArrange: setArranging })));
   }
   if (cachedStart()) draw(cachedStart());
+  finishDataWidgets().catch((e) => console.warn(e));
   loadStart().then((s) => { if (board.isConnected) { draw(s); tellNewOrder(s); addDeadlinesOnce(s); } });
-  const stop = onStartChange(() => {
-    if (!board.isConnected) { stop(); return; }
-    // while you type in a widget the board waits, so the field keeps its text and its focus
-    if (Date.now() < ownSaveUntil && cachedStart()) { shown = boardKey(cachedStart(), arranging); return; }
-    if (board.contains(document.activeElement) && document.activeElement.matches('input, textarea')) return;
-    draw(cachedStart());
-  });
+  // while you type in a widget the board waits, so the field keeps its text and its focus; it catches up when you leave it
+  // nor while you dictate (0.58.0): the end of a take is no event of the board, so it looks again every second until then
+  let waiting = false;
+  let again = 0;
+  const catchUp = () => {
+    clearTimeout(again);
+    if (ownSaves || !cachedStart()) return;   // a widget is saving: onOwnSaved comes back here
+    const speaking = !!board.querySelector('.dictate-btn.on, .dictate-btn.writing');
+    waiting = speaking || (board.contains(document.activeElement) && document.activeElement.matches('input:not([type="checkbox"]), textarea'));
+    if (speaking) again = setTimeout(() => { if (board.isConnected) catchUp(); }, 1000);
+    if (!waiting) draw(cachedStart());
+  };
+  follow(onStartChange, board, catchUp);
+  follow(onOwnSaved, board, (id, text) => { if (text != null && shown?.texts.has(id)) shown.texts.set(id, text); catchUp(); });
+  board.addEventListener('focusout', () => { if (waiting) setTimeout(() => { if (waiting && board.isConnected) catchUp(); }, 1000); });
   // Escape ends arranging (when no dialog is open)
   const esc = (e) => {
-    if (!board.isConnected) { document.removeEventListener('keydown', esc); document.body.classList.remove('arranging-now'); return; }
     if (e.key === 'Escape' && arranging && !document.querySelector('.modal-backdrop, .sheet-backdrop')) setArranging(false);
   };
-  document.addEventListener('keydown', esc);
+  follow(onKeyDown, board, esc);
 
   // ---------------------------------------------------------------- the bottom line: knowledge, sync, install
   const foot = h('footer', { class: 'start-foot muted small' });
@@ -216,12 +240,13 @@ function focusWidget({ go }) {
     host.replaceChildren(...(card ? [card, rest ? h('h2', { class: 'focus-rows-h', text: t('start.focus.others') }) : null, focusRows({ go, skipFirst: true, max: phone() ? 2 : 0 })].filter(Boolean) : [noFocus({ go })]));
   };
   draw();
-  const stop = onFocusChange(() => { if (!host.isConnected) { stop(); return; } draw(); });
+  follow(onFocusChange, host, () => { draw(); });
   return host;
 }
 
 // The widgets of Start in the shared frame.
 function startGrid(s, { go, ready, arranging, onArrange }) {
+  const editIt = async (id) => { const cfg = await editBlock(s.blocks.get(id)); if (cfg) await saveStartBlock(id, cfg); };
   return widgetGrid({
     scope: 'start',
     list: s.widgets,
@@ -235,7 +260,7 @@ function startGrid(s, { go, ready, arranging, onArrange }) {
     render: (id) => {
       const block = s.blocks.get(id);
       if (block) {
-        const body = blockBody(block, { go, focus: focusProject(), saveContent: (text) => saveOwnContent(id, text) });
+        const body = blockBody(block, { go, focus: focusProject(), draftKey: `start.md#${id}`, saveContent: (text, base) => saveOwnContent(id, text, base), edit: () => editIt(id) });
         return body && { kind: `block-${block.kind}`, title: blockTitle(block), icon: BLOCK_ICON[block.kind], body, editable: true, hasContent: blockHasContent(block) };
       }
       const body = OWN[id]?.({ go, ready, s });
@@ -250,7 +275,7 @@ function startGrid(s, { go, ready, arranging, onArrange }) {
       await removeStartWidget(id);
       return () => restoreStartWidget(snap);
     },
-    edit: async (id) => { const cfg = await editBlock(s.blocks.get(id)); if (cfg) await saveStartBlock(id, cfg); },
+    edit: editIt,
     choices: () => {
       const own = START_WIDGETS.filter((w) => !s.widgets.includes(w)).map((w) => ({ label: t(`start.widget.${w}`), value: w, icon: ICON[w], detail: t(`start.widget.${w}.hint`) }));
       return [...own, ...(own.length ? ['-'] : []), ...blockChoices()];
@@ -319,54 +344,8 @@ const OWN = {
     })), shelf);
   },
 
-  // a quick note, and what waits in the inbox
-  inbox({ ready }) {
-    const lang = getLang();
-    const box = h('div', { class: 'start-inbox' });
-    const list = h('div', { class: 'inbox-notes' });
-    // the field and the microphone stay while the list below is drawn again (a take in progress goes on)
-    const quick = h('input', { class: 'field quick-note', type: 'text', placeholder: t('start.inbox.quick'), 'aria-label': t('start.inbox.quick'), enterkeyhint: 'done' });
-    quick.addEventListener('keydown', async (e) => {
-      if (e.key !== 'Enter' || !quick.value.trim()) return;
-      e.preventDefault();
-      try { await capture(quick.value, { inbox: true }); quick.value = ''; draw(); quick.focus(); } catch { toast(t('create.failed'), 'error', 5000); }
-    });
-    // 0.46 (ENTE: "noch eine Diktierfunktion"): speak a note into the inbox; what you say shows in the field while you
-    // speak and becomes a note when you tap again (with what you had typed before it)
-    const mic = dictateButton({ cls: 'btn small inbox-mic', session: () => {
-      const before = quick.value.trim();
-      const join = (x) => [before, String(x || '').trim()].filter(Boolean).join(' ');
-      box.classList.add('dictating');
-      const done = () => box.classList.remove('dictating');
-      return {
-        show: (firm, moving) => { quick.value = join(`${firm || ''} ${moving || ''}`); },
-        end: async (x) => {
-          done();
-          const text = join(x);
-          quick.value = '';
-          if (!text) return;
-          try {
-            const made = await capture(text, { inbox: true });
-            toast(t('start.inbox.dictated'), 'ok', 6000, { label: t('note.card.open'), run: () => { location.hash = nodeHref(made); } });
-            draw();
-          } catch { quick.value = text; toast(t('create.failed'), 'error', 5000); }
-        },
-        cancel: () => { done(); quick.value = before; },
-      };
-    } });
-    box.append(h('div', { class: 'inbox-row' }, quick, mic), list);
-    const draw = () => {
-      const notes = ready ? inbox() : [];
-      list.replaceChildren(...[
-        notes.length ? h('p', { class: 'muted small inbox-count', text: t('start.inbox.count', { n: notes.length }) }) : null,
-        notes.length ? h('ul', { class: 'inbox-list' }, notes.slice(0, 5).map((n) => h('li', {}, h('a', { class: 'inbox-item', href: nodeHref(n.path) }, h('span', { class: 'inbox-title', text: nodeTitle(n, lang) }),
-          h('span', { class: 'muted small', text: n.at ? formatTime(new Date(n.at).getTime()) : '' })))))
-          : h('p', { class: 'muted small', text: t('start.inbox.none') }),
-        notes.length > 5 ? h('p', { class: 'muted small', text: t('start.inbox.more', { n: notes.length - 5 }) }) : null].filter(Boolean));
-    };
-    draw();
-    return box;
-  },
+  // 0.58.0 (ENTE 29.12.): only the bar to write or speak a note into the inbox; the notes have their own page
+  inbox: () => h('div', { class: 'start-inbox' }, captureBar()),
 
   // your other projects (the ones not in the control panel)
   projects({ s }) {

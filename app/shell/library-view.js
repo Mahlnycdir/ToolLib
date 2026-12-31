@@ -9,20 +9,25 @@ import { icon } from '../services/icons.js';
 import { getLang, t } from '../i18n/i18n.js';
 import { allNodes, indexState, nodeByPath, nodeBySlug, onIndexChange } from '../services/search.js';
 import { getNode, localize } from '../services/nodes.js';
+import { dropDraft, offer, offered, readDraft, withdraw, writeDraft } from '../services/drafts.js';
+import { draftLine } from './draft-line.js';
 import {
   addChapter, createPage, deleteChapter, deleteLibrary, deletePage, firstFormula, loadLibrary, loadPage, mergeLines, moveChapter,
-  movePage, placePage, placeChapter, quoteMarkdown, renameChapter, renameLibrary, savePage, withSource,
+  composePage, movePage, placePage, placeChapter, quoteMarkdown, renameChapter, renameLibrary, savePage, withSource,
 } from '../services/library-store.js';
 import { ownNumbers } from '../services/library-store.js';
 import { loadClipDoc, keepWork, clipFor } from '../services/research-store.js';
 import { startSearch } from '../services/research.js';
 import { knowledgeFor } from '../services/reader-cards.js';
-import { projectWorks, addToProject, loadProject, nextUp, setStepStatus, widgetsOf } from '../services/projects.js';
+import { filterBar } from './filter-bar.js';
+import { projectWorks, addToProject, loadProject, nextUp, setStepStatus, stepRef, widgetsOf } from '../services/projects.js';
 import { lightButton, stepsEditor } from './steps-ui.js';
 import { mountEditor, sectionOf } from './page-editor.js';
 import { draggable, dropZone } from './drag.js';
 import { nodeHref, typeLabel } from './node-view.js';
 import { overviewView, sourcesView, conceptView } from './library-places.js';
+import { bookContext } from '../services/cite-text.js';
+import { bookStyle, citeOf } from '../services/pdf-style.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 const narrow = () => window.matchMedia('(max-width: 759px)').matches;
@@ -43,6 +48,16 @@ export function mountLibrary(host, opts) {
   // "Only the page" hides the contents as well. Both are remembered.
   root.classList.toggle('side-open', loadPref('library.sideOpen', false));
   root.classList.toggle('focus', loadPref('library.focus', false));
+  // 30.12.: the contents close and open by themselves, so the text gets their room (on the phone they are a tab)
+  root.classList.toggle('toc-closed', loadPref('library.tocOpen', true) === false);
+  const tocShown = () => !root.classList.contains('focus') && !root.classList.contains('toc-closed');
+  function showToc(on) {
+    root.classList.toggle('toc-closed', !on);
+    savePref('library.tocOpen', on);
+    if (on && root.classList.contains('focus')) { root.classList.remove('focus'); savePref('library.focus', false); }
+    drawBar();
+  }
+  const keepCursor = (e) => e.preventDefault();   // the cursor stays in the text
   const bar = h('header', { class: 'lb-bar rd-bar' });
   const tabs = h('div', { class: 'lb-tabs segmented', role: 'tablist' });
   const toc = h('nav', { class: 'lb-toc', 'aria-label': t('library.toc') });
@@ -79,6 +94,25 @@ export function mountLibrary(host, opts) {
   });
   host.append(root);
 
+  // 0.56.0: the numbers and names of the whole book for the page you write in; read again when a page of it changed
+  let bookRun = 0;
+  async function readBook() {
+    const run = ++bookRun;
+    const lib = state.lib;
+    if (!lib) return;
+    const node = await getNode(lib.path).catch(() => null);
+    const book = await bookContext(lib, { style: citeOf(bookStyle(node?.meta)), lang, body: state.editor?.get().body || '' }).catch((e) => { console.warn('book', e); return null; });
+    if (run !== bookRun || destroyed) return;
+    const same = !!book && state.book?.sign === book.sign;
+    state.book = book;
+    if (!same) state.editor?.redraw();
+  }
+  const readBookSoon = debounce(readBook, 400);
+  const bookFor = ({ body, title }) => {
+    if (!state.book) return {};
+    if (!state.book.covers(body)) readBookSoon();
+    return { ...state.book.options({ slug: state.page?.slug || '', body, title }), onRef: async (e) => { if (e.path !== state.page?.path) await openPage(e.path); if (narrow()) setPane('page'); state.editor?.showLabel(e); } };
+  };
   const nodeTitle = (d) => (lang === 'de' && d.title_de ? d.title_de : d.title);
   const pageTitle = (slug) => { const d = nodeBySlug(slug); return d ? nodeTitle(d) : slug; };
 
@@ -90,6 +124,8 @@ export function mountLibrary(host, opts) {
     const title = h('div', { class: 'rd-title' }, h('span', { text: proj ? t('write.title', { project: proj.title }) : state.lib?.title || '' }));
     const view = state.lib ? h('a', { class: 'btn small', href: nodeHref(state.page?.path || state.lib.path), onclick: () => flush() }, iconEl('book'), h('span', { text: t('library.view') })) : null;
     const more = proj ? null : h('button', { type: 'button', class: 'btn small', 'aria-label': t('library.more'), title: t('library.more'), onclick: libMenu }, iconEl('more'));
+    const tocOn = tocShown();
+    const contents = h('button', { type: 'button', class: `btn small lb-toc-btn${tocOn ? ' on' : ''}`, 'aria-pressed': String(tocOn), title: t(tocOn ? 'library.toc.close' : 'library.toc.open'), 'aria-label': t(tocOn ? 'library.toc.close' : 'library.toc.open'), onmousedown: keepCursor, onclick: () => showToc(!tocShown()) }, iconEl('panelLeft'), h('span', { text: t('library.toc') }));
     const focusOn = root.classList.contains('focus');
     const focus = h('button', { type: 'button', class: `btn small lb-focus${focusOn ? ' on' : ''}`, 'aria-pressed': String(focusOn), title: t(focusOn ? 'library.focus.off' : 'library.focus') }, iconEl(focusOn ? 'minimize' : 'maximize'), h('span', { text: t(focusOn ? 'library.focus.off' : 'library.focus') }));
     focus.addEventListener('click', () => { const on = root.classList.toggle('focus'); savePref('library.focus', on); drawBar(); });
@@ -99,7 +135,7 @@ export function mountLibrary(host, opts) {
     // 0.45: the whole book as A4 pages and PDF (book-pdf.js)
     const pdf = state.lib ? h('button', { type: 'button', class: 'btn small lb-pdf', title: t('book.pdf.hint') }, iconEl('download'), h('span', { text: t('book.pdf') })) : null;
     pdf?.addEventListener('click', async () => { await flush(); (await import('./book-pdf.js')).openBookPdf(state.lib.path); });
-    bar.replaceChildren(...[back, title, focus, side, view, pdf, more].filter(Boolean));
+    bar.replaceChildren(...[back, contents, title, focus, side, view, pdf, more].filter(Boolean));
   }
   function drawTabs() {
     // 0.36: the middle tab names what it shows (a page, or the overview, sources, concept document)
@@ -137,6 +173,7 @@ export function mountLibrary(host, opts) {
   // ---------------------------------------------------------------- chapters and pages
   async function reloadLib() {
     state.lib = await loadLibrary(opts.path);
+    readBookSoon();
     drawBar();
     drawToc();
   }
@@ -173,7 +210,8 @@ export function mountLibrary(host, opts) {
       type: 'button', class: `lb-place-btn${!state.page && state.place === id ? ' on' : ''}`, dataset: { place: id }, 'aria-current': !state.page && state.place === id ? 'true' : null,
       onclick: () => showPlace(id),
     }, iconEl(ic), h('span', { text: t(key) }), n != null ? h('span', { class: 'lb-place-n', text: String(n) }) : null);
-    const places = h('div', { class: 'lb-places' }, place('overview', 'outline', 'library.place.overview'), place('sources', 'bookmark', 'library.place.sources', cites.size),
+    const shut = h('button', { type: 'button', class: 'icon-btn lb-toc-shut', title: t('library.toc.close'), 'aria-label': t('library.toc.close'), html: icon('chevronLeft'), onmousedown: keepCursor, onclick: () => showToc(false) });
+    const places = h('div', { class: 'lb-places' }, h('div', { class: 'lb-place-top' }, place('overview', 'outline', 'library.place.overview'), shut), place('sources', 'bookmark', 'library.place.sources', cites.size),
       proj ? place('concept', 'board', 'library.place.concept') : null);
     toc.replaceChildren(places, h('div', { class: 'rs-head' }, h('h2', { text: t('library.toc') })), h('ol', { class: 'lb-chapters' }, ...[...items, loose].filter(Boolean)), h('div', { class: 'btn-row' }, addCh),
       h('p', { class: 'muted small lb-drag-hint', text: t(narrow() ? 'library.drag.touch' : 'library.drag') }));
@@ -347,6 +385,26 @@ export function mountLibrary(host, opts) {
     const page = await loadPage(path);
     state.page = page;
     state.dirty = false;
+    // 0.49.1: what you had typed here and was not saved yet (the window closed, the phone put Loom away) is back
+    const d = readDraft(path, page.text);
+    const asFiled = { title: page.title, problems: page.problems, body: page.body, sources: page.sources, links: page.links };
+    state.draftTop = null;
+    if (d && typeof d.text === 'object') {
+      Object.assign(page, d.text, { text: d.base ?? page.text });
+      state.dirty = true;
+      saveSoon();
+      if (!d.own) offer(path, asFiled);
+    }
+    if (offered(path)) state.draftTop = draftLine(() => {
+      if (state.page !== page) return;
+      Object.assign(page, offered(path).filed);
+      withdraw(path);
+      state.draftTop = null;
+      state.dirty = true;
+      drawMid();
+      keepPage();
+      saveSoon();
+    });
     savePref('library.open', { path: opts.path, page: path });
     mark('write', { path, lib: opts.path, title: page.title || '' });
     const tg = loadPref('library.target', null);
@@ -399,12 +457,14 @@ export function mountLibrary(host, opts) {
     }
     const ed = mountEditor({
       page: state.page,
-      onInput: () => { state.dirty = true; state.editor?.setStatus('unsaved'); saveSoon(); startWriting(); },
+      top: state.draftTop,
+      onInput: () => { state.dirty = true; keepPage(); state.editor?.setStatus('unsaved'); saveSoon(); startWriting(); },
       onCursor: (at) => { if (state.page) savePref('library.target', { path: state.page.path, at }); },
       onLeave: () => flush(),
       onSaveNow: () => flush(),
       onHeadings: (heads) => { if (JSON.stringify(heads) !== JSON.stringify(state.heads)) { state.heads = heads; drawToc(); } },
       // [@ offers the works of the project first (0.17.0)
+      context: bookFor,
       works: () => { const p = opts.projectOf?.(); return p ? projectWorks(p).clips : []; },
     });
     state.editor = ed;
@@ -416,6 +476,11 @@ export function mountLibrary(host, opts) {
   }
 
   const saveSoon = debounce(() => save(), 1200);
+  // the draft: with every key, at once; sent: the file text on its way
+  const draftText = (page, f) => ({ title: f.title, problems: f.problems, body: f.body, sources: page.sources, links: page.links });
+  function keepPage(sent = null) {
+    if (state.page && state.editor) writeDraft(state.page.path, { text: draftText(state.page, state.editor.get()), base: state.page.text, sent });
+  }
   async function save() {
     if (!state.page || !state.editor) return;
     if (state.saving) { state.again = true; return; }
@@ -427,17 +492,28 @@ export function mountLibrary(host, opts) {
     ed.setStatus('saving');
     const f = ed.get();
     try {
+      const sent = composePage(page.text, draftText(page, f));
+      keepPage(sent);
       const r = await savePage(page.path, { title: f.title, problems: f.problems, body: f.body, sources: page.sources, links: page.links }, page.text);
       page.text = r.text;
       if (r.merged && state.page === page) {
         // the file changed meanwhile (a quote from the reader, a sync): take that into the editor too
         const fresh = await loadPage(page.path);
         const now = ed.get().body;
-        const body = now === f.body ? fresh.body : (mergeLines(f.body, now, fresh.body) ?? now);
-        Object.assign(page, { sources: fresh.sources, links: fresh.links, text: fresh.text });
-        ed.refresh(body);
-        if (body !== fresh.body) state.dirty = true;
+        const body = now === f.body ? fresh.body : mergeLines(f.body, now, fresh.body);
+        if (body == null) {
+          // you go on in the very lines that changed: the next save starts from what you sent and keeps both
+          page.text = sent;
+          state.dirty = true;
+        } else {
+          const g = ed.get();
+          const head = { title: g.title === f.title ? fresh.title : g.title, problems: g.problems.join() === f.problems.join() ? fresh.problems : g.problems };
+          Object.assign(page, { sources: fresh.sources, links: fresh.links, text: fresh.text });
+          ed.refresh(body, head);
+          if (body !== fresh.body || head.title !== fresh.title) state.dirty = true;
+        }
       }
+      if (state.page !== page || !state.dirty) dropDraft(page.path); else keepPage();
       if (r.conflict) toast(t('library.conflict'), 'info', 6000);
       if (state.page === page) ed.setStatus(state.dirty ? 'unsaved' : 'saved');
       if (f.title.trim() && f.title.trim() !== page.title) { page.title = f.title.trim(); drawToc(); }
@@ -461,11 +537,13 @@ export function mountLibrary(host, opts) {
 
   // a change of this page from another window: take it when you have not typed since
   const onNodes = async (e) => {
+    if (state.lib && (e.detail || []).some((p) => p !== state.page?.path && (p === state.lib.path || nodeByPath(p)?.library === state.lib.slug || nodeByPath(p)?.type === 'clip'))) readBookSoon();
     if (!state.page || !(e.detail || []).includes(state.page.path) || state.dirty || state.saving) return;
     const fresh = await loadPage(state.page.path);
     if (fresh.text === state.page.text) return;
+    if (!state.page || state.page.path !== fresh.path || state.dirty || state.saving) return;   // you typed while it was read
     Object.assign(state.page, fresh);
-    state.editor?.refresh(fresh.body);
+    state.editor?.refresh(fresh.body, fresh);
   };
   window.addEventListener('toollib:nodes', onNodes);
 
@@ -475,6 +553,7 @@ export function mountLibrary(host, opts) {
     if (source) Object.assign(state.page, withSource(state.page, source));
     state.editor.insert(md, { inline });
     state.dirty = true;
+    keepPage();
     saveSoon();
     if (narrow()) setPane('page');
     if (state.side === 'sources') drawSide();
@@ -536,7 +615,7 @@ export function mountLibrary(host, opts) {
     const next = nextUp(p.steps);
     if (next) {
       const i = p.steps.indexOf(next);
-      const end = (status) => async () => { await setStepStatus(p.path, i, status); const fresh = await loadProject(p.path).catch(() => null); const n2 = fresh && nextUp(fresh.steps); toast(n2 ? t('steps.goOn', { step: n2.text }) : t('steps.allDone'), 'ok', 6000); drawProject(); };
+      const end = (status) => async () => { await setStepStatus(p.path, stepRef(p.steps, i), status); const fresh = await loadProject(p.path).catch(() => null); const n2 = fresh && nextUp(fresh.steps); toast(n2 ? t('steps.goOn', { step: n2.text }) : t('steps.allDone'), 'ok', 6000); drawProject(); };
       parts.push(h('div', { class: `pult-next lb-project-next s-${next.status}` }, lightButton(p, i, { path: p.path, redraw: () => drawProject() }),
         h('span', { class: 'pult-next-text' }, h('span', { class: 'muted small', text: t('project.next') }), h('b', { text: next.text })),
         h('div', { class: 'btn-row' },
@@ -686,12 +765,13 @@ export function mountLibrary(host, opts) {
   function drawKnow() {
     const input = h('input', { class: 'field', type: 'search', placeholder: t('reader.know.placeholder'), 'aria-label': t('reader.know.placeholder'), value: state.know });
     const list = h('div', { class: 'lb-know' });
-    sideBody.replaceChildren(input, list);
+    const bar = filterBar({ place: 'know.page', onChange: () => fill() });   // 0.52.0
+    sideBody.replaceChildren(input, bar.el, list);
     input.addEventListener('input', debounce(() => { state.know = input.value.trim(); fill(); }, 200));
     fill();
     function fill() {
       const query = state.know || (state.page ? `${state.page.title} ${state.page.problems.join(' ')}` : state.lib?.title || '');
-      const hits = knowledgeFor(query, { skip: state.page?.path || '', limit: 10 }).filter((d) => d.type !== 'clip');
+      const hits = knowledgeFor(query, { skip: state.page?.path || '', limit: 10, find: bar.find }).filter((d) => d.type !== 'clip');
       list.replaceChildren(
         h('h4', { text: state.know ? t('reader.know.search') : t('library.know.fits') }),
         hits.length ? h('ul', { class: 'rd-know-list' }, ...hits.map((d) => h('li', { class: 'lb-know-row' },
@@ -700,7 +780,7 @@ export function mountLibrary(host, opts) {
             d.lead?.[lang] || d.lead?.en ? h('span', { class: 'rd-know-lead muted small', text: (d.lead[lang] || d.lead.en).slice(0, 110) }) : null),
           h('div', { class: 'btn-row' },
             h('button', { type: 'button', class: 'btn small lb-link', onclick: () => put(`[[${d.slug}]]`, { inline: true }) }, iconEl('link'), h('span', { text: t('library.know.link') })),
-            CARDS.has(d.type) ? h('button', { type: 'button', class: 'btn small lb-formula', onclick: () => putFormula(d) }, h('span', { class: 'pe-tool-text', text: '$$' }), h('span', { text: t('library.know.formula') })) : null)))) : h('p', { class: 'muted small', text: t('reader.know.none') }));
+            CARDS.has(d.type) ? h('button', { type: 'button', class: 'btn small lb-formula', onclick: () => putFormula(d) }, h('span', { class: 'pe-tool-text', text: '$$' }), h('span', { text: t('library.know.formula') })) : null)))) : bar.none(t('reader.know.none')));
     }
   }
   async function putFormula(d) {
@@ -744,7 +824,7 @@ export function mountLibrary(host, opts) {
     const off = onIndexChange((x) => { if (x.ready && !x.building) { off(); r(); } });
   });
   // a sync or another window changed the library: draw the contents again
-  const offIndex = onIndexChange((x) => { if (!x.building && state.lib && !destroyed) reloadLib().catch(() => {}); });
+  const offIndex = onIndexChange((x) => { if (!x.building && state.lib && !destroyed) { reloadLib().catch(() => {}); if (state.page) onNodes({ detail: [state.page.path] }).catch(() => {}); } });
 
   drawTabs();
   (async () => {

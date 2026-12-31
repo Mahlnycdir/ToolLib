@@ -3,11 +3,12 @@
 //   pick → the formulas, the text and the check of the card show that option (highlighted), "Run check" tests it
 //   decide → this card gets the chosen text and is marked as checked; cards with the same open convention get the
 //   same text but stay unchecked; nodes/conventions/<id>.md records the decision, so later cards use it too.
+import { today as dayNow } from '../services/day.js';
 import { h, modal, toast } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t } from '../i18n/i18n.js';
 import { applyDecision, choiceHint, choiceTitle, choicesOf, findSpots, markSpots, plainSpots, texToText } from '../services/choices.js';
-import { localize, parseNode, readNodeText, setField, titleOf, writeNode } from '../services/nodes.js';
+import { editNode, localize, parseNode, setField, titleOf, writeNode } from '../services/nodes.js';
 import { allNodes, nodeBySlug, refreshNode } from '../services/search.js';
 import { isConfigured, noteChange } from '../services/sync.js';
 import { typeset } from './math.js';
@@ -147,16 +148,14 @@ export async function decide(node, d, lang) {
   if (!ok) return false;
 
   const what = `decided ${st.choices.map((c) => `${c.id} (${label(c)})`).join(', ')}`;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = dayNow();
   const changed = [];
   try {
-    const text = await readNodeText(node.path);
-    await writeNode(node.path, setField(applyDecision(text, parseNode(text, node.path).meta, decisions), 'verified', 'true'));
+    await editNode(node.path, (text) => setField(applyDecision(text, parseNode(text, node.path).meta, decisions), 'verified', 'true'));
     changed.push(node.path);
     for (const o of others) {
-      const before = await readNodeText(o.path);
-      const after = applyDecision(before, parseNode(before, o.path).meta, decisions);
-      if (after !== before) { await writeNode(o.path, after); changed.push(o.path); }
+      const r = await editNode(o.path, (text) => applyDecision(text, parseNode(text, o.path).meta, decisions));
+      if (r.changed) changed.push(o.path);
     }
     for (const c of st.choices) {
       const conv = nodeBySlug(c.id);

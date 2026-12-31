@@ -6,13 +6,15 @@
 //
 // For Python readers: h('div', { class: 'x' }, child1, child2) builds an HTML element, like a small template
 // function; t('rel.title') looks up a text in app/i18n/strings.json in the language you chose.
+import { follow } from '../services/follow.js';
 import { h, toast, modal, debounce } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { nodeBySlug, searchNodes } from '../services/search.js';
+import { nodeBySlug } from '../services/search.js';
 import { connect, disconnect, groupRelations, isDrawn, onRelationsChange, relationsOf } from '../services/relations.js';
 import { nodeHref, nodeTitle, typeLabel, typeTile } from './node-view.js';
 import { isCard } from './formulary.js';
+import { filterBar } from './filter-bar.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 
@@ -30,23 +32,25 @@ export function pickNode({ title, exclude = new Set(), query = '' } = {}) {
   const list = h('ul', { class: 'members suggestions rel-pick-list', role: 'listbox' });
   let hits = [];
   let close = null;
+  const bar = filterBar({ place: 'pick', once: true, onChange: () => draw() });   // 0.52.0
   const draw = () => {
     const q = input.value.trim();
-    hits = q ? searchNodes(q, { limit: 12, filter: (n) => n && !n.conflict && !exclude.has(n.slug) && !(n.type === 'clip' && n.run) }) : [];
+    const found = bar.find(q, { limit: 12, filter: (n) => n && !n.conflict && !exclude.has(n.slug) && !(n.type === 'clip' && n.run) });
+    hits = q || found.on ? found.hits : [];
     list.replaceChildren(...(hits.length ? hits.map((n, i) => {
       const row = h('li', { class: 'member rel-pick-row', role: 'option', dataset: { slug: n.slug } },
         h('button', { type: 'button', class: 'member-main rel-pick-btn', onclick: () => close?.(n) }, typeTile(n.type, 'small'),
           h('span', { class: 'member-text' }, h('span', { class: 'member-title', text: nodeTitle(n, lang) }), h('span', { class: 'muted small member-lead', text: typeLabel(n.type) }))));
       if (i === 0) row.classList.add('first');
       return row;
-    }) : [h('li', { class: 'muted small', text: t(q ? 'rel.pick.none' : 'rel.pick.empty') })]));
+    }) : [h('li', {}, q || found.on ? bar.none(t('rel.pick.none')) : h('span', { class: 'muted small', text: t('rel.pick.empty') }))]));
   };
   input.addEventListener('input', debounce(draw, 120));
   // Enter takes the first hit, so linking with the keyboard is: type, Enter
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && hits[0]) { e.preventDefault(); close?.(hits[0]); } });
   draw();
   return modal({
-    title, body: h('div', { class: 'project-suggest rel-pick' }, input, list), dismissValue: null,
+    title, body: h('div', { class: 'project-suggest rel-pick' }, input, bar.el, list), dismissValue: null,
     actions: [{ label: t('action.cancel'), value: null }],
     // focus at once (keys typed right after Alt+L land in the field, not on the page) and again once the dialog is in
     onOpen: (_content, c) => { close = c; input.focus(); setTimeout(() => input.focus(), 60); },
@@ -147,6 +151,6 @@ export function relationsPanel(d) {
   };
   draw();
   // live: redraw when the relations change; stop once the panel is gone from the page
-  const stop = onRelationsChange(() => { if (!box.isConnected) { stop(); return; } draw(); });
+  follow(onRelationsChange, box, () => { draw(); });
   return box;
 }

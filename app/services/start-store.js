@@ -19,12 +19,13 @@
 //
 // For Python readers: loadStart() reads and parses the file (like yaml.safe_load plus a few checks); every change
 // goes through changeStart(fn), which reads the text, lets fn return a new text, and writes it only if it differs.
-import { KNOWLEDGE, exists, readText, writeFile } from './storage.js';
+import { KNOWLEDGE, editFile, exists, inLine, readText } from './storage.js';
 import { parseNode, removeField, setField, yamlValue } from './nodes.js';
 import { noteChange } from './sync.js';
 import { post, onAnnounce } from './channel.js';
 import { onNodesChange } from './search.js';
-import { blocksOf, cleanConfig, widgetList, wideList, withConfig, withContent, withoutBlock } from './widget-store.js';
+import { cleanPart, putPart } from './md-parts.js';
+import { blocksOf, cleanConfig, contentPart, widgetList, wideList, withConfig, withContent, withoutBlock } from './widget-store.js';
 import { THEMES, isTheme } from './paths.js';
 import { adoptFocusOrder, onFocusOrderSave } from './projects.js';
 
@@ -107,20 +108,17 @@ function parse(text) {
 
 export async function loadStart() {
   let s = { found: false, ...DEFAULT_START, size: { ...DEFAULT_START.size }, col: {}, wide: Object.keys(DEFAULT_START.size), pult: null, themes: DEFAULT_THEMES, blocks: new Map() };
-  try { if (await exists(FILE)) s = parse(await readText(FILE)); } catch (e) { console.warn('start.md', e); }
-  cache = s;
+  // in the line of the file (0.56.5): a change on its way into it comes first, so Heute never shows the list from before
+  try { await inLine(FILE, async () => { if (await exists(FILE)) s = parse(await readText(FILE)); cache = s; }); } catch (e) { console.warn('start.md', e); cache = s; }
   if (s.found) adoptFocusOrder(s.focus, s.pult || []);
   return s;
 }
 
 // fn(text, start) → new text or null (nothing to do). Tells the sync, other windows and this window.
 async function changeStart(fn) {
-  const had = await exists(FILE);
-  const text = had ? await readText(FILE) : BLANK;
-  const next = fn(withMarker(text), parse(text));
-  if (next == null || next === text) return false;
-  await writeFile(FILE, next);
-  cache = parse(next);
+  const { changed, had, text } = await editFile(FILE, (now) => { const s = now ?? BLANK; return fn(withMarker(s), parse(s)); });
+  if (!changed) return false;
+  cache = parse(text);
   await noteChange(START_FILE, had ? 'edited' : 'added');
   post({ kind: 'start' });
   for (const f of listeners) f();
@@ -178,7 +176,28 @@ onFocusOrderSave(setFocusField);
 // a new building block: its config, then its place at the end of the widgets
 export const addStartBlock = (id, cfg) => changeStart((text, s) => setField(withConfig(text, id, cfg, ['pult', 'wide', 'widgets', ...AFTER]), 'widgets', yamlValue([...s.widgets, id]), AFTER));
 export const saveStartBlock = (id, cfg) => changeStart((text) => withConfig(text, id, cfg, ['pult', 'wide', 'widgets', ...AFTER]));
-export const saveStartContent = (id, body) => changeStart((text) => withContent(text, id, body));
+// several blocks at once, each to its place, and some taken away (0.60.0: the data widgets from a settings file)
+export const putStartBlocks = (list, drop = []) => changeStart((text, s) => {
+  let next = text;
+  const size = { ...s.size }; const col = { ...s.col };
+  for (const id of drop) { next = withoutBlock(next, id); delete size[id]; delete col[id]; }
+  const ids = s.widgets.filter((id) => !drop.includes(id) && !list.some((x) => x.id === id));
+  for (const x of [...list].sort((a, b) => a.index - b.index)) {
+    ids.splice(Math.min(x.index, ids.length), 0, x.id);
+    next = withConfig(next, x.id, x.cfg, ['pult', 'size', 'widgets', ...AFTER]);
+    if (x.size) size[x.id] = x.size; else delete size[x.id];
+    if (x.col == null) delete col[x.id]; else col[x.id] = x.col;
+  }
+  next = setField(next, 'widgets', yamlValue(ids), AFTER);
+  next = removeField(setField(next, 'size', JSON.stringify(cleanSizes(size)), ['widgets', ...AFTER]), 'wide');
+  return Object.keys(cleanCol(col)).length ? setField(next, 'col', JSON.stringify(cleanCol(col)), ['size', 'widgets', ...AFTER]) : removeField(next, 'col');
+});
+// base: the content you began with; what changed elsewhere meanwhile is merged in (0.49.1) → { text, changed, merged }
+export async function saveStartContent(id, body, base = null) {
+  let text = '';
+  const changed = await changeStart((file) => { const r = putPart(file, contentPart(id), body, base); text = r.text; return r.next; });
+  return { text, changed, merged: text !== cleanPart(body) };
+}
 export const removeStartWidget = (id) => changeStart((text, s) => {
   let next = setField(text, 'widgets', yamlValue(s.widgets.filter((x) => x !== id)), AFTER);
   if (s.size[id]) { const size = { ...s.size }; delete size[id]; next = setField(next, 'size', JSON.stringify(size), ['widgets', ...AFTER]); }

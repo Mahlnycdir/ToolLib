@@ -25,10 +25,12 @@ toollib/                 dieses Repository, öffentlich
     services/            ui.js und icons.js aus Kobra, prefs.js, pwa.js,
                          storage.js (Dateien auf dem Gerät), sync.js (Abgleich mit GitHub),
                          merge.js (zwei Fassungen einer Datei zusammenführen, 0.49.0),
+                         drafts.js (Entwürfe: jede Eingabe sofort gesichert, 0.49.1),
                          nodes.js (Knoten lesen: Kopfdaten, Sprachblöcke, Quellen; ein Feld ändern),
                          search.js (Suchindex), python.js und python-host.js (Python ausführen, ein Worker mit Kobra),
                          toollib_snippets.py (baut aus Snippet, benötigten Snippets und Check ein Programm),
                          research.js (Suche über alle Quellen, Holer, Einstellungen), research-sources.js (die Quellen),
+                         nlab.js, reader-nlab.js (nLab: Titel, Volltext, Seite für den Leser),
                          research-merge.js (Fassungen zusammenführen und ordnen), research-store.js (Funde und Mappen
                          als Knoten), channel.js (Fenster sagen einander, welche Knoten sich geändert haben),
                          settings-file.js (Einstellungen als verschlüsselte Datei, 0.14.4.1),
@@ -49,6 +51,7 @@ toollib/                 dieses Repository, öffentlich
                          formulary.js (Formelsammlung: Bereiche, Themen, Folgt aus / Führt zu, Symbole),
                          choice-box.js (offene Konventionen festlegen; Logik in services/choices.js),
                          research-view.js (Fenster Recherche: Mappen, Treffer, Fassungen und Notizen),
+                         tex-copy.js (ein Tipp auf eine Formel kopiert ihr LaTeX),
                          reader-view.js (der Leser: Gliederung, Text, Markierungen, Dein Wissen), reader-marks.js (Markierungen im Text finden),
                          library-view.js (eigene Bibliothek: Inhalt, Seite, Übernehmen), page-editor.js (Markdown mit Vorschau),
                          card-dialog.js (Kartenfenster für Auswahl und ganze Werke)
@@ -77,7 +80,7 @@ Der Rahmen ist um eine Arbeitsweise gebaut: sammeln, festhalten, anwenden, und z
 - **Bearbeiten** (`#/src/<pfad>`): Jeder Knoten außer Funden, Mappen, Bibliotheken, Seiten, Projekten und Notizen öffnet sich so, wie er geschrieben ist, mit Vorschau daneben (iPhone: zwei Reiter). Gespeichert wird nur, wenn der Kopf lesbar ist und `type` und `title` hat; `type` bleibt.
 - **Befehlszeile ohne Eingabe**: Start und alle Werkzeuge als Kacheln, deine Projekte mit ihrem nächsten Schritt, zuletzt Geöffnetes. Alt+1 … Alt+7 springt direkt.
 - **Bibliothek** (`#/m/library`): eigenes Werkzeug statt im Fenster Recherche. Die Seite hat den Platz; „Übernehmen“ (Markierungen, Wissen, Quellen) öffnet sich daneben, „Nur die Seite“ blendet den Inhalt aus. Ein `/` am Zeilenanfang bietet Überschrift, Formel, Liste, Aufgabe, Zitat, Code, Tabelle, Verweis, Trennlinie. Die Überschriften der offenen Seite stehen im Inhalt und führen hin. Seiten ordnest du durch Ziehen (auf eine Seite: davor; auf ein Kapitel: ans Ende). Doppelklick auf ein Kapitel benennt es um.
-- **Recherche „Lernen“** (`app/services/learn.js`): Für ein Thema Überblick (Wikipedia), Einführungen und Übersichtsartikel (OpenAlex, nach „lehrt“ geordnet), Bücher (OpenAlex, Open Library), Kurse (Wikibooks, Wikiversity), Ausprobieren (GitHub) und mit dem Mac-Helfer Tutorials (SearXNG). „Paper“ fragt die sieben Paper-Quellen wie bisher; eine DOI sucht immer Paper. Wikipedia und Wikibooks liest der Leser ohne Holer. Tasten in der Trefferliste: ↑↓ oder j/k, Enter, L lesen, M merken.
+- **Recherche „Lernen“** (`app/services/learn.js`): Für ein Thema Überblick (Wikipedia, für Mathematik das nLab), Einführungen, Skripte und Übersichtsartikel (OpenAlex, INSPIRE, arXiv, Europe PMC, nach „lehrt“ geordnet), Bücher (OpenAlex, DOAB, Open Library, OpenStax, NCBI Bookshelf), Kurse (Wikibooks, Wikiversity, OERSI), Ausprobieren (GitHub), Fragen und Antworten (Physics Stack Exchange) und mit dem Mac-Helfer Tutorials (SearXNG). Welche Quelle wo gefragt wird, steht seit 0.57.0 in einer einzigen Liste: Einstellungen › Recherche › Quellen, je ein Häkchen für „Lernen“ und „Paper“. „Paper“ fragt die zehn Paper-Quellen; eine DOI sucht immer Paper. Wikipedia und Wikibooks liest der Leser ohne Holer. Tasten in der Trefferliste: ↑↓ oder j/k, Enter, L lesen, M merken.
 
 ## Recherche, Projekt und Schreiben als eins (0.16.0)
 
@@ -372,7 +375,9 @@ Wurde dieselbe Datei hier und auf GitHub geändert, führt Sync beide Seiten nac
 
 Bei allem anderen (zum Beispiel Karten unter `nodes/`) verbindet Sync Zeile für Zeile wie Git. Betreffen beide dieselben Zeilen, oder ist eine Datei kaputt, bleiben beide Fassungen erhalten: die von GitHub unter dem alten Namen, die des Geräts daneben als `<name>.conflict-<gerät>-<datum>.md`. Die Übersicht listet solche Kopien; jede lässt sich antippen und mit zwei Knöpfen lösen: „Diese Fassung behalten“ ersetzt das Original, „Kopie löschen“ lässt es, wie es ist.
 
-Sync läuft seit 0.14.1.1 auch von selbst (Einstellungen › Sync › „Von selbst synchronisieren“, standardmäßig an): rund 12 Sekunden nach einer Änderung, wenn du zur App zurückkehrst, wenn das Netz wieder da ist und alle drei Minuten, solange sie offen ist. Nie, bevor du einmal selbst synchronisiert hast, nie in den ersten 6 Sekunden nach einer Eingabe und nach einem Fehler erst nach fünf Minuten wieder. Zwei Fenster teilen sich eine Sperre (Web Locks), damit nicht beide zugleich abgleichen. Vor dem Ersetzen von Dateien sichert Sync noch einmal, was während des Abrufs geschrieben wurde. Eine Datei, die auf einer Seite gelöscht und auf der anderen geändert wurde, bleibt in der geänderten Fassung erhalten.
+Dasselbe gilt seit 0.49.1 beim Schreiben: Ist eine Notiz, ein Projekt oder eine Seite in zwei Fenstern offen oder kommt während des Tippens ein Abgleich, bleiben beide Texte, und der Editor zeigt den gemeinsamen. Jede Eingabe ist sofort auf dem Gerät gesichert, auch bevor die Datei gespeichert ist. Ging Loom dazwischen zu, steht der Text beim nächsten Öffnen wieder da, mit der Zeile „Entwurf wiederhergestellt · verwerfen“.
+
+Sync läuft seit 0.14.1.1 auch von selbst (Einstellungen › Sync › „Von selbst synchronisieren“, standardmäßig an): gleich nach einer Änderung (zwei Sekunden, damit schnelles Tippen ein Commit wird), wenn du die App weglegst oder zu ihr zurückkehrst, wenn das Netz wieder da ist und alle drei Minuten, solange sie offen ist. Nie, bevor du einmal selbst synchronisiert hast, nie in den ersten 6 Sekunden nach einer Eingabe und nach einem Fehler erst nach fünf Minuten wieder. Läuft gerade ein Abgleich, startet kein zweiter: Was du währenddessen änderst, wartet und geht direkt danach zusammen hoch, von einem Gerät höchstens alle 15 Sekunden ein Upload. Zwei Fenster teilen sich eine Sperre (Web Locks), damit nicht beide zugleich abgleichen. Vor dem Ersetzen von Dateien sichert Sync noch einmal, was während des Abrufs geschrieben wurde. Eine Datei, die auf einer Seite gelöscht und auf der anderen geändert wurde, bleibt in der geänderten Fassung erhalten.
 
 ### Einrichten (einmal pro Gerät)
 
@@ -396,6 +401,7 @@ Einstellungen › Einstellungen sichern › „Als verschlüsselte Datei sichern
 - Befehlszeile (⌘K oder `/`, auf dem iPhone unten): Treffer aus dem Wissen stehen oben, darunter passende Befehle. Die Suche verzeiht Tippfehler, findet Wortanfänge und kennt englische und deutsche Namen (title, title_de, problems, problems_de, aliases, tags, Text).
 - Suche nach Problemen: Schreib, was du lösen willst, z. B. „wie kann ich eine Simulation animieren“. Füllwörter wie „wie kann ich eine“ zählen nicht, eine leichte Stammform macht „animieren“, „Animation“ und „animate“ gleich. Ein Knoten, bei dem ein einziger Problem-Satz die ganze Frage abdeckt, rückt nach oben, und der Treffer zeigt diesen Satz („Löst: …“).
 - Enter öffnet einen Knoten, ⇧ Enter oder das Kopier-Symbol kopiert ein Snippet sofort. Platzhalter wie `${x}` werden beim Kopieren zu `x`.
+- **Formeln** (0.51.1, ohne Kasten seit 0.51.2): Ein Tipp auf eine Formel, im Satz oder abgesetzt, kopiert ihr LaTeX, in Karten, Notizen, Seiten und im Leser. Die Formel leuchtet kurz auf. In einer Notiz öffnet ein Tipp neben die Formel den Editor.
 - Die Knoten-Ansicht zeigt den Text in der gewählten Sprache, Code und Formeln (als LaTeX) mit Kopierknopf, verwandte Knoten, die Quellen mit Link und Fundstelle sowie einen Link zur Datei auf GitHub.
 - Modul Python-Spickzettel: oben die Rezepte (Schritt für Schritt zu einem größeren Ziel), darunter alle Snippets nach Gruppen, mit Filter und Kopierknopf. Oben steht, wie viele schon geprüft sind; „Zu prüfen“ und „Geprüft“ zeigen nur diese.
 - Die Knoten-Ansicht zeigt unter dem Titel, wobei der Knoten hilft (problems in der gewählten Sprache).
@@ -458,18 +464,18 @@ Die Formelsammlung (Modulleiste oder Befehlszeile) zeigt die Karten des Wissens:
 
 ## Recherche
 
-Das Fenster Recherche (Modulleiste, Befehlszeile oder „Paper suchen“ in der Befehlszeile) sucht Paper und Bücher in sieben offenen Quellen zugleich: OpenAlex, Crossref, arXiv, Semantic Scholar, Europe PMC (Medizin und Pflege), DOAJ (Open-Access-Zeitschriften) und DOAB (Open-Access-Bücher). Alle sind kostenlos und legal; Schattenbibliotheken fragt Toollib nicht.
+Das Fenster Recherche (Modulleiste, Befehlszeile oder „Paper suchen“ in der Befehlszeile) sucht Paper, Bücher und Seiten des nLab in zehn offenen Quellen zugleich: OpenAlex, Crossref, arXiv, INSPIRE (Teilchen- und Hochenergiephysik), Semantic Scholar, Europe PMC (Medizin und Pflege), DOAJ (Open-Access-Zeitschriften) und DOAB (Open-Access-Bücher), nLab (Definitionen und Sätze der Mathematik) und, wenn du sie einschaltest, die DNB (freie Dissertationen der Deutschen Nationalbibliothek, seit 0.57.0). Alle sind kostenlos und legal; Schattenbibliotheken fragt Toollib nicht.
 
 - Eingabe: Wörter, ein Titel, eine DOI, eine arXiv-ID, eine PMID oder PMC-Nummer, eine ISBN. Eine DOI oder arXiv-ID in der Befehlszeile führt direkt hierher.
 - Toollib führt die Treffer derselben Arbeit zusammen (gleiche DOI, arXiv-ID oder PMID, sonst gleicher Titel mit gemeinsamem Autor) und ordnet ihre Fassungen: frei veröffentlicht, dann angenommene Fassung, dann Preprint, dann andere freie Kopien, zuletzt die nicht freien. Die Reihenfolge der Treffer kommt aus allen Quellen zusammen (Reciprocal Rank Fusion); freie Volltexte und die Wörter der Suche im Titel rücken nach oben.
 - Hat ein Treffer keine freie Fassung, sucht Toollib beim Öffnen nach dem Titel weiter: ein arXiv-Preprint eines bezahlten Artikels, die veröffentlichte Fassung eines Preprints, eine Kopie in PubMed Central. Bei einer DOI oder arXiv-ID passiert das sofort.
 - Merken legt einen Knoten `clips/<name>.md` an (`type: clip`, `source: scraper`, ungeprüft) mit allen Fassungen, der Zusammenfassung und, wenn du willst, „Hilft bei“ in deinen Worten. Eine Recherche-Mappe `research/<name>.md` (`type: research`, `source: you`) hält deine Frage, deine Notizen und die Liste ihrer Funde. Beides ist nach Sync offline durchsuchbar.
 - Auf dem iPhone sind die drei Bereiche Reiter; auf Mac und Linux öffnet „Eigenes Fenster“ die Recherche allein (`index.html?solo=1`).
-- Einstellungen › Recherche: der Holer (`fetch-proxy/`, für arXiv und DOAB, die Browser nicht direkt lesen dürfen), der kostenlose OpenAlex-Schlüssel (ohne ihn teilt OpenAlex ein kleines Tagesbudget mit allen in deinem Netz), wahlweise ein Semantic-Scholar-Schlüssel, die Quellen an und aus, „Verbindung testen“.
+- Einstellungen › Recherche: der Holer (`fetch-proxy/`, für arXiv und DOAB, die Browser nicht direkt lesen dürfen), der kostenlose OpenAlex-Schlüssel (ohne ihn teilt OpenAlex ein kleines Tagesbudget mit allen in deinem Netz), wahlweise ein Semantic-Scholar-Schlüssel, die Quellen an und aus (je ein Häkchen für „Lernen“ und „Paper“), „Verbindung testen“.
 - Aus einem ganzen Werk (0.14.2): in den Details eines Treffers und im Fund-Knoten „Karte“, „Begriff“ oder „Snippet“; das Werk wird dabei gemerkt, der neue Knoten nennt es als Quelle und verlinkt den Fund.
 - Eine Webadresse im Suchfeld (oder `crawl <adresse>` in der Befehlszeile) sucht nicht, sondern fragt: Website durchgehen, nur diese Seite lesen oder doch als Wörter suchen.
 - Mac-Helfer (0.14.4, `mac-helper/README.md`): Einstellungen › Recherche › Mac-Helfer (Adresse, Token). Antwortet er, fragt Toollib ihn vor dem Holer: über deine Adresse zu Hause (DOAB antwortet), ohne Tageslimit bei Cloudflare. Schläft der Mac oder bist du unterwegs, übernimmt der Holer; einen stummen Helfer fragt Toollib erst nach zwei Minuten wieder. Er spricht HTTPS mit einem eigenen Zertifikat, das nur für Namen und Adressen im Heimnetz gilt (Safari lehnt http von https-Seiten ab).
-- Im Netz (0.14.4.2): Hat der Mac-Helfer SearXNG, steht unter den Paper-Treffern der Bereich „Im Netz“ mit Websites zu denselben Wörtern: Lesen (Leser), Durchgehen (Dialog), Merken (als Seite in die gewählte Mappe). Bei einem Werk ohne freie Fassung sucht „PDF im Netz suchen“ den Titel in Anführungszeichen mit `filetype:pdf` und zeigt nur PDFs. Was dort steht, ist ungeprüft wie jeder Fund.
+- Im Netz (0.14.4.2): Hat der Mac-Helfer SearXNG, steht unter den Paper-Treffern der Bereich „Im Netz“ mit Websites zu denselben Wörtern (abschaltbar über das Häkchen „Paper“ bei SearXNG): Lesen (Leser), Durchgehen (Dialog), Merken (als Seite in die gewählte Mappe). Bei einem Werk ohne freie Fassung sucht „PDF im Netz suchen“ den Titel in Anführungszeichen mit `filetype:pdf` und zeigt nur PDFs. Was dort steht, ist ungeprüft wie jeder Fund.
 - PDF-Ordner (0.14.4): Jedes PDF, das Toollib über den Helfer liest (Leser, Durchgehen), bleibt als Original in `~/Toollib-PDFs/<website>/`; der Fund nennt es (`file`, `file_sha1`), „Original“ öffnet es. PDFs, die du in `~/Toollib-PDFs/Eingang/` legst, liest Toollib von selbst als Funde mit Text in die Mappe „PDF-Ordner“ ein (beim Start und alle fünf Minuten, solange die App offen ist und der Helfer antwortet; „Jetzt einlesen“ in der Mappe); danach liegen sie in `Eigene/`. Dieselbe Datei wird nur einmal ein Fund.
 - Später (Teil 2): lange Durchgänge im Hintergrund auf dem Mac, auch vom iPhone angestoßen, und die Websuche mit SearXNG.
 
@@ -546,7 +552,7 @@ Toollib heißt jetzt **Loom** und sieht aus wie der gewählte Entwurf (J5, „Wa
 - **Unten:** die Werkbank: was halb fertig herumliegt (zuletzt gelesen, geschrieben, geöffnet), daneben der Sync.
 - **iPhone:** unten die Leiste Heute · Projekte · Bibliothek · Werkzeuge (Werkzeuge öffnet alle Werkzeuge), darüber die Suche.
 - **Heute:** Datum und Gruß, die Fokuskarte („Das Licht liegt auf …“, nächster Schritt, Ring für erledigte Schritte), rechts Loom (was heute offen ist, ein Tipp auf ein Projekt bringt es in den Fokus), darunter „Was willst du lösen?“ und deine Widgets. „Anordnen“ lässt die Widgets wackeln und zeigt ihre Griffe; „Fertig“ macht sie wieder still.
-- **Einstellungen › Loom:** Vorschläge (leise, mehr, aus), Funde ans Kapitel hängen, Sprachmodell: keins. Loom antwortet aus deinem Wissen; ein Modell lässt sich später dort anschließen.
+- **Einstellungen › Loom:** Vorschläge (leise, mehr, aus), Funde ans Kapitel hängen, Sprachmodell: Claude, wenn du tippst, oder von selbst, wenn dein Wissen nicht reicht; dazu, welches Claude-Modell. Weitere Anbieter lassen sich später dort anschließen.
 - Farben: die Akzente der Werkzeuge kommen aus dem einen Farbsystem und folgen Nacht und Nebel; der Akzent des Rahmens ist das warme Licht.
 - Neue App-Icons (zwei Fäden auf Waldnacht).
 
@@ -554,9 +560,126 @@ Toollib heißt jetzt **Loom** und sieht aus wie der gewählte Entwurf (J5, „Wa
 ## Loom spricht · Projekt (0.33.0)
 
 - **Heute ganz aus Widgets:** Fokuskarte, Loom, „Was willst du lösen?“, ein kleiner Schritt, Ideen nach Thema, Werkbank, Kontrollpult, Weitermachen, Eingang, Projekte, Werkzeuge. „Anordnen“ (am iPhone: lange auf ein Widget drücken): Widgets wackeln, ein × oben links nimmt eins weg (mit „Rückgängig“), die Ecke unten rechts zieht es auf 1×1, 2×1, 1×2 oder 2×2, man greift ein Widget überall und legt es ab, wo der Lichtstrich zeigt; oben die Ablage mit ausgeblendeten Widgets und Bausteinen. Esc oder „Fertig“ beendet. Am Mac vier Spalten, am iPhone zwei. In `start.md` stehen die Größen als `size: {…}` (das alte `wide` wird beim ersten Speichern ersetzt), dazu der Merker `loom: 1`. Dasselbe in der Ansicht „Widgets“ jedes Projekts.
-- **Mit Loom sprechen:** der Knopf mit den zwei Fäden oben (Alt+T), am iPhone der runde Knopf über der Leiste, im Projekt rechts „Laut gedacht“. Sprechen über das Mikrofon (Spracherkennung des Browsers, sonst das Diktat der Tastatur) oder tippen. Loom versteht: fragen („Warum …?“ → Sätze aus deinen Knoten mit Quelle), notieren (auch „notier in ToolLib: …“), Karte, suchen, öffnen, recherchieren, „häng das an …“, nächster Schritt, tiefer, auftauchen. „Laut denken“: alles Gesagte wird eine Notiz dort, wo du bist. Vorschläge sagen immer, warum sie kommen (Einstellungen › Loom: leise, mehr, aus). Kein Sprachmodell; das Gespräch bleibt auf dem Gerät.
+- **Mit Loom sprechen:** der Knopf mit den zwei Fäden oben (Alt+T), am iPhone der runde Knopf über der Leiste. Sprechen über das Mikrofon (Spracherkennung des Browsers, sonst das Diktat der Tastatur) oder tippen. Loom versteht: fragen („Warum …?“ → Sätze aus deinen Knoten mit Quelle), notieren (auch „notier in ToolLib: …“), Karte, suchen, öffnen, recherchieren, „häng das an …“, nächster Schritt, tiefer, auftauchen. „Laut denken“: siehe „Loom-Helfer (0.53.0)“. Vorschläge sagen immer, warum sie kommen (Einstellungen › Loom: leise, mehr, aus). Kein Sprachmodell; das Gespräch bleibt auf dem Gerät.
 - **Projektseite:** links die Struktur (Ring, Abschnitte mit Untergruppen, die Spur deines Wegs hinein), in der Mitte Fokus · Board · Leinwand · Widgets, rechts Projekt, nächster Schritt („Weiter · 15 min“), Schritte mit Ampel und das Gespräch.
 - **Fokus (Rabbit Hole):** eine Karte antippen = eine Ebene tiefer; sichtbar, woher du kommst, was darunter liegt und was daran hängt; „Auftauchen“ oder Esc eine Ebene hoch. Was du unten notierst, hängt an der Karte und kommt beim Auftauchen in den Abschnitt, von dem du kamst (Einstellung „Funde ans Kapitel“).
 - **Board und Leinwand als eins:** die Abschnitte sind die Gruppen der Leinwand; Untergruppen in beiden (Menü eines Abschnitts: Untergruppe anlegen, in eine Gruppe, heraus); eine Gruppe nimmt beim Verschieben ihre Karten und Untergruppen mit; eine Karte in einen anderen Rahmen gezogen wechselt den Abschnitt. Gruppen einer älteren Leinwand werden beim ersten Öffnen zu Abschnitten.
 - **Nebeneinander (Mac):** einen Tab an den rechten Rand ziehen oder im Projekt „Daneben öffnen“; die zweite Seite ist dieselbe App auf demselben Wissen, nur das Hauptfenster synct.
 - **Notiz → Karte:** Text in einer Notiz markieren → „Auswahl als Karte“; die Notiz bleibt und zeigt auf die Karte. **Fotos** gibt es im Kartenfenster, bei einer neuen Notiz, in der Schnellnotiz eines Projekts und im Gespräch.
+
+## Werkstatt und Online-Tools (0.50.0)
+
+- **Werkstatt** (`#/m/workshop`): Vorlage wählen (Möbel aus Platten, Rahmen aus Latten, Gehäuse, Halterung oder frei), Maße eintragen, und das Bild daneben zeigt den Bau. Ein Bau hat vier Reiter: **Planen** (Werte, Teile, Material), **Zuschnitt** (Plan je Platte und Latte, Liste zum Kopieren), **Skizze** (mit Lineal), **Einkauf** (Zettel zum Abhaken, Links).
+- Solange du die Teile der Vorlage nicht von Hand geändert hast, ändert ein neuer Wert sie sofort. Selbst ergänzte Teile, Preise und Quellen bleiben immer.
+- Zahlen schreibst du, wie du willst: `1.800`, `1800`, `89,90`, `1.299,00`.
+- **Online-Tools** (`#/m/online`, in der Leiste „Online“): Tinkercad oben, darunter Kandidaten für Elektronik, 3D-Druck, Metall und Reparatur. Jedes öffnet in einem neuen Tab und lässt sich an ein Projekt hängen. Für Holz gibt es keine fremden Programme mehr, das macht die Werkstatt.
+
+## nLab (0.51.0)
+
+- Das nLab (ncatlab.org) ist eine Quelle der Recherche, in „Paper“ und in „Lernen“ (dort im Überblick). Gesucht wird in den Titeln aller Seiten; die Liste gehört zu Loom (`vendor/nlab/pages.txt`). Holer und Mac-Helfer braucht es dafür nicht.
+- **Woher die Seiten kommen:** Die Website fragt seit Ende 2026 jeden Besucher, ob er ein Roboter ist, und weist Programme ab. Loom liest darum die Kopie, die das nLab selbst auf GitHub veröffentlicht (`ncatlab/nlab-content-html`). Eine ganz frische Änderung kann dort noch fehlen; „Original“ öffnet die Seite im Browser. Das nLab erlaubt die Nutzung, wenn die Quelle genannt wird.
+- **In den Texten des nLab suchen:** der Knopf unter den Treffern. Er fragt das nLab nur, wenn du tippst, einmal je Tipp. Weist es Loom ab, öffnet ein Knopf dieselbe Suche im Browser.
+- **Lesen:** Gliederung, Nummern der Definitionen und Sätze, Formeln wie bei einem arXiv-Paper. Ein Link zu einer anderen nLab-Seite öffnet sie in Loom, „Zurück“ führt zur vorigen Seite. Gezeichnete Diagramme und Bilder sind ein Link zur Seite im Netz.
+- **Karte:** jede Definition, jeder Satz und jeder Beweis hat einen Knopf „Karte“; Titel, Art, Quelle und Link sind schon eingetragen.
+
+## Filter in der Suche (0.52.0)
+
+- Unter jedem Suchfeld über dein Wissen steht dieselbe Leiste: **Titel**, **Probleme** und **Filter**. Nichts gewählt heißt: überall suchen.
+- **Filter** öffnet alles Weitere: Suchen in (auch „Hilft, wenn“, „Liefert“, „Braucht“ und Text), Art, Thema, Quelle, Geprüft, Enthält (Probleme, KI-Felder oder was davon fehlt). Hinter jeder Wahl steht, wie viele Treffer sie übrig lässt.
+- Es geht auch ohne Suchwort: Filter öffnen, „Formel“ und „Noch nicht“ wählen, und du siehst alle ungeprüften Formeln.
+- **Archiv** (0.56.3) grenzt auf eine Sammlung aus der Übersicht ein, auch auf deine eigenen; „Alles darin“ nimmt alle Sammlungen zusammen.
+- Ist der offene Filter höher als sein Kasten, scrollst du darin.
+- „Zurücksetzen“ nimmt alle Filter weg.
+
+## Loom-Helfer (0.53.0)
+
+- **Das Gespräch** (Alt+T, am iPhone der runde Knopf) kommt in jedes Fenster mit, auch in das eigene Recherche-Fenster. Mikrofon und Senden stehen neben dem Feld; darunter Foto, Sprache, „Laut denken“ und wohin Notizen gehen.
+- **Was zum Ort passt** steht über dem Feld: auf einer Karte „Notiz dazu“ und „Was hängt daran?“, in einer Notiz „Hier weitersprechen“, „Als Karte“ und „Was weiß ich dazu?“, auf Heute und im Projekt „Nächster Schritt“ und „Laut denken“.
+- **Laut denken:** Alles, was du sagst oder schreibst, kommt in **eine laufende Notiz**, die du mitwachsen siehst. Auf einer Projektseite gehört sie zum Projekt, sonst liegt sie im Eingang. „Loom, …“ ist ein Auftrag, „neue Notiz“ beginnt die nächste, „fertig“ beendet sie. Nach einer Pause hört Loom weiter zu; nach einer Minute ohne Wort geht das Mikrofon aus.
+- An jeder Quelle steht, wenn sie noch ungeprüft ist.
+- Loom antwortet immer zuerst aus deinem Wissen. Claude fragst du dazu, siehe „Claude im Gespräch (0.54.0)“.
+
+Seit 0.53.1: Solange „Laut denken“ an ist, trägt der Loom-Knopf einen Punkt, auch bei geschlossenem Gespräch. Nach drei Stunden ohne neue Zeile geht es von selbst aus. Ein Foto bei „Notiz dazu“ hängt an der Karte.
+
+## Diktieren, Daten sammeln, Sicherung (0.59.4)
+
+- **Satzzeichen beim Diktieren:** Loom setzt Punkt, Komma und Fragezeichen aus deinen Pausen und dem Satzbau. Abschalten unter Einstellungen › Loom › Sprechen.
+- **Verbesserte Wörter merken:** Verbesserst du ein diktiertes Wort, fragt Loom „Künftig so schreiben?“. Die gemerkten Wörter stehen unter Einstellungen › Loom › Sprechen.
+- **Beispiele in Daten sammeln:** Findet eine Abfrage aus einem Beispiel nichts mehr, bietet Loom an, sie wiederherzustellen.
+- **Sicherung der Einstellungen:** Alles, was du in Loom und Kobra einstellst, ist von selbst dabei, auch Schlüssel. Beim Laden geht auf Standard zurück, was beim Sichern auf Standard stand; jede Zeile lässt sich abwählen.
+
+## Tankpreise (0.59.3)
+
+**Daten sammeln auf Heute:** Jede Abfrage lässt sich als Widget zeigen (Verlauf, Zahl, Balken, Tagesgang, Tabelle), jede Sammlung lässt sich exportieren.
+
+**Recherche › Daten sammeln › Sammler › Tankpreise:** Ort eingeben oder „Wo ich bin“ antippen, Umkreis und Marke wählen, bis zu sechs Tankstellen ankreuzen. Loom holt die Preise stündlich oder alle 2 Stunden, solange es offen ist, und zeichnet jede Tankstelle als Linie (E10, E5, Diesel; Tag, 3 Tage, Woche). „Für anderen Ort kopieren“ legt eine zweite Abfrage an. Geht ohne Schlüssel je Stadt (mit Holer oder Mac-Helfer); mit kostenlosem Schlüssel von [Tankerkönig](https://onboarding.tankerkoenig.de/) auch nach Umkreis und überall mit Standort. Den Schlüssel trägst du im Fenster der Tankpreise oder unter Einstellungen › Recherche ein.
+
+## Inbox (0.58.0)
+
+„Inbox“ steht in der Leiste gleich unter Heute, am iPhone zwischen Heute und Projekte. Die Recherche liegt am iPhone jetzt unter Mehr, bei den Werkzeugen.
+
+- **Schreiben und diktieren:** Die Leiste wächst mit dem Text, bis höchstens ein Drittel der sichtbaren Höhe. „Stopp“ beendet das Diktat und lässt den Text stehen, „Speichern“ beendet und speichert. Tippst du in den Text, schreibst du von Hand weiter. Am Mac speichert Enter, Umschalt+Enter macht eine neue Zeile; am iPhone macht Return eine neue Zeile.
+- **Offen und Alle Notizen:** Offen sind Notizen ohne Projekt. Mit dem Zielkreis legst du eine ab, ⋯ zeigt alles Weitere.
+- **Schnelle Notiz:** Das Widget auf Heute ist nur noch die Leiste.
+- **Taste:** Alt+I.
+
+## Zurück und Übersicht (0.56.2)
+
+- **Zurück sagt, wohin es geht** („‹ Regal“, „‹ Heute“). Nach einem Neustart führt es in die Übersicht des Werkzeugs, zu dem die Seite gehört.
+- **Ein Werkzeug öffnet den letzten Ort darin.** Zurück führt dann in die Übersicht des Werkzeugs, noch einmal Zurück dorthin, wo du vorher warst.
+- **Lang drücken** auf Zurück oder auf ein Werkzeug führt gleich in die Übersicht (am Mac: Doppelklick auf das Werkzeug).
+- **Gespräch mit Loom:** Eine neue Karte gibt es mit „Karte: …“, „neue Karte …“ oder „mach daraus eine Karte“. „Öffne …“ geht nur hin, wenn der Titel passt, sonst zeigt Loom die besten Treffer.
+- Alles Neue trägt das Datum deiner Ortszeit, auch kurz nach Mitternacht.
+
+## Quellen und Verweise (0.56.0)
+
+**Verweise.** Gib einer Formel, einer Überschrift, einer Tabelle oder einem Bild einen Namen mit `\label{…}` und nenne ihn irgendwo im Buch:
+
+| Du schreibst | Es erscheint |
+| --- | --- |
+| `$$ m^2 = \frac{e^2}{\pi} \label{eq:masse} $$` | die Formel mit ihrer Nummer, zum Beispiel (2.3) |
+| `## Das Modell \label{sec:modell}` | die Überschrift, der Name bleibt unsichtbar |
+| `\ref{eq:masse}`, `\eqref{eq:masse}` | 2.3, (2.3) |
+| `\cref{eq:masse}`, `\cref{sec:modell}` | Gl. (2.3), Abschnitt 2.1 (in englischen Büchern Eq., Section) |
+
+- Beim Schreiben schlägt Loom nach `\ref{` die Namen des ganzen Buchs vor; `/` bietet „Formel mit Nummer“ und „Verweis“ an.
+- Vorschau, Leseansicht und PDF zeigen dieselben Nummern. In der Leseansicht springt ein Verweis zum Ziel. Ein Name, den es nicht gibt, steht als **??** da; „Als Markdown kopieren“ lässt ihn so stehen, wie du ihn geschrieben hast.
+
+**Zitierstil.** Zu Physik und APA kommen „Autor, Jahr“ und Kürzel wie [Gie12]. Du wählst ihn im Buch unter Quellen oder beim PDF; ein Buch merkt sich seinen Stil.
+
+**Quellen einlesen.** Im Buch › Quellen › „Quellen einlesen“: eine `.bib`-Datei, ein Literaturverzeichnis oder je Zeile eine DOI, arXiv-Nummer oder „Autor, Titel“. Loom schlägt jede Quelle bei Crossref, INSPIRE, arXiv und OpenAlex nach. Sicheres ist angekreuzt, bei Unsicherem wählst du. Angelegt wird erst auf den Knopf, danach zitierst du mit `[@…]`. Ohne Netz gilt, was in deiner Liste steht. Der Schlüssel aus deiner `.bib` bleibt erhalten, Band und Seiten auch. Auf einmal gehen bis zu 2000 Quellen, Loom sagt, wenn etwas übrig bleibt.
+
+**Quellen von Claude.** Claude kann Quellen vorschlagen („Quellen vorschlagen“ im Gespräch, oder `loom.py sources` aus einem Claude-Chat). Loom schlägt auch diese nach, und du kreuzt an, was stimmt. Für das Gespräch einmal den Mac-Helfer neu installieren (`cd ~/ToolLib/mac-helper && bash install.sh`).
+
+Außerdem: Legst du auf Mac und iPhone Buchseiten an, bevor abgeglichen ist, stehen danach beide im Buch, ohne Konfliktdatei.
+
+## Loom-Helfer, Teil 2 (0.55.1)
+
+Auf einer Karte stehen im Gespräch zwei neue Knöpfe. Beide gehen ohne Claude und offline.
+
+- **Davor und danach:** welche Karte liefert, was diese braucht, was aus ihr folgt und was dir noch fehlt. Loom liest das aus deinen Verknüpfungen und aus „Braucht“ und „Liefert“ der Karten. Was nur nach den Wörtern passt, steht als „passt vermutlich“ da; verknüpft wird erst, wenn du tippst.
+- **Gemeinsam durchgehen:** Loom nimmt die Karte und ihre Nachbarn und fragt, wie du herangehen würdest. Du schreibst oder sprichst deine Überlegung, dann steht die Karte daneben, mit deinen Notizen dazu. Es gibt keine Noten, auch die Karte kann falsch sein. Deine Überlegung kannst du als Notiz an die Karte hängen oder mit Claude vergleichen. „weiter“ nimmt die nächste Karte, „genug“ hört auf. Fragen und Aufträge gehen dazwischen wie immer.
+- **Nichts gefunden?** „Im nLab nachsehen“ sucht unter den Seitentiteln, deine Frage bleibt dabei auf dem Gerät. Dazu Recherche und Claude.
+- **Bilder an Claude:** „Bild dazu“ im Fenster „Claude fragen“, bis zu vier, verkleinert und nicht im Wissen abgelegt. Bilder auf den Karten gehen nur mit, wenn du es ankreuzt. Dafür den Mac-Helfer einmal neu installieren.
+- **Claude von selbst:** nur noch bei einer klaren Frage, mit Fragewort am Anfang und Fragezeichen am Ende. Bei allem anderen steht der Knopf „Claude fragen“ da.
+- **Vorschlag auf Heute:** Passen zwei Karten deines Fokus-Projekts zusammen und sind nicht verknüpft, sagt Loom es mit Grund.
+
+## Das Netz im Nebel (0.55.0)
+
+„Netz“ in der Leiste zeigt dein Wissen als Karte aus Blasen: Bereiche, darin Themen, darin Karten. Von weitem siehst du nur Namen.
+
+- **Hineingehen:** Tippe eine Wolke an oder zoome hinein (Mausrad, zwei Finger, +). Kommst du einer Karte nahe, löst sich der Nebel darin und der Inhalt steht da, mit Formeln, zum Scrollen. Offen ist immer nur eine: die gewählte, die, in die du hineinzoomst, oder die in der Mitte.
+- **Verbindungen:** zeigt, womit die Karte verknüpft ist. Ein Tipp fliegt hin. Verweise im Text tun dasselbe. „Öffnen“ oder ein Doppeltipp führt auf die Seite der Karte.
+- **Heraus:** über den Pfad oben links, −, das Viereck (alles) oder Esc. Ein Tipp neben eine Blase tut nichts.
+- **Anordnung:** Verknüpftes liegt nah beieinander. Sie ist auf allen Geräten gleich und bleibt, wenn Karten dazukommen. „Neu anordnen“ würfelt neu und schreibt das in `net/net.json`; Rückgängig geht.
+- **Linien:** Knopf oben rechts, das bisherige Netz in 3D mit allen Verbindungen, Ansichten und „Verknüpfen“. Für ein Projekt und aus dem Archiv öffnet es sich weiter so.
+
+## Claude im Gespräch (0.54.0)
+
+Einmal im Terminal, damit der neue Helfer läuft: `cd ~/ToolLib/mac-helper && bash install.sh`. Claude läuft über Claude Code auf deinem Mac mit deiner eigenen Anmeldung; einen Schlüssel braucht es nicht.
+
+- **Fragen:** „Claude“ über dem Feld oder „Claude fragen“ unter einer Antwort. Vor dem Senden steht da, was an Claude (Anthropic) mitgeht; jede Karte kannst du abwählen. Eigene Notizen sind nicht angekreuzt, außer du fragst auf der Notiz selbst; antwortet Claude von selbst, geht nie eine Notiz mit.
+- **Modell:** Loom schlägt nach dem Auftrag vor: Haiku (klein), Sonnet (normal), Opus (Beweise, Rechnungen, Umbauten). Du kannst es bei jeder Frage ändern.
+- **Erkennbar:** Antworten tragen „KI“ und das Modell. Quellen sagen „nachgesehen“ oder „aus dem Gedächtnis, ungeprüft“; was Claude nicht sicher weiß, steht unter „Unsicher“.
+- **Vorschläge:** Karten, Rechnungen, Notizen, Schritte, Gruppen, Untergruppen, rote Fäden (auch zusammenführen und mit Dokument), Verknüpfungen und Abfragen für „Daten sammeln“. Angelegt wird erst, was du annimmst, gekennzeichnet als von Claude und ungeprüft. Rückgängig geht, solange du es danach nicht geändert hast.
+- **Aus einem Claude-Chat:** `loom.py propose` legt Vorschläge ab; Loom zeigt sie auf Heute.

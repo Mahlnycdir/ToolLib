@@ -7,6 +7,7 @@
 // Expressions: + − * / ^, brackets, 2x and 3(x+1), pi, e, sin cos tan asin acos atan sinh cosh tanh exp log ln log10
 // log2 sqrt abs floor ceil sign min max pow and heaviside. No code runs: the expression is read, not evaluated as JS.
 import { h } from '../services/ui.js';
+import { readout } from './chart-touch.js';
 
 // ------------------------------------------------------------------ reading an expression
 const FN = {
@@ -138,6 +139,7 @@ function splitTop(s) {
 }
 
 // ------------------------------------------------------------------ drawing
+const PLOT_COLOURS = ['#1f63e0', '#e8740c', '#15803d', '#be185d', '#7c3aed', '#0f766e'];   // .plot-c0 … .plot-c5
 const N = 600;
 function niceStep(span, n = 6) {
   const raw = span / n;
@@ -230,5 +232,22 @@ export function renderPlot(text) {
   if (spec.xlabel) { const tx = svg('text', { x: W - R, y: H - 6, 'text-anchor': 'end', class: 'plot-label' }); tx.textContent = spec.xlabel; root.append(tx); }
   if (spec.ylabel) { const ty = svg('text', { x: 12, y: T + 10, class: 'plot-label' }); ty.textContent = spec.ylabel; root.append(ty); }
   const legend = data.length > 1 ? h('ul', { class: 'plot-legend small' }, ...spec.curves.map((c, k) => h('li', {}, h('span', { class: `plot-key plot-c${k % 6}` }), h('code', { text: c.label })))) : null;
-  return h('figure', { class: 'plot' }, root, legend);
+  const fig = h('figure', { class: 'plot' }, root, legend);
+  // y = f(x): every curve at the x under the finger; x, y = …(t): the nearest point of a curve
+  const seen = ([x, y]) => Number.isFinite(x) && Number.isFinite(y) && x >= x0 && x <= x1 && y >= y0 && y <= y1;
+  const name = (k) => (data.length > 1 ? spec.curves[k].label : '');
+  const colour = (k) => PLOT_COLOURS[k % 6];
+  const near = (px, py) => {
+    const fns = spec.curves.map((c, k) => k).filter((k) => spec.curves[k].kind === 'fn');
+    if (fns.length) {
+      const i = Math.min(N, Math.max(0, Math.round(((px - L) / (W - L - R) * (x1 - x0) + x0 - spec.x[0]) / (spec.x[1] - spec.x[0]) * N)));
+      const x = data[fns[0]][i][0];
+      return { x: sx(x), top: T, bottom: H - B, label: `${spec.xlabel} = ${fmt(+x.toPrecision(4))}`, items: fns.map((k) => { const p = data[k][i]; return { x: sx(x), y: seen(p) ? sy(p[1]) : null, name: name(k), value: Number.isFinite(p[1]) ? fmt(p[1]) : '–', colour: colour(k) }; }) };
+    }
+    let best = null;
+    data.forEach((pts, k) => { for (const p of pts) if (seen(p)) { const d = Math.hypot(sx(p[0]) - px, sy(p[1]) - py); if (!best || d < best.d) best = { d, p, k }; } });
+    return best && { x: null, label: '', items: [{ x: sx(best.p[0]), y: sy(best.p[1]), name: name(best.k), value: `(${fmt(best.p[0])}, ${fmt(best.p[1])})`, colour: colour(best.k) }] };
+  };
+  readout(root, fig, near);
+  return fig;
 }

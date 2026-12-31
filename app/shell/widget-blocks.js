@@ -7,6 +7,10 @@
 //   blockTitle(cfg), BLOCK_ICON, blockChoices()  for heads and the "Add a widget" menu
 //
 // For Python readers: one small function per kind, picked from a dict (BODY[kind]), like a dispatch table.
+import { follow } from '../services/follow.js';
+import { keepText } from '../services/drafts.js';
+import { cleanPart } from '../services/md-parts.js';
+import { draftLine, setField, showSaved } from './draft-line.js';
 import { h, modal, debounce } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
@@ -14,23 +18,23 @@ import { READY, paintAccent } from './modules.js';
 import { nodeByPath, searchNodes, onNodesChange } from '../services/search.js';
 import { BLOCKS, checkItems, checkText, cleanConfig } from '../services/widget-store.js';
 import { nodeHref, nodeTitle, typeLabel, typeTile } from './node-view.js';
-import { renderMarkdown } from './markdown.js';
+import { renderMarkdown, setTask } from './markdown.js';
 import { pickNode } from './link-ui.js';
 import { miniNet } from './net-view.js';
-import { dataBlockBody } from './collect-view.js';
 import { queryNow } from '../services/collect.js';
+import { dataBlockBody, editData } from './data-widget.js';
 import { buildBlockBody } from './workshop-view.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 export const BLOCK_ICON = { link: 'link', search: 'search', note: 'edit', check: 'check', net: 'net', countdown: 'target', data: 'vars', build: 'hammer' };
-export const blockTitle = (cfg) => cfg.title || t(`block.${cfg.kind}`);
-export const blockChoices = () => BLOCKS.filter((k) => k !== 'data' && k !== 'build').map((k) => ({ value: `block:${k}`, label: t(`block.${k}`), icon: BLOCK_ICON[k], detail: t(`block.${k}.hint`) }));
+export const blockTitle = (cfg) => cfg.title || (cfg.kind === 'data' && queryNow(cfg.query)?.title) || t(`block.${cfg.kind}`);
+export const blockChoices = () => BLOCKS.filter((k) => k !== 'build').map((k) => ({ value: `block:${k}`, label: t(`block.${k}`), icon: BLOCK_ICON[k], detail: t(`block.${k}.hint`) }));
 // a search typed in a link tile opens the command bar with it (shell.js listens)
 export const searchFor = (q) => window.dispatchEvent(new CustomEvent('toollib:search', { detail: String(q) }));
 const days = (date) => Math.round((new Date(`${date}T00:00:00`) - new Date(new Date().toDateString())) / 864e5);
 
 const BODY = {
-  // 0.35.0: the table of a query from "Daten sammeln" (collect-view.js)
+  // a query from "Daten sammeln": a line, a number, bars, a usual day or a table (0.60.0, data-widget.js)
   data(cfg, api) { return dataBlockBody(cfg, api); },
   build(cfg) { return buildBlockBody(cfg); },   // 0.40
   // tiles to a tool, a node or a project, or a search
@@ -66,41 +70,56 @@ const BODY = {
         : h('p', { class: 'muted small', text: cfg.q ? t('block.search.none', { q: cfg.q }) : t('block.search.empty') }));
     };
     draw();
-    const stop = onNodesChange(() => { if (!box.isConnected) { stop(); return; } draw(); });
+    follow(onNodesChange, box, () => { draw(); });
     return box;
   },
 
   // a few lines of Markdown: shown as text, a tap edits them
   note(cfg, api) {
     const box = h('div', { class: 'block-note' });
-    let text = cfg.content || '';
+    let field = null;
+    const own = keepText({ key: api.draftKey, file: cfg.content || '', clean: cleanPart, store: (v, base) => api.saveContent(v, base), set: (v) => { text = v; if (field?.isConnected) setField(field, v); else view(); } });
+    let text = own.text;
+    const back = own.restored ? draftLine(() => own.discard()) : null;
+    const show = (...els) => box.replaceChildren(...(back?.isConnected || (back && !box.firstChild) ? [back] : []), ...els);
+    // 0.56.4: a tap on a box ticks it here too, as in a note
+    const onTask = (line, done) => { text = setTask(text, line, done); own.input(text); view(); own.save(); };
     const view = () => {
-      const shown = text.trim() ? renderMarkdown(text) : h('p', { class: 'muted small', text: t('block.note.empty') });
+      const shown = text.trim() ? renderMarkdown(text, { onTask }) : h('p', { class: 'muted small', text: t('block.note.empty') });
       const edit = h('button', { type: 'button', class: 'block-note-view', title: t('block.note.edit'), 'aria-label': t('block.note.edit') }, shown);
       edit.addEventListener('click', (e) => { if (!e.target.closest('a')) write(); });
-      box.replaceChildren(edit);
+      show(edit);
     };
     const write = () => {
       const area = h('textarea', { class: 'field block-note-text', rows: String(Math.min(14, Math.max(4, text.split('\n').length + 1))), 'aria-label': t('block.note'), placeholder: t('block.note.placeholder') });
       area.value = text;
       const saved = h('span', { class: 'muted small' });
-      const save = async () => { if (area.value === text) return; text = area.value; try { await api.saveContent(text); saved.textContent = t('research.saved'); } catch { saved.textContent = t('research.saveFailed'); } };
+      const save = async () => showSaved(saved, await own.save());
       const later = debounce(save, 1200);
-      area.addEventListener('input', () => { saved.textContent = ''; later(); });
-      area.addEventListener('blur', async () => { later.cancel?.(); await save(); view(); });
+      area.addEventListener('input', () => { text = area.value; own.input(text); saved.textContent = ''; later(); });
+      area.addEventListener('blur', async () => { later.cancel?.(); await save(); field = null; view(); });
       area.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); area.blur(); } });
-      box.replaceChildren(area, saved);
+      field = area;
+      show(area, saved);
       area.focus();
     };
     view();
+    if (own.restored) own.save();
     return box;
   },
 
   // a checklist: tick, take away, add
   check(cfg, api) {
-    let items = checkItems(cfg.content || '');
     const list = h('ul', { class: 'steps-list block-check' });
-    const store = () => api.saveContent(checkText(items));
+    // 0.56.5: the list is kept like a text you write (drafts.js). Every tap is safe at once, also when the app closes in
+    // the next moment; drawn anew while a tap is still being saved, the list goes on from what you see; and what another
+    // window or device changed meanwhile is merged in.
+    const tidy = (s) => checkText(checkItems(s));
+    const own = keepText({ key: api.draftKey, file: tidy(cfg.content || ''), clean: tidy,
+      store: async (v, base) => { const r = await api.saveContent(v, base); const text = tidy(r.text); return { ...r, text, merged: text !== tidy(v) }; },
+      set: (v) => { items = checkItems(v); draw(); } });
+    let items = checkItems(own.text);
+    const store = () => { own.input(checkText(items)); own.save(); };
     const draw = () => {
       list.replaceChildren(...items.map((it, i) => {
         const box = h('input', { type: 'checkbox', checked: it.done ? true : null, 'aria-label': it.text });
@@ -111,6 +130,7 @@ const BODY = {
       }));
     };
     draw();
+    if (own.restored) own.save();
     const input = h('input', { class: 'field step-input', type: 'text', placeholder: t('block.check.add'), 'aria-label': t('block.check.add'), enterkeyhint: 'done' });
     input.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || !input.value.trim()) return;
@@ -149,6 +169,7 @@ export const blockHasContent = (cfg) => !!String(cfg.content || '').trim();
 const field = (id, label, input) => h('label', { class: 'set-field', for: id }, h('span', { class: 'field-label', text: label }), input);
 
 export async function editBlock(cfg0) {
+  if (cfg0.kind === 'data') return editData(cfg0);   // 0.60.0: a window of its own, with a preview
   const cfg = { ...cleanConfig(cfg0) };
   const title = h('input', { class: 'field', id: 'block-title', type: 'text', value: cfg.title, placeholder: t(`block.${cfg.kind}`), maxlength: '80' });
   const parts = [field('block-title', t('block.title'), title)];
@@ -161,9 +182,6 @@ export async function editBlock(cfg0) {
   } else if (cfg.kind === 'build') {
     const d = cfg.build ? nodeByPath(cfg.build) : null;
     parts.push(h('p', { class: 'muted small', text: d ? t('ws.block.of', { title: d.title }) : t('ws.block.gone') }));
-  } else if (cfg.kind === 'data') {
-    const d = queryNow(cfg.query);
-    parts.push(h('p', { class: 'muted small', text: d ? t('collect.block.of', { title: d.title }) : t('collect.block.gone') }));
   } else if (cfg.kind === 'countdown') {
     const date = h('input', { class: 'field', id: 'block-date', type: 'date', value: cfg.date });
     const what = h('input', { class: 'field', id: 'block-what', type: 'text', value: cfg.what, placeholder: t('due.whatHint') });

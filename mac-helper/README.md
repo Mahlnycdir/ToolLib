@@ -40,6 +40,8 @@ Während eines Durchgangs hält er den Mac wach (`caffeinate`; zugeklappt ohne N
 2. Auf dem iPhone: **Einstellungen › Profil geladen › Installieren**, dann **Einstellungen › Allgemein › Info › Zertifikatsvertrauenseinstellungen** und „Toollib Helper CA“ einschalten.
 3. In Toollib auf dem iPhone als Adresse eine der Zeilen „Vom iPhone zu Hause“ aus `helper.py info` eintragen, meist `https://<name-des-macs>.local:8413`, dazu denselben Token.
 
+Eine Zertifikatswarnung im Browser nur wegzutippen reicht nicht: Das gilt höchstens für das eine Zertifikat, Schritt 2 gilt für alle, die der Helfer später ausstellt. Hat Loom ihn einmal erreicht, findet es ihn auch über seine anderen Namen und Adressen. Klemmt es: `grep "does not trust" ~/.toollib-helper/helper.log` zeigt, ob ein Gerät dem Zertifikat nicht traut; Anfragen vom iPhone stehen dort mit `from another device`.
+
 Das Zertifikat taugt nur für Namen und Adressen in deinem Heimnetz (`localhost`, `*.local`, `*.fritz.box`, private Adressen); für fremde Websites kann es nichts bestätigen, selbst wenn jemand die Datei hätte.
 
 ## Befehle
@@ -157,3 +159,13 @@ Karten, Quellen. Mit „Im Projektordner arbeiten“ darf Claude Dateien in eine
 - mit offenem Ordner nur Websuche, keine Seiten öffnen (nichts aus dem Repo soll über eine Adresse hinausgehen);
 - der Helfer merkt sich vorher, was schon geändert war, und zeigt danach, welche Dateien Claude geändert hat. Prüfe
   mit `git diff`, committe selbst.
+
+### Fragen aus dem Gespräch (Loom 0.54)
+
+„Claude fragen“ schickt deine Frage, die im Blatt aufgeführten Karten und Namen aus deinem Wissen (Themen, Gruppen, rote Fäden, verknüpfte Karten). Claude antwortet und macht Vorschläge; schreiben kann es nichts, das tut Loom, wenn du annimmst. Eine Frage dauert höchstens 7 Minuten und wartet nicht auf einen laufenden Schritt. Das Modell (Haiku, Sonnet, Opus) kommt aus Loom.
+
+Nach einer neuen Version von ToolLib: `cd ~/ToolLib/mac-helper && bash install.sh`, sonst läuft der alte Helfer weiter.
+
+**Quellen (Loom 0.56.0):** Claude kann Paper und Bücher als Quellen vorschlagen. Loom schlägt sie selbst nach, du kreuzt an. Dafür den Helfer einmal neu installieren.
+
+**Bilder (Loom 0.55.1):** Bis zu vier Bilder können mitgehen, nur die, die du im Blatt ausgewählt hast (eigene Fotos, oder „die Bilder auf den Karten“). Loom verkleinert sie vorher auf höchstens 1600 Pixel. Die Kopien der Karten und Bilder im Ordner des Auftrags löscht der Helfer nach 30 Tagen, Frage und Antwort bleiben (0.56.1). Der Helfer legt sie im Ordner des Auftrags unter `input/images/` ab und nimmt nur echte Bilddateien an. Dafür den Helfer einmal neu installieren (`bash install.sh`); ein älterer bekommt keine Bilder, Loom sagt es dir dann.

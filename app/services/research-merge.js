@@ -9,10 +9,25 @@
 // with a shared author), with the versions of all of them.
 
 // ------------------------------------------------------------------ identifiers
+// 0.56.1: also out of an address (its %2F, "?utm=…", "/full" and "#…" are not part of it), the old ones of Wiley with
+// <225::AID-ANDP225> in them, and only the first of several behind each other.
 export function normDoi(s) {
   if (!s) return '';
-  const m = String(s).trim().match(/10\.\d{4,9}\/[^\s"<>]+/i);
-  return m ? m[0].replace(/[.,;)\]]+$/, '').toLowerCase() : '';
+  let word = String(s).trim().split(/\s+/).find((w) => /10\.\d{4,9}(?:\/|%2F)[^\s"<>]/i.test(w));
+  if (!word) return '';
+  const address = /https?:\/\/|^[<([]*(?:dx\.)?doi\.org\//i.test(word.slice(0, word.search(/10\.\d{4,9}(?:\/|%2F)/i)));
+  if (address) {
+    const at = word.search(/10\.\d{4,9}(?:\/|%2F)/i);
+    word = word.slice(at).replace(word[at - 1] === '=' ? /[?#&].*$/ : /[?#].*$/, '');
+  }
+  if (address || /10\.\d{4,9}%2F/i.test(word)) { try { word = decodeURIComponent(word); } catch { /* as it is */ } }
+  if (address) word = word.replace(/\/(?:full|abstract|e?pdf|fulltext|meta)\/?$/i, '').replace(/\.pdf$/i, '');
+  const m = word.replace(/[,;](?=(?:https?:\/\/\S*?|doi:)?10\.\d{4,9}(?:\/|%2F)).*$/i, '').match(/10\.\d{4,9}\/[^\s"<>]+(?:<[\w.-]+::[^\s"<>]+>[^\s"<>]*)?/i);
+  if (!m) return '';
+  let d = m[0];
+  // a bracket at the end belongs to it only when it opened in it (0.56.0): 10.1000/a(1), but "(see 10.1000/a)"
+  while (/[.,;)\]]$/.test(d) && !(d.endsWith(')') && d.split('(').length >= d.split(')').length)) d = d.slice(0, -1);
+  return d.toLowerCase();
 }
 
 // arXiv ids without the version: 1810.04414, hep-th/9301001.
@@ -35,6 +50,14 @@ export function splitDoi(doi) {
   return m ? { doi: '', arxiv: normArxiv(m[1]) } : { doi: d, arxiv: '' };
 }
 
+// The addresses of PubMed and PubMed Central name their work too (0.56.1).
+function pubmedFromUrl(s) {
+  const pmc = s.match(/^https?:\/\/(?:[\w-]+\.)*(?:ncbi\.nlm\.nih\.gov\/pmc\/articles|pmc\.ncbi\.nlm\.nih\.gov\/articles|europepmc\.org\/(?:article|abstract)\/PMC)\/(PMC\d{4,9})\b/i);
+  if (pmc) return { kind: 'pmcid', value: pmc[1].toUpperCase() };
+  const pm = s.match(/^https?:\/\/(?:pubmed\.ncbi\.nlm\.nih\.gov|(?:www\.)?ncbi\.nlm\.nih\.gov\/pubmed|(?:www\.)?europepmc\.org\/(?:article|abstract)\/MED)\/(\d{4,9})(?:[/?#]|$)/i);
+  return pm ? { kind: 'pmid', value: pm[1] } : null;
+}
+
 export const normPmcid = (s) => { const m = String(s || '').match(/pmc\d+/i); return m ? m[0].toUpperCase() : ''; };
 export const normPmid = (s) => { const m = String(s || '').match(/\d{4,9}/); return m ? m[0] : ''; };
 
@@ -46,9 +69,11 @@ export function parseQuery(raw) {
     const s = splitDoi(doi);
     return s.arxiv ? { kind: 'arxiv', value: s.arxiv, text: q } : { kind: 'doi', value: doi, text: q };
   }
-  if (/^(arxiv:\s*)?\d{4}\.\d{4,5}(v\d+)?$/i.test(q) || /^(arxiv:\s*)?[a-z-]+(\.[a-z]{2})?\/\d{7}(v\d+)?$/i.test(q) || /arxiv\.org\/(abs|pdf)\//i.test(q)) {
+  if (/^(arxiv:\s*)?\d{4}\.\d{4,5}(v\d+)?$/i.test(q) || /^(arxiv:\s*)?[a-z-]+(\.[a-z]{2})?\/\d{7}(v\d+)?$/i.test(q) || /arxiv\.org\/(abs|pdf|html)\//i.test(q)) {
     return { kind: 'arxiv', value: normArxiv(arxivFromUrl(q) || q), text: q };
   }
+  const pub = pubmedFromUrl(q);
+  if (pub) return { ...pub, text: q };
   if (/^pmc\d{4,9}$/i.test(q)) return { kind: 'pmcid', value: normPmcid(q), text: q };
   if (/^pmid:?\s*\d{4,9}$/i.test(q)) return { kind: 'pmid', value: normPmid(q), text: q };
   const isbn = q.replace(/^isbn:?\s*/i, '').replace(/[\s-]/g, '');
@@ -57,11 +82,19 @@ export function parseQuery(raw) {
 }
 
 // ------------------------------------------------------------------ text
+// Letters that no accent mark explains, as plain ones: "Ørsted" and "Orsted", "Łukasz" and "Lukasz" are the same name.
+const PLAIN = { ß: 'ss', ø: 'o', Ø: 'O', ł: 'l', Ł: 'L', đ: 'd', Đ: 'D', ð: 'd', Ð: 'D', þ: 'th', Þ: 'Th', æ: 'ae', Æ: 'Ae', œ: 'oe', Œ: 'Oe', ı: 'i', ȷ: 'j' };
+export const plainLetters = (s) => String(s ?? '').replace(/[ßøØłŁđĐðÐþÞæÆœŒıȷ]/g, (c) => PLAIN[c]);
+const GREEK = { α: 'alpha', β: 'beta', γ: 'gamma', δ: 'delta', ε: 'epsilon', ϵ: 'epsilon', ζ: 'zeta', η: 'eta', θ: 'theta', ϑ: 'theta', ι: 'iota', κ: 'kappa', λ: 'lambda', μ: 'mu', ν: 'nu', ξ: 'xi', π: 'pi', ρ: 'rho', σ: 'sigma', τ: 'tau', υ: 'upsilon', φ: 'phi', ϕ: 'phi', χ: 'chi', ψ: 'psi', ω: 'omega' };
+// 0.56.1: every script keeps its letters (before, only a to z: all Russian titles were one and the same, an empty one);
+// a single Greek letter is a symbol ("β decay" = "$\\beta$ decay").
 export function normText(s) {
-  return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss')
+  return plainLetters(String(s || '').toLowerCase()).normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC')
     .replace(/\$[^$]*\$/g, (m) => m.replace(/[\\{}^_$]/g, ' '))
-    .replace(/[^a-z0-9]+/g, ' ').trim();
+    .replace(/(?<![\u0370-\u03ff])[\u03b1-\u03c9\u03d1\u03d5\u03f5](?![\u0370-\u03ff])/g, (c) => (GREEK[c] ? ` ${GREEK[c]} ` : c))
+    .replace(/[^\p{L}\p{M}\p{Nd}]+/gu, ' ').trim();
 }
+const SAME = 0.86;   // how much of the words of two titles must agree
 const STOP = new Set(['a', 'an', 'the', 'of', 'in', 'on', 'and', 'for', 'to', 'with', 'at', 'by', 'from', 'der', 'die', 'das', 'und', 'im', 'zur', 'zum', 'von', 'ein', 'eine', 'einer']);
 export const titleTokens = (s) => normText(s).split(' ').filter((w) => w && !STOP.has(w));
 
@@ -74,28 +107,48 @@ function jaccard(a, b) {
   return both / (A.size + B.size - both);
 }
 
+export const similar = jaccard;
 // Family names, for comparing authors across sources that write names differently ("S. Coleman", "Coleman S").
 function nameTokens(authors) {
   const out = new Set();
-  for (const a of (authors || []).slice(0, 4)) for (const w of normText(a).split(' ')) if (w.length >= 3) out.add(w);
+  for (const a of (authors || []).slice(0, 4)) for (const w of normText(a).split(' ')) if (w.length >= (/[a-z]/.test(w) ? 3 : 2)) out.add(w);
   return out;
 }
-function shareAuthor(a, b) {
+export function shareAuthor(a, b) {
   const A = nameTokens(a);
   for (const w of nameTokens(b)) if (A.has(w)) return true;
   return false;
 }
 
-// Do two records describe the same work although no identifier connects them?
-export function sameWork(a, b) {
+// One letter wrong, missing or too many ("aome" for "some")? Only words of four letters or more, without digits.
+function slip(a, b) {
+  if (a.length < 4 || b.length < 4 || Math.abs(a.length - b.length) > 1 || /\d/.test(a + b)) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  let j = 0;
+  while (j < Math.min(a.length, b.length) - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+  return Math.max(a.length, b.length) - i - j <= 1;
+}
+// The same title but for one mistyped word. That could also be another work ("phonons", "photons"), so everything else
+// has to fit: the same authors, the years, and not two different DOIs.
+function mistyped(a, b, ta, tb) {
+  if (ta.length !== tb.length || ta.length < 5 || (a.ids.doi && b.ids.doi && a.ids.doi !== b.ids.doi)) return false;
+  const off = ta.map((x, i) => [x, tb[i]]).filter(([x, y]) => x !== y);
+  if (off.length !== 1 || !slip(...off[0]) || (a.year && b.year && Math.abs(a.year - b.year) > 2)) return false;
+  const [A, B] = [nameTokens(a.authors), nameTokens(b.authors)].sort((x, y) => x.size - y.size);
+  return A.size > 0 && [...A].every((w) => B.has(w));
+}
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;   // written without spaces
+
+// Do two records describe the same work although no identifier connects them? (ta, tb: their title words, if known)
+export function sameWork(a, b, ta = titleTokens(a.title), tb = titleTokens(b.title)) {
   if (a.ids.arxiv && b.ids.arxiv && a.ids.arxiv !== b.ids.arxiv) return false;
   if (a.ids.pmid && b.ids.pmid && a.ids.pmid !== b.ids.pmid) return false;
-  const ta = titleTokens(a.title);
-  const tb = titleTokens(b.title);
-  if (ta.length < 2 || tb.length < 2) return false;
+  if ((a.ids.nlab || '') !== (b.ids.nlab || '')) return false;   // a page of the nLab is no copy of a paper with its title
   const exact = ta.join(' ') === tb.join(' ');
+  if ((ta.length < 2 || tb.length < 2) && !(exact && ta.length && ta[0].length >= 4 && CJK.test(ta[0]))) return false;
   const sim = exact ? 1 : jaccard(ta, tb);
-  if (sim < 0.86) return false;
+  if (sim < SAME) return mistyped(a, b, ta, tb);
   const years = a.year && b.year ? Math.abs(a.year - b.year) : 0;
   if (years > 4) return false;
   if (a.authors?.length && b.authors?.length) return shareAuthor(a.authors, b.authors);
@@ -143,7 +196,7 @@ export function orderVersions(list) {
 
 // ------------------------------------------------------------------ merging
 const ID_KEYS = ['doi', 'arxiv', 'pmid', 'pmcid'];
-const TRUST = ['crossref', 'openalex', 'europepmc', 'doaj', 'doab', 's2', 'arxiv'];   // whose title and venue count
+const TRUST = ['crossref', 'openalex', 'inspire', 'europepmc', 'doaj', 'doab', 's2', 'arxiv'];   // whose title and venue count
 const trust = (s) => { const i = TRUST.indexOf(s); return i < 0 ? TRUST.length : i; };
 
 export function mergeRecords(records) {
@@ -160,13 +213,23 @@ export function mergeRecords(records) {
       else seen.set(key, i);
     }
   });
-  for (let i = 0; i < records.length; i++) {
-    for (let j = i + 1; j < records.length; j++) {
-      if (find(i) !== find(j) && sameWork(records[i], records[j])) union(i, j);
+  // By title: not every pair (2000 hits took 20 seconds). Two titles that agree enough share one of their rarest words,
+  // so only those are compared (0.56.1; "prefix filtering").
+  const tokens = records.map((r) => titleTokens(r.title));
+  const often = new Map();
+  for (const l of tokens) for (const w of new Set(l)) often.set(w, (often.get(w) || 0) + 1);
+  const holds = new Map();   // rare word → the records before that have it among their rarest
+  tokens.forEach((l, i) => {
+    const own = [...new Set(l)].sort((a, b) => often.get(a) - often.get(b) || (a < b ? -1 : 1));
+    const near = new Set();
+    for (const w of own.slice(0, Math.max(2, own.length - Math.ceil(SAME * own.length) + 1))) {
+      const at = holds.get(w);
+      if (at) { for (const j of at) near.add(j); at.push(i); } else holds.set(w, [i]);
     }
-  }
+    for (const j of near) if (find(i) !== find(j) && sameWork(records[j], records[i], tokens[j], l)) union(i, j);
+  });
   const groups = new Map();
-  records.forEach((r, i) => { const g = find(i); groups.set(g, [...(groups.get(g) || []), r]); });
+  records.forEach((r, i) => { const g = find(i); if (groups.has(g)) groups.get(g).push(r); else groups.set(g, [r]); });
   return [...groups.values()].map(combine);
 }
 
@@ -179,6 +242,7 @@ function combine(group) {
     else if (v && !ids[k]) ids[k] = v;
   }
   const published = sorted.find((r) => r.source !== 'arxiv' && r.venue);
+  const placed = (published?.volume ? published : null) || sorted.find((r) => r.volume) || published;
   const ranks = {};
   for (const r of group) if (ranks[r.source] == null || r.rank < ranks[r.source]) ranks[r.source] = r.rank;
   const abstract = group.map((r) => r.abstract || '').sort((a, b) => b.length - a.length)[0] || '';
@@ -187,11 +251,13 @@ function combine(group) {
   const versions = orderVersions(group.flatMap((r) => (r.versions || []).map((v) => ({ ...v, via: [r.source] }))));
   const type = pick((r) => (r.type && r.type !== 'other' && r.type !== 'preprint' ? r.type : null)) || pick((r) => r.type) || 'other';
   return {
-    key: ids.doi ? `doi:${ids.doi}` : ids.arxiv ? `arxiv:${ids.arxiv}` : ids.pmid ? `pmid:${ids.pmid}` : `t:${titleTokens(sorted[0].title).join('-')}`,
+    key: ids.doi ? `doi:${ids.doi}` : ids.arxiv ? `arxiv:${ids.arxiv}` : ids.pmid ? `pmid:${ids.pmid}` : ids.nlab ? `nlab:${ids.nlab}` : `t:${titleTokens(sorted[0].title).join('-')}`,
     title: pick((r) => r.title) || '',
     authors,
     year: published?.year || (years.length ? Math.min(...years) : null),
     venue: published?.venue || '',
+    volume: placed?.volume || '',
+    pages: placed?.pages || '',
     type,
     abstract,
     cited: Math.max(0, ...group.map((r) => r.cited || 0)),
@@ -201,6 +267,7 @@ function combine(group) {
     sources: [...new Set(group.map((r) => r.source))],
     ranks,
     records: group.length,
+    ...(group.some((r) => r.retracted) ? { retracted: true } : {}),   // withdrawn, as OpenAlex knows it (0.56.1)
   };
 }
 
@@ -215,7 +282,7 @@ export function absorb(work, records) {
   const versions = orderVersions([...work.versions, ...fits.flatMap((r) => (r.versions || []).map((v) => ({ ...v, via: [r.source] })))]);
   const abstract = [work.abstract, ...fits.map((r) => r.abstract || '')].sort((a, b) => b.length - a.length)[0];
   const sources = [...new Set([...work.sources, ...fits.map((r) => r.source)])];
-  return { work: { ...work, ids, versions, free: versions.some((v) => v.free), abstract, sources, cited: Math.max(work.cited, ...fits.map((r) => r.cited || 0)) }, added: versions.length - before };
+  return { work: { ...work, ...(fits.some((r) => r.retracted) ? { retracted: true } : {}), ids, versions, free: versions.some((v) => v.free), abstract, sources, cited: Math.max(work.cited, ...fits.map((r) => r.cited || 0)) }, added: versions.length - before };
 }
 
 // ------------------------------------------------------------------ ranking

@@ -1,7 +1,7 @@
 // Reads knowledge nodes: front matter (YAML between --- lines), language blocks (::: en / ::: de),
 // code blocks and sources. Nothing here touches the page; the node view and the search build on it.
 import { parseYaml, JSON_SCHEMA } from '../../vendor/search.js';
-import { KNOWLEDGE, basename, exists, listTree, readText, removeFile, writeFile } from './storage.js';
+import { KNOWLEDGE, basename, editFile, exists, listTree, readText, removeFile, writeFile } from './storage.js';
 import { choicesOf, plainSpots } from './choices.js';
 
 // ------------------------------------------------------------------ parsing
@@ -169,9 +169,9 @@ export function citesOf(node) {
   const prose = String(node.body).split(/^```/m).filter((_, i) => i % 2 === 0).join('\n');
   for (const m of prose.matchAll(/\[@([^\]\n]+)\]/g)) {
     for (const part of m[1].split(';')) {
-      // 0.37.3: the whole part is a name (as in parseCite) or an address kept whole; "[@https://…]" counted "https"
-      // as a cited work and stood as "named, not in your knowledge" beside the page
-      const x = part.trim().match(/^@?(https?:\/\/[^\s,]+|[\w.-]+)\s*(?:,\s*.+)?$/);
+      // the whole part is a name; an address ("[@https://…]") is no source in the text and the PDF, so not here either
+      // (0.56.1: the list of sources counted it as number 1)
+      const x = part.trim().match(/^@?([\w.-]+)\s*(?:,\s*.+)?$/);
       if (x) out.add(x[1]);
     }
   }
@@ -180,7 +180,7 @@ export function citesOf(node) {
 
 // The steps of a project: the "- [ ] …" lines under "## Next", with their lights (0.28.0: "[!]" next, "[>]" handed
 // in / waiting, "[x]" done). { open (not done), done, wait, red, next (the first red one, else the first open one),
-// list: [{ text, status }] }, so Start can show every project's steps without reading its file.
+// list: [{ text, status, due, subs }] }, so Start can show every project's steps without reading its file.
 const STEP_STATUS_OF = { ' ': 'open', '!': 'next', '>': 'wait', x: 'done', X: 'done' };
 // 0.48.0.1 (ENTE 11.12.: "das Projekt bekommt eine Deadline, sowie die Steps … jede Deadline nach Setzen editieren"): a
 // step's deadline stands at the end of its line as "📅 2026-12-20" (as Obsidian's tasks write it); the text shows without it
@@ -188,10 +188,16 @@ const DUE_TAIL = /\s*📅\s*(\d{4}-\d{2}-\d{2})\s*$/;
 export const splitDue = (line) => { const m = String(line ?? '').match(DUE_TAIL); return m ? [String(line).slice(0, m.index).trim(), m[1]] : [String(line ?? '').trim(), '']; };
 export function projectSteps(body) {
   const part = String(body).split(/^## /m).find((x) => /^Next\b/.test(x)) || '';
-  const items = [...part.matchAll(/^- \[([ xX!>])\] (.*)$/gm)].map((x) => { const [text, due] = splitDue(x[2]); return { status: STEP_STATUS_OF[x[1]], text, due }; });
+  const items = [];
+  // 0.56.1: with their sub-steps, whose deadlines count too
+  for (const x of part.matchAll(/^(?:(\t|[ \t]{2})[ \t]*)?- \[([ xX!>])\] (.*)$/gm)) {
+    const [text, due] = splitDue(x[3]);
+    const one = { status: STEP_STATUS_OF[x[2]], text, due };
+    if (!x[1]) items.push({ ...one, subs: [] }); else items.at(-1)?.subs.push(one);
+  }
   const count = (st) => items.filter((x) => x.status === st).length;
   const next = items.find((x) => x.status === 'next') || items.find((x) => x.status === 'open');
-  return { open: items.length - count('done'), done: count('done'), wait: count('wait'), red: count('next'), next: next?.text || '', nextStatus: next?.status || '', nextDue: next?.due || '', list: items.slice(0, 40) };
+  return { open: items.length - count('done'), done: count('done'), wait: count('wait'), red: count('next'), next: next?.text || '', nextStatus: next?.status || '', nextDue: next?.due || '', list: items };
 }
 
 // Plain text of all languages for the search: prose, code and formulas.
@@ -213,9 +219,13 @@ export function leadOf(body, lang, max = 140) {
   for (const para of localize(plainSpots(body), lang).split(/\n\s*\n/)) {
     const p = para.trim();
     if (!p || /^(```|~~~|\$\$|#|\||>|[-*+] |\d+[.)] )/.test(p)) continue;
-    const text = p.replace(/\s+/g, ' ').replace(/[*`]/g, '').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || a)
+    const text = p.replace(/\s+/g, ' ').replace(/[*`]/g, '').replace(/\$\$([^$]+)\$\$/g, (_, x) => `$${x.trim()}$`).replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || a)
       .replace(/\[([^\]]+)\]\((?:[^()\s]|\([^()\s]*\))+(?:\s+"[^"]*")?\)/g, '$1');   // a link shows as its text (0.15.0)
-    return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+    if (text.length <= max) return text;
+    // 0.53.1: never through the middle of a formula: before it, or after it when nothing stands before
+    let end = max - 1;
+    for (const m of text.matchAll(/\$[^$]+\$/g)) if (m.index < end && m.index + m[0].length > end) end = m.index > 20 ? m.index : m.index + m[0].length;
+    return end < text.length ? `${text.slice(0, end).trimEnd()}…` : text;
   }
   return '';
 }
@@ -290,6 +300,11 @@ export function summary(node) {
     // research (0.14.0): a clip names its work, a research folder lists its clips
     doi: m.doi ? String(m.doi).toLowerCase() : '',
     arxiv: m.arxiv ? String(m.arxiv).toLowerCase() : '',
+    // 0.56.1: a work without DOI and arXiv number is known by one of these (research-store.js clipFor)
+    pmid: m.type === 'clip' && m.pmid ? String(m.pmid) : '',
+    pmcid: m.type === 'clip' && m.pmcid ? String(m.pmcid).toUpperCase() : '',
+    openalex: m.type === 'clip' && m.openalex ? String(m.openalex) : '',
+    isbn: m.type === 'clip' ? asList(m.isbn) : [],
     url: m.url ? String(m.url) : '',
     // the library to browse (0.29.0): who wrote a work and when, the website a page comes from
     authors: m.type === 'clip' ? asList(m.authors).slice(0, 3) : [],
@@ -350,6 +365,7 @@ export function summary(node) {
     // where a card comes from (0.14.1): the links of its sources, so a work finds the cards made from it
     sourceUrls: (Array.isArray(m.sources) ? m.sources : []).map((s) => (s && typeof s === 'object' ? String(s.url || '') : '')).filter(Boolean),
     verified: m.verified !== false,
+    checked: m.verified === true ? 'yes' : m.verified === false ? 'no' : '',   // 0.52.0 for the filter: '' = nothing to check (a note, a project)
     conflict: node.conflict,
     error: node.error,
     code: blocks.length ? fillPlaceholders(blocks[0].code) : '',
@@ -371,6 +387,8 @@ export async function loadAllNodes() {
   return out;
 }
 
+// A card Claude wrote and you have not checked yet: pictures from elsewhere stay links there (0.55.1, markdown.js `remote`)
+export const remoteOk = (node) => !(node?.meta?.ai && node.meta.verified !== true);
 export async function getNode(path) {
   if (!isNodeFile(path) || path.includes('..')) return null;
   try { return parseNode(await readText(`${KNOWLEDGE}/${path}`), path); } catch { return null; }
@@ -408,11 +426,8 @@ export function setField(text, key, value, after = ['source']) {
 // the next sync uploads it. Returns the node as it is now.
 export async function setVerified(path, verified) {
   if (!isNodeFile(path) || path.includes('..')) throw new Error(`Not a node: ${path}`);
-  const file = `${KNOWLEDGE}/${path}`;
-  const text = await readText(file);
-  const next = setField(text, 'verified', verified ? 'true' : 'false');
-  if (next !== text) await writeFile(file, next);
-  return parseNode(next, path);
+  const { text } = await editNode(path, (now) => setField(now, 'verified', verified ? 'true' : 'false'));
+  return parseNode(text, path);
 }
 
 // Takes a top-level field out of the front matter (with a block value below it). Everything else stays as it was.
@@ -716,6 +731,28 @@ export async function readNodeText(path) {
 export async function writeNode(path, text) {
   if (!isNodeFile(path) || path.includes('..')) throw new Error(`Not a node: ${path}`);
   await writeFile(`${KNOWLEDGE}/${path}`, text);
+}
+
+// Changes a node in one go (0.49.1): fn(text) → the new text, or null for "nothing to do". Every change of a node that
+// builds on what stands in the file goes this way, never readNodeText and then writeNode: in between another change
+// could land and would be lost. Resolves to { changed, before, text }; a node that is gone throws, like readNodeText.
+export async function editNode(path, fn) {
+  if (!isNodeFile(path) || path.includes('..')) throw new Error(`Not a node: ${path}`);
+  return editFile(`${KNOWLEDGE}/${path}`, (now) => {
+    if (now == null) throw new Error(`No such node: ${path}`);
+    return fn(now);
+  });
+}
+
+// A new node under a name that is still free. freePath() looks for one, text is the text (or text(path)). When something
+// else takes the name in the same moment, the next free one is taken; nothing is written over. Returns the path.
+export async function createNode(freePath, text) {
+  for (;;) {
+    const path = await freePath();
+    if (!isNodeFile(path) || path.includes('..')) throw new Error(`Not a node: ${path}`);
+    const r = await editFile(`${KNOWLEDGE}/${path}`, (now) => (now == null ? (typeof text === 'function' ? text(path) : text) : null));
+    if (r.changed) return path;
+  }
 }
 
 export async function deleteNode(path) {

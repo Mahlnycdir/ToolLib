@@ -12,11 +12,12 @@
 //
 // For Python readers: the open project is read from its file (loadProject); the others come from the index
 // (their summaries carry their steps), so the panel stays quick with several projects.
+import { follow } from '../services/follow.js';
 import { h, toast, actionSheet, savePref, redrawInPlace } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { nodeByPath, nodeBySlug, onNodesChange } from '../services/search.js';
-import { focusList, focusPath, loadProject, nextUp, onFocusChange, projectLibrary, projectWorks, projects, setFocus, setStepStatus } from '../services/projects.js';
+import { focusList, focusPath, loadProject, nextUp, onFocusChange, projectLibrary, projectWorks, projects, setFocus, setStepStatus, stepRef } from '../services/projects.js';
 import { openFocusSheet } from './focus-ui.js';
 import { trail } from '../services/trail.js';
 import { nodeHref, nodeTitle, typeTile } from './node-view.js';
@@ -39,7 +40,7 @@ export function pultWidget(args) {
   let shownOpen = '';
   const build = () => host.replaceChildren(pultBox({ ...args, openPath: shownOpen, setOpen: (p) => { shownOpen = p; build(); } }));
   build();
-  const stop = onFocusChange(() => { if (!host.isConnected) { stop(); return; } if (host.contains(document.activeElement) && document.activeElement.matches('input, textarea')) return; build(); });
+  follow(onFocusChange, host, () => { if (host.contains(document.activeElement) && document.activeElement.matches('input, textarea')) return; build(); });
   return host;
 }
 
@@ -95,7 +96,7 @@ function pultBox({ go, openPath, setOpen }) {
     const next = nextUp(p.steps);
     if (next) {
       const i = p.steps.indexOf(next);
-      const mark = (status) => async () => { await setStepStatus(p.path, i, status); await goOn(p); drawOpen(); };
+      const mark = (status) => async () => { await setStepStatus(p.path, stepRef(p.steps, i), status); await goOn(p); drawOpen(); };
       parts.push(h('div', { class: `pult-next s-${next.status}` }, lightButton(p, i, { path: p.path, redraw: drawOpen, after: goOn }), h('span', { class: 'pult-next-text' }, h('span', { class: 'muted small', text: t('project.next') }), h('b', { text: next.text })),
         h('div', { class: 'btn-row' },
           h('button', { type: 'button', class: 'btn small pult-done', onclick: mark('done') }, iconEl('check'), h('span', { text: t('steps.light.done') })),
@@ -158,8 +159,7 @@ function pultBox({ go, openPath, setOpen }) {
   drawOpen();
   drawOthers();
   // the panel follows the files: a step ticked on the phone, a project changed in another window
-  const stop = onNodesChange((paths) => {
-    if (!box.isConnected) { stop(); return; }
+  follow(onNodesChange, box, (paths) => {
     if (box.contains(document.activeElement) && document.activeElement.matches('input, textarea')) return;
     if (paths === null || paths.includes(open.path)) drawOpen();
     drawOthers();

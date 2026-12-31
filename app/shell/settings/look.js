@@ -1,9 +1,10 @@
 // Settings › Look: night or mist (Waldnacht, Morgennebel; 0.32.0), whether the light breathes, and one colour per tool
 // (the kinds of nodes follow their tool's colour).
-import { h } from '../../services/ui.js';
+import { h, toast } from '../../services/ui.js';
 import { t } from '../../i18n/i18n.js';
 import { ACCENTS, READY, SHELL, accentOf, setAccent, paintAccent } from '../modules.js';
 import { APPEARANCES, appearance, calm, setAppearance, setMotion } from '../../services/theme.js';
+import { resetAreas } from '../grips.js';
 import { card, iconEl } from './parts.js';
 
 // 0.18.0: light, dark, or as the device is set; since 0.32.0 three small pictures of the sets, and "Light breathes"
@@ -41,4 +42,13 @@ export function accentsCard(onChange) {
     rows.append(h('div', { class: 'accent-row' }, tile, h('span', { class: 'accent-name', text: t(`module.${mod.id}.name`) }), swatches));
   }
   return card(t('settings.accents'), h('p', { class: 'muted', text: t('settings.accents.hint') }), rows);
+}
+
+// 30.12.: how you divided the pages (grips.js), back to the start for all of them
+export function areasCard() {
+  const b = h('button', { type: 'button', class: 'btn', text: t('settings.areas.reset'), onclick: () => {
+    const r = resetAreas();
+    if (r.n) toast(t('settings.areas.done'), 'ok', 2600, { label: t('delete.undo'), run: r.undo }); else toast(t('settings.areas.none'));
+  } });
+  return card(t('settings.areas'), h('p', { class: 'muted', text: t('settings.areas.hint') }), b);
 }

@@ -32,13 +32,13 @@ export function removePref(key) {
 // or all at once. Only view and behaviour settings are here: no tokens, no data, nothing from your knowledge.
 // [key, default, group]; a reset removes the key, so the code falls back to its own default (the same value).
 export const DEFAULTS = [
-  ['search.scope', { names: true, problems: true }, 'search'],
+  ['search.scope', [], 'search'],
   ['editor.fontSize', 16, 'write'], ['editor.mode', 'split', 'write'], ['editor.lists', true, 'write'], ['editor.brackets', true, 'write'],
   ['editor.shorthand', true, 'write'], ['editor.spellcheck', true, 'write'],
   ['reader.size', 'm', 'read'], ['cheatsheet.show', 'all', 'read'], ['shelf.tab', 'all', 'read'],
   ['library.src.style', 'physics', 'read'], ['library.src.sort', 'text', 'read'], ['library.src.filter', 'all', 'read'],
   ['research.mode', 'learn', 'research'], ['research.sort', 'relevance', 'research'], ['research.kind', 'all', 'research'], ['research.onlyFree', false, 'research'],
-  ['loom.live', true, 'loom'], ['loom.autoSend', true, 'loom'], ['loom.instant', true, 'loom'], ['loom.suggest', 'quiet', 'loom'], ['loom.attach', true, 'loom'], ['loom.aloud', false, 'loom'],
+  ['loom.live', true, 'loom'], ['loom.autoSend', true, 'loom'], ['loom.instant', true, 'loom'], ['loom.punct', true, 'loom'], ['loom.suggest', 'quiet', 'loom'], ['loom.attach', true, 'loom'], ['loom.aloud', false, 'loom'],
   ['net.maxNodes', 400, 'net'], ['net.maxDepth', 4, 'net'], ['net.spin', false, 'net'],
   ['appearance', 'dark', 'look'], ['look.motion', true, 'look'],
   ['sync.auto', true, 'sync'],

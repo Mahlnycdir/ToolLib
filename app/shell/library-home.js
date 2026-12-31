@@ -10,6 +10,7 @@ import { createLibrary, createPage, loadLibrary } from '../services/library-stor
 import { addToProject, focusProject, projectLibrary, projectsWith, setFocus, skipAutoLink } from '../services/projects.js';
 import { mountLibrary } from './library-view.js';
 import { nodeHref } from './node-view.js';
+import { cameFrom } from './back.js';
 
 const slugOf = (path) => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, '');
 export const projectOfLibrary = (libPath) => projectsWith(slugOf(libPath))[0] || null;
@@ -28,14 +29,13 @@ export async function writingOf(projectPath, { create = false } = {}) {
 }
 
 // Opens the pages of a project (the page, or the one written last). Writing in a project puts it in focus.
-// from: where "Back" leads (0.29.0: the library); without it Back goes to the project.
-export async function openWriting(projectPath, { page = '', go, from = '' } = {}) {
+export async function openWriting(projectPath, { page = '', go } = {}) {
   try {
     const lib = await writingOf(projectPath, { create: true });
     if (!lib) return false;
     setFocus(projectPath);
     const open = loadPref('library.open', null);
-    savePref('library.open', { path: lib, page: page || (open?.path === lib ? open.page : '') || '', at: Date.now(), ...(from ? { from } : {}) });
+    savePref('library.open', { path: lib, page: page || (open?.path === lib ? open.page : '') || '', at: Date.now() });
     go('#/m/library');
     return true;
   } catch (e) {
@@ -71,9 +71,13 @@ export function renderWrite(main, { go }) {
   main.dataset.view = 'library-open';
   const host = h('div', { class: 'lib-host' });
   main.append(host);
-  // back to where you came from (the library, 0.29.0), else to the project; only routes of the app count
-  const from = typeof open.from === 'string' && /^#\/m\/[a-z]+$/.test(open.from) ? open.from : '';
-  const back = () => { const p = projectOfLibrary(open.path); savePref('library.open', null); go(from || (p ? nodeHref(p.path) : '#/m/projects')); };
+  // Back leads to where you were before (the history of this visit, back.js); without a history, or when the pages were
+  // deleted, to the project
+  const back = (gone = false) => {
+    const p = projectOfLibrary(open.path);
+    savePref('library.open', null);
+    if (gone !== true && cameFrom()) history.back(); else go(p ? nodeHref(p.path) : '#/m/projects');
+  };
   const library = mountLibrary(host, {
     path: open.path, page: open.page || '',
     projectOf: () => projectOfLibrary(open.path),
@@ -81,9 +85,7 @@ export function renderWrite(main, { go }) {
     onBack: back,
     onRead: (clipPath) => {
       library.flush();
-      // the reader comes back here, and Back from here still leads where it led before
-      if (from) savePref('library.open', { ...(loadPref('library.open', null) || { path: open.path, page: '' }), from });
-      savePref('research.read', clipPath); savePref('research.readFrom', '#/m/library'); go('#/m/scraper');
+      savePref('research.read', clipPath); go('#/m/scraper');
     },
   });
   // leaving the view saves what was typed last

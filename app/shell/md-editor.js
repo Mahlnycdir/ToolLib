@@ -16,6 +16,7 @@ import {
 import { h } from '../services/ui.js';
 import { loadPref } from '../services/prefs.js';
 import { ACTIONS, keysOf, cmKey } from '../services/keys.js';
+import { textChanges } from '../services/merge.js';
 import { t } from '../i18n/i18n.js';
 import { typeset, texError, mathReady, ownMacros } from './math.js';
 import { texCatalog, toSnippet, sampleOf, SHORTHAND } from './tex-catalog.js';
@@ -236,17 +237,28 @@ function completer(opts) {
         options: works.map((w, k) => ({ label: w.slug, displayLabel: w.label, detail: w.detail, boost: -k, type: 'cite', apply: (view, c, a, b) => { const close = view.state.sliceDoc(b, b + 1) === ']' ? '' : ']'; view.dispatch({ changes: { from: a, to: b, insert: `${w.slug}${close}` }, selection: { anchor: a + w.slug.length + 1 } }); } })),
       };
     }
+    // \\ref{ … \\cref{ a name given with \\label (0.56.0)
+    const ref = before.match(/\\(?:eqref|ref|[cC]ref)\{(?:[^{}\n]*,\s*)?([^{},\n]{0,60})$/);
+    if (ref && opts.labels) {
+      const names = opts.labels(ref[1]);
+      if (!names.length) return null;
+      const from = ctx.pos - ref[1].length;
+      return {
+        from, filter: false,
+        options: names.map((x, k) => ({ label: x.label, detail: x.detail, boost: -k, type: 'cite', apply: (view, c, a, b) => { const close = /^[},]/.test(view.state.sliceDoc(b, b + 1)) ? '' : '}'; view.dispatch({ changes: { from: a, to: b, insert: `${x.label}${close}` }, selection: { anchor: a + x.label.length + 1 } }); } })),
+      };
+    }
     // \ a command
     const cmd = ctx.matchBefore(/\\[a-zA-Z]*\*?$/);
     if (cmd && (cmd.from < cmd.to || ctx.explicit)) {
       return {
         from: cmd.from,
         validFor: /^\\[a-zA-Z]*\*?$/,
-        options: texOptions().map((e) => ({
+        options: [...(opts.labels ? ['label', 'ref', 'cref', 'eqref'] : []).map((x) => ({ label: `\\${x}`, detail: t(`editor.ref.${x}`), type: 'function', boost: 1, apply: (view, c, a, b) => { view.dispatch({ changes: { from: a, to: b, insert: `\\${x}{}` }, selection: { anchor: a + x.length + 2 } }); if (x !== 'label') setTimeout(() => startCompletion(view), 0); } })), ...texOptions().map((e) => ({
           label: e.label, detail: e.group === 'yours' || e.group === 'own' ? (e.expansion || '').slice(0, 28) : t(`tex.group.${e.group}`),
           type: e.group === 'env' ? 'class' : 'function', boost: (GROUP_RANK[e.group] || 0) / 10,
           info: preview(e.template, e.words, e.expansion), apply: snippet(toSnippet(e.template)),
-        })),
+        }))],
       };
     }
     // environments without the backslash ("pmatrix") and your own commands that do not expand by themselves
@@ -267,7 +279,7 @@ function completer(opts) {
 function applyBlock(view, from, to, text) {
   const [a, b] = text.split('‸');
   view.dispatch({ changes: { from, to, insert: a + b }, selection: { anchor: from + a.length }, userEvent: 'input.complete' });
-  if (/\[\[$|\[@$/.test(a)) setTimeout(() => startCompletion(view), 0);
+  if (/\[\[$|\[@$|ref\{$/.test(a)) setTimeout(() => startCompletion(view), 0);
 }
 
 // ------------------------------------------------------------------ shorthand while typing
@@ -327,6 +339,8 @@ const movingField = StateField.define({
 
 // ------------------------------------------------------------------ the editor
 export function createEditor(host, opts = {}) {
+  let gone = false;
+  let settle = () => {};   // looks at the last dictation once you worked on it (0.59.4)
   const dictating = new Set();   // places of dictations in progress (0.37.2)
   const compartments = { lists: new Compartment(), brackets: new Compartment() };
   const run = (fn) => (view) => { fn(view); return true; };
@@ -368,13 +382,13 @@ export function createEditor(host, opts = {}) {
       if (!u.docChanged || !dictating.size) return;
       for (const tr of u.transactions) {
         if (!tr.docChanged || tr.annotation(Dictated)) continue;
-        for (const d of dictating) { const a = tr.changes.mapPos(d.from, -1); const b = tr.changes.mapPos(d.from + d.len, 1); d.from = a; d.len = Math.max(0, b - a); }
+        for (const d of dictating) { const a = tr.changes.mapPos(d.from, -1); const b = tr.changes.mapPos(d.from + d.len, d.over ? -1 : 1); d.from = a; d.len = Math.max(0, b - a); }
       }
     }),
     EditorView.updateListener.of((u) => {
       if (u.docChanged) opts.onChange?.(u.state.doc.toString(), { external: u.transactions.every((tr) => tr.annotation(External)) });
       if (u.selectionSet || u.docChanged) opts.onSelection?.(u.state.selection.main.head);
-      if (u.focusChanged && !u.view.hasFocus) opts.onBlur?.();
+      if (u.focusChanged && !u.view.hasFocus) { opts.onBlur?.(); settle(); }
     }),
     EditorView.domEventHandlers({
       paste: (e, view) => images(e.clipboardData?.files, view, e),
@@ -415,16 +429,12 @@ export function createEditor(host, opts = {}) {
   const api = {
     view,
     value: () => view.state.doc.toString(),
-    // New text from outside (a sync, a merge): only the part that differs changes, so the cursor moves with the text
+    // New text from outside (a sync, a merge): only the places that differ change, so the cursor moves with the text
     // around it instead of jumping (0.17.0).
     setValue(text) {
-      const old = view.state.doc.toString();
-      if (old === text) return;
-      let a = 0;
-      while (a < old.length && a < text.length && old[a] === text[a]) a++;
-      let b = 0;
-      while (b < old.length - a && b < text.length - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++;
-      view.dispatch({ changes: { from: a, to: old.length - b, insert: text.slice(a, text.length - b) }, annotations: External.of(true) });
+      const changes = textChanges(view.state.doc.toString(), text);
+      // 0.49.1: not a step of Undo: Undo takes back what you wrote, never what came from elsewhere
+      if (changes.length) view.dispatch({ changes, annotations: [External.of(true), Transaction.addToHistory.of(false)] });
     },
     // After the layout changed (head and bar step aside on the phone): the cursor back into view.
     keepCaretInView() { requestAnimationFrame(() => { if (view.dom.isConnected) view.dispatch({ scrollIntoView: true }); }); },
@@ -451,7 +461,10 @@ export function createEditor(host, opts = {}) {
     // text, one step for Undo; cancel() takes it all back out.
     // 0.37.2: you may type or click elsewhere while you dictate: the place of the dictated words moves with what you
     // change (dictating.map), and the cursor only follows them when it stood at their end
+    // Nachlesen: again() → put(text) for the whole take read once more: only if the dictated words stand unchanged
+    // 0.59.4: corrected(fn): fn(as dictated, as it stands) once you leave the text after changing those words
     dictate() {
+      settle(true);
       const at = { from: view.state.selection.main.head, len: 0 };
       const before = view.state.doc.sliceString(Math.max(0, at.from - 1), at.from);
       const lead = at.from > 0 && before && !/\s/.test(before) ? ' ' : '';
@@ -468,10 +481,38 @@ export function createEditor(host, opts = {}) {
         });
         at.len = ins.length;
       };
+      const now = () => view.state.doc.sliceString(at.from, at.from + at.len).trim();
+      let said = null;   // the dictated words as Loom left them
       return {
+        open: () => !gone,   // false once the editor is closed: nothing can be written in any more
         show(firm, moving = '') { put(String(firm || '').trim(), String(moving || '').trim()); },
         end(text) { put('', ''); put(String(text || '').trim(), '', true); dictating.delete(at); },
         cancel() { put('', ''); dictating.delete(at); },
+        again() {
+          said = now();
+          at.over = true;   // what you write on behind the words is not part of them
+          dictating.add(at);
+          return (text) => {
+            const x = String(text || '').trim();
+            if (x && view.dom.isConnected && dictating.size === 1 && now() === said) {   // never while another take is being written in
+              put(x, '', true);
+              said = now();
+            }
+            at.over = false;
+            dictating.delete(at);
+          };
+        },
+        corrected(fn) {
+          said ??= now();
+          dictating.add(at);
+          settle = (last = false) => {
+            const text = now();
+            if (text === said && !last) return;
+            dictating.delete(at);
+            settle = () => {};
+            if (text !== said) fn(said, text);
+          };
+        },
       };
     },
     // A LaTeX template (#1 … #0) at the cursor; outside a formula it comes in $ … $.
@@ -515,7 +556,7 @@ export function createEditor(host, opts = {}) {
     setLists(on) { view.dispatch({ effects: compartments.lists.reconfigure(on ? listKeys() : []) }); },
     focus: () => view.focus(),
     hasFocus: () => view.hasFocus,
-    destroy: () => view.destroy(),
+    destroy: () => { settle(true); gone = true; view.destroy(); },
   };
   return api;
 }

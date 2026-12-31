@@ -13,10 +13,11 @@
 // For Python readers: the list itself lives in services/projects.js (focusList, moveFocus, addToFocus,
 // removeFromFocus); this file only draws it. Every change there calls onFocusChange, so whoever shows the list
 // (tabs, Heute, the projects page) draws again.
+import { follow } from '../services/follow.js';
 import { h, openSheet, actionSheet, toast, redrawInPlace } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t } from '../i18n/i18n.js';
-import { addToFocus, focusList, focusPath, focusRank, moveFocus, nextUp, loadProject, onFocusChange, projects, removeFromFocus, setFocus, setStepStatus } from '../services/projects.js';
+import { addToFocus, focusList, focusPath, focusRank, moveFocus, nextUp, loadProject, onFocusChange, projects, removeFromFocus, setFocus, setStepStatus, stepRef } from '../services/projects.js';
 import { nodeHref } from './node-view.js';
 import { paintProject } from './projects-view.js';
 import { rowLight, dueLabel } from './steps-ui.js';
@@ -88,7 +89,7 @@ export function focusRows({ go, skipFirst = false, max = 0 }) {
           const p = await loadProject(d.path).catch(() => null);
           const nx = p && nextUp(p.steps);
           if (!nx) return;
-          await setStepStatus(d.path, p.steps.indexOf(nx), 'done');
+          await setStepStatus(d.path, stepRef(p.steps, p.steps.indexOf(nx)), 'done');
           const after = await loadProject(d.path).catch(() => null);
           const n2 = after && nextUp(after.steps);
           toast(n2 ? t('steps.goOn', { step: n2.text }) : t('steps.allDone'), 'ok', 6000);
@@ -111,6 +112,6 @@ export function focusRows({ go, skipFirst = false, max = 0 }) {
     redrawInPlace(box, () => box.replaceChildren(...rows, h('div', { class: 'focus-rows-foot' }, more, manage)));
   };
   draw();
-  const stop = onFocusChange(() => { if (!box.isConnected) { stop(); return; } draw(); });
+  follow(onFocusChange, box, () => { draw(); });
   return box;
 }

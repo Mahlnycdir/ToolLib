@@ -23,6 +23,7 @@ export const ACCENTS = [
 // (module.<id>.name, module.<id>.desc), its view in VIEWS of shell.js and, if it creates something, an entry in
 // CREATORS of create.js; types: the kinds of nodes it shows, which take its colour.
 export const MODULES = [
+  { id: 'inbox', icon: 'inbox', accent: 'amber', types: [], keys: 'inbox eingang notizen notes zettel' },   // 0.58.0: notes without a project (inbox-view.js)
   { id: 'projects', icon: 'target', accent: 'violet', types: ['project', 'note', 'library', 'page', 'path', 'document'] },   // 0.15.0; pages since 0.16.0; paths (0.30.0) lead to projects
   // 0.29.0: the library to browse, four shelves: go on reading, your texts, documentations, papers and finds (shelf-view.js).
   // Its route is #/m/shelf: #/m/library stays the writing of a project (shell.js).
@@ -41,6 +42,8 @@ export const MODULES = [
   // 0.40.5: focus with a garden (grow-ui.js): a time, a plant that grows, rewards
   { id: 'garden', icon: 'leaf', accent: 'green', types: [], keys: 'fokus focus timer pomodoro garten garden forest pflanze baum konzentration konzentrieren zeit' },
   { id: 'workshop', icon: 'hammer', accent: 'sky', types: ['build'], keys: 'werkstatt workshop bau bauen bau-rechner zuschnitt zuschnittliste stückliste einkaufszettel holz möbel regal gehäuse 3d-druck cut list' },   // handwritten notes (0.21.0); they are notes, so projects show them too
+  // 0.50.0: programs on the web, Tinkercad first (online-view.js)
+  { id: 'online', icon: 'external', accent: 'teal', types: [], keys: 'online tools werkzeuge tinkercad onshape printables wokwi easyeda cad 3d drucker web' },
   { id: 'workmode', icon: 'chalkboard', accent: 'violet', planned: true, types: ['card'] },
 ];
 export const READY = MODULES.filter((m) => !m.planned);

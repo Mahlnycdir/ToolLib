@@ -12,7 +12,8 @@
 import { h, toast, modal, debounce } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
-import { allNodes, indexState, nodeBySlug, onIndexChange, searchNodes } from '../services/search.js';
+import { filterBar } from './filter-bar.js';
+import { allNodes, indexState, nodeBySlug, onIndexChange } from '../services/search.js';
 import { getNode } from '../services/nodes.js';
 import { loadPref, savePref } from '../services/prefs.js';
 import {
@@ -90,14 +91,17 @@ function renderOverview(main, arc, go) {
   // search over all entries of all collections
   const search = h('input', { class: 'field ar-search', type: 'search', placeholder: t('archive.search'), 'aria-label': t('archive.search') });
   const hits = h('div', { class: 'ar-hits', hidden: true });
-  search.addEventListener('input', () => {
+  const bar = filterBar({ place: 'archive', onChange: () => find() });   // 0.52.0
+  const find = () => {
     const q = search.value.trim();
-    hits.hidden = !q;
-    if (!q) return;
-    const found = searchNodes(q, { limit: 12, filter: (d) => collectionsOfNode(arc, d).length > 0 });
-    hits.replaceChildren(...(found.length ? found.map((d) => entryRow(arc, d, lang)) : [h('p', { class: 'muted', text: t('archive.noHits') })]));
-  });
-  main.append(h('div', { class: 'ar-searchrow' }, search), hits);
+    const { hits: found, on } = bar.find(q, { limit: q ? 12 : 60, filter: (d) => collectionsOfNode(arc, d).length > 0 });
+    hits.hidden = !q && !on;
+    if (hits.hidden) return;
+    hits.replaceChildren(...(found.length ? found.map((d) => entryRow(arc, d, lang)) : [bar.none(t('archive.noHits'))]));
+  };
+  search.addEventListener('input', find);
+  find();
+  main.append(h('div', { class: 'ar-searchrow' }, search), bar.el, hits);
 
   // tiles
   main.append(h('div', { class: 'ar-tiles' }, ...active.map((c) => {
@@ -218,8 +222,9 @@ function entryList(arc, col, items, lang) {
   const opened = new Set();          // sections opened in this visit (they win over the default)
   const page = new Map();            // section key → page index
   const list = h('div', { class: 'ar-entries' });
+  const bar = filterBar({ place: `archive.${col.id}`, onChange: () => { page.clear(); draw(); } });   // 0.52.0
   const lines = new Map();           // path → first line of text, read once
-  box.append(h('div', { class: 'ar-list-tools' }, h('span', { class: 'ar-col-search-wrap' }, iconEl('search'), search), sizeSel), list);
+  box.append(h('div', { class: 'ar-list-tools' }, h('span', { class: 'ar-col-search-wrap' }, iconEl('search'), search), sizeSel), bar.el, list);
 
   const fillLines = async (shown) => {
     for (const d of shown) {
@@ -242,11 +247,11 @@ function entryList(arc, col, items, lang) {
   };
   const draw = () => {
     const q = search.value.trim();
-    const pool = q ? searchNodes(q, { limit: 2000, filter: (d) => isEntryOf(col, d) }) : items;
+    const { hits: pool, on } = q ? bar.find(q, { limit: 2000, filter: (d) => isEntryOf(col, d) }) : bar.find('', { list: items });
     const secs = sectionsOf(arc, col, pool);
     const shown = [];
     list.replaceChildren();
-    if (!pool.length) { list.append(h('p', { class: 'muted ar-empty', text: t('archive.noHits') })); return; }
+    if (!pool.length) { const none = bar.none(t('archive.noHits')); none.classList.add('ar-empty'); list.append(none); return; }
     for (const sec of secs) {
       const p = Math.min(page.get(sec.key) || 0, size ? Math.max(0, Math.ceil(sec.items.length / size) - 1) : 0);
       const slice = size ? sec.items.slice(p * size, (p + 1) * size) : sec.items;
@@ -254,12 +259,12 @@ function entryList(arc, col, items, lang) {
       const pager = size && sec.items.length > size ? pagerEl(sec, p) : null;
       if (!sec.key) { list.append(grid, pager || ''); shown.push(...slice); continue; }
       // open: while searching always; else what you opened, else not what you closed, else the first few
-      const open = !!q || opened.has(sec.key) || (!closed.has(sec.key) && (secs.length <= 4 || secs.indexOf(sec) === 0));
+      const open = !!q || on || opened.has(sec.key) || (!closed.has(sec.key) && (secs.length <= 4 || secs.indexOf(sec) === 0));
       const det = h('details', { class: 'ar-sec', dataset: { sec: sec.key }, open },
         h('summary', { class: 'ar-sec-head' }, h('span', { class: 'ar-sec-name', text: sectionName(arc, sec, lang) }), h('span', { class: 'count', text: String(sec.items.length) })),
         grid, pager || '');
       det.addEventListener('toggle', () => {
-        if (q) return;
+        if (q || on) return;
         if (det.open) { closed.delete(sec.key); opened.add(sec.key); } else { closed.add(sec.key); opened.delete(sec.key); }
         savePref(closedKey, [...closed]);
         if (det.open) fillLines(slice);

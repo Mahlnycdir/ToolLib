@@ -54,15 +54,49 @@ export async function readBytes(p) {
   return typeof data === 'string' ? enc.encode(data) : data;
 }
 
-export async function writeFile(p, data, { noFlush = false } = {}) {
+// ------------------------------------------------------------------ one queue per file (0.49.1)
+// Two changes of the same file at the same moment (a timer that books, a card that joins, you ticking a step) used to
+// read the same text, and the later write dropped the earlier one. Now everything that writes a file waits in line:
+//   editFile(p, fn)   reads, asks fn for the new text and writes it, with nobody in between
+//   writeFile, removeFile   wait in the same line
+// With navigator.locks the line is shared by all windows of Loom (Safari 15.4+); without it, it holds in this window.
+// For Python readers: a dict of asyncio.Lock, one per path. Inside inLine/editFile never call writeFile, removeFile or
+// editFile for the same path (it would wait for itself): use put and drop there.
+const tails = new Map();
+export function inLine(p, fn) {
+  const locks = typeof navigator !== 'undefined' && navigator.locks;
+  if (locks) return locks.request(`toollib-file:${p}`, () => fn());
+  const next = (tails.get(p) || Promise.resolve()).then(() => fn());
+  const tail = next.catch(() => {}).then(() => { if (tails.get(p) === tail) tails.delete(p); });
+  tails.set(p, tail);
+  return next;
+}
+
+// The bare writes, only for code that already stands first in the line of p.
+export async function put(p, data, { noFlush = false } = {}) {
   await mkdirp(dirname(p));
   await pfs.writeFile(p, typeof data === 'string' ? enc.encode(data) : data, { mode: 0o644 });
   if (!noFlush) await flush();
 }
-
-export async function removeFile(p, { noFlush = false } = {}) {
+export async function drop(p, { noFlush = false } = {}) {
   try { await pfs.unlink(p); } catch { /* already gone */ }
   if (!noFlush) await flush();
+}
+
+export const writeFile = (p, data, opts) => inLine(p, () => put(p, data, opts));
+export const removeFile = (p, opts) => inLine(p, () => drop(p, opts));
+
+// fn(text) gets the text as it is now (null: there is no such file) and returns the new text, or null when there is
+// nothing to do. Resolves to { changed, had, before, text }: text is what the file holds afterwards.
+export function editFile(p, fn, opts) {
+  return inLine(p, async () => {
+    const had = await exists(p);
+    const before = had ? await readText(p) : null;
+    const next = await fn(before);
+    if (next == null || next === before) return { changed: false, had, before, text: before };
+    await put(p, next, opts);
+    return { changed: true, had, before, text: next };
+  });
 }
 
 export async function rmrf(p) {

@@ -13,6 +13,7 @@ import { isIOS, pagesToPdf } from '../services/page-raster.js';
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { cleanStyle, familyOf, ACCENTS, myStyle, saveMyStyle } from '../services/pdf-style.js';
+import { STYLES } from '../services/cite.js';
 import { mathReady } from './math.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
@@ -71,6 +72,7 @@ export async function layPages(host, { blocks, style, cover = {}, refs = [], lan
     const rest = el.cloneNode(true);
     const theirs = parts(rest);
     theirs.items().forEach((x) => x.remove());
+    rest.querySelectorAll('.md-anchor').forEach((x) => x.remove());   // the caption goes on, the name stands once
     // the copy keeps the head of a table; numbered lists go on with the right number
     while (over(cur) && mine.items().length > 1) {
       const last = mine.items().pop();
@@ -142,7 +144,7 @@ export async function layPages(host, { blocks, style, cover = {}, refs = [], lan
   });
   if (s.sources && refs.length) {
     els.push(h('div', { class: 'ds-block ds-heading k-h1' }, h('h2', { text: t('doc.references') })));
-    for (const r of refs) els.push(h('div', { class: 'ds-block ds-ref' }, h('span', { class: 'ds-ref-n', text: `[${r.n}]` }), h('span', { text: r.text })));
+    for (const r of refs) els.push(h('div', { class: `ds-block ds-ref${r.mark === '' ? ' plain' : /^\[\d+\]$/.test(r.mark ?? '[1]') ? '' : ' named'}` }, r.mark === '' ? null : h('span', { class: 'ds-ref-n', text: r.mark ?? `[${r.n}]` }), h('span', { text: r.text })));
   }
   if (!els.length) els.push(h('p', { class: 'muted', text: t('doc.empty') }));
   const { placed } = await flow(els, 'body');
@@ -260,6 +262,7 @@ export function styleForm(style, onChange, { own = true } = {}) {
     text('subtitle'), text('author'),
     h('h3', { class: 'pdf-h', text: t('pdf.g.pages') }),
     h('div', { class: 'dv-set-ticks' }, tick('toc'), tick('numbers'), tick('header'), tick('sources')),
+    sel('cite', [['', t('pdf.cite.shared')], ...STYLES.map((v) => [v, t(`library.src.${v}`)])], t('library.src.style'), false),
     sel('numberPos', [['center', t('pdf.num.center')], ['outer', t('pdf.num.outer')]], t('pdf.numberPos'), false),
     own ? h('div', { class: 'btn-row' }, mine) : null,
     h('p', { class: 'muted small', text: t('doc.a4') }));
@@ -287,7 +290,7 @@ export function mdBlocks(root, { top = 2, skip = null } = {}) {
 }
 
 // The full screen view for a PDF: pages on the right, style on the left (on the phone one of the two at a time).
-// build(): fresh { blocks, refs, cover } each time (the engine places the elements it gets). style: the start style;
+// build(style): fresh { blocks, refs, cover } each time (the engine places the elements it gets). style: the start style;
 // onStyle(s) keeps a changed style (debounced by the caller as it likes).
 export function openPdfStudio({ title, build, style, onStyle, lang = getLang() }) {
   let s = cleanStyle(style || myStyle());
@@ -306,7 +309,7 @@ export function openPdfStudio({ title, build, style, onStyle, lang = getLang() }
     const me = ++run;
     status.textContent = t('doc.setting');
     try {
-      const b = await build();
+      const b = await build(s);
       if (me !== run) return;
       const r = await layPages(host, { ...b, style: s, lang, isCurrent: () => me === run && root.isConnected });
       if (me !== run) return;

@@ -9,9 +9,10 @@
 // PDFs stay as originals in your PDF folder (file: in the clip).
 //   research/<name>.md  type: research; crawl: {start, scope, depth, max, pdfs}; crawl_state, crawl_pages, crawl_date
 //   clips/<name>.md     type: clip; kind: page or document; site, url, crawl (the folder), crawl_depth, links, ## Text
+import { today } from './day.js';
 import { fetchPage, hasFetcher, helperReady, renderPage, researchSettings, wantsRender } from './research.js';
 import { KNOWLEDGE, exists, pfs, readText, removeFile, writeFile } from './storage.js';
-import { parseNode, readNodeText, setField, slugify, writeNode, yamlValue } from './nodes.js';
+import { createNode, editNode, parseNode, readNodeText, setField, slugify, yamlValue } from './nodes.js';
 import { allNodes, indexState, nodeByPath, nodeBySlug, onIndexChange, refreshNode } from './search.js';
 import { isSyncing, noteChanges } from './sync.js';
 import { holdAutoSync } from './autosync.js';
@@ -19,13 +20,13 @@ import { announce, onAnnounce, post } from './channel.js';
 import { createFolder } from './research-store.js';
 import { composeBody, parseBody } from './reader.js';
 import { loadPref } from './prefs.js';
+import { nlabTitle, nlabUrl } from './nlab.js';
 
 const DIR = '/crawls';
 const LOCK = 'toollib-crawl';
 const AGENTS = ['toollib-research', 'toollib'];
 const MAX_SITEMAPS = 6;
 const MAX_SITEMAP_URLS = 5000;
-const today = () => new Date().toISOString().slice(0, 10);
 const q = (v) => JSON.stringify(String(v));
 const sleep = (ms, signal) => new Promise((resolve) => {
   if (signal?.aborted) { resolve(); return; }
@@ -146,7 +147,7 @@ export function parseRobots(text) {
   const sitemaps = [];
   let cur = null;
   let agentLine = false;
-  for (const raw of String(text || '').split(/\r?\n/)) {
+  for (const raw of String(text || '').replace(/^\uFEFF/, '').split(/\r\n?|\n/)) {
     const line = raw.replace(/#.*$/, '').trim();
     const m = line.match(/^([A-Za-z-]+)\s*:\s*(.*)$/);
     if (!m) continue;
@@ -171,21 +172,31 @@ export function parseRobots(text) {
   return { rules: use.flatMap((g) => g.rules), delay: delays.length ? Math.max(...delays) : 0, sitemaps };
 }
 
-const escapeRe = (s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+// Piece by piece instead of a regular expression (0.56.1): "/*a*a*a*a*a*a$" kept one busy for minutes.
+// one way to write an address (RFC 9309): %7E is ~, ä is %C3%A4, but %2F stays apart from /
+const sameSigns = (s) => String(s).replace(/[^\x00-\x7f]+/g, (c) => { try { return encodeURIComponent(c); } catch { return c; } })
+  .replace(/%[0-9a-f]{2}/gi, (x) => { const c = String.fromCharCode(parseInt(x.slice(1), 16)); return /[\w.~-]/.test(c) ? c : x.toUpperCase(); });
 function ruleLength(pattern, target) {
   const end = pattern.endsWith('$');
   const body = end ? pattern.slice(0, -1) : pattern;
-  const re = new RegExp(`^${body.split('*').map(escapeRe).join('.*')}${end ? '$' : ''}`);
-  let decoded = target;
-  try { decoded = decodeURI(target); } catch { /* keep it */ }
-  return re.test(target) || re.test(decoded) ? body.length : -1;
+  const [first, ...rest] = body.split('*');
+  const fits = (s) => {
+    if (!s.startsWith(first)) return false;
+    if (!rest.length) return !end || s === first;
+    let at = first.length;
+    const last = rest[rest.length - 1];
+    for (const piece of end ? rest.slice(0, -1) : rest) { const i = s.indexOf(piece, at); if (i < 0) return false; at = i + piece.length; }
+    return !end || (s.length - last.length >= at && s.endsWith(last));
+  };
+  return fits(target) ? body.length : -1;
 }
 // The longest matching rule decides; on a tie Allow wins. Without a matching rule everything is allowed.
 export function robotsAllows(rules, pathAndQuery) {
   if (pathAndQuery === '/robots.txt') return true;
+  const target = sameSigns(pathAndQuery);
   let best = null;
   for (const r of rules || []) {
-    const len = ruleLength(r.path, pathAndQuery);
+    const len = ruleLength(sameSigns(r.path), target);
     if (len < 0) continue;
     if (!best || len > best.len || (len === best.len && r.allow && !best.allow)) best = { len, allow: r.allow };
   }
@@ -374,10 +385,7 @@ export async function queueCrawl(opts) {
 export async function commandMac(folderPath, cmd) {
   if (!MAC_CMDS.includes(cmd)) throw new CrawlError('failed');
   await onFolder(folderPath, async () => {
-    const text = await readNodeText(folderPath);
-    let next = setField(text, 'crawl_cmd', q(cmd), ['crawl_on', 'crawl']);
-    next = setField(next, 'crawl_cmd_at', q(new Date().toISOString()), ['crawl_cmd']);
-    await writeNode(folderPath, next);
+    await editNode(folderPath, (text) => setField(setField(text, 'crawl_cmd', q(cmd), ['crawl_on', 'crawl']), 'crawl_cmd_at', q(new Date().toISOString()), ['crawl_cmd']));
     await refreshNode(folderPath);
   });
   await noteChanges([[folderPath, 'edited']]);
@@ -386,10 +394,8 @@ export async function commandMac(folderPath, cmd) {
 // The helper: a command is done (its time goes into crawl_cmd_done).
 export async function commandDone(folderPath, at) {
   const changed = await onFolder(folderPath, async () => {
-    const text = await readNodeText(folderPath);
-    const next = setField(text, 'crawl_cmd_done', q(at), ['crawl_cmd_at', 'crawl_on']);
-    if (next === text) return false;
-    await writeNode(folderPath, next);
+    const { changed: done } = await editNode(folderPath, (text) => setField(text, 'crawl_cmd_done', q(at), ['crawl_cmd_at', 'crawl_on']));
+    if (!done) return false;
     await refreshNode(folderPath);
     return true;
   });
@@ -522,12 +528,13 @@ async function pace(s, signal) {
   s._next = Date.now() + gap;
 }
 
-const origin = (s) => new URL(s.start).origin;
+// the site of the run: where the start page really is (0.56.1), once that is known
+const origin = (s) => s.home || new URL(s.start).origin;
 
-async function getRobots(s, signal) {
+async function getRobots(s, signal, site = origin(s)) {
   for (let attempt = 0; ; attempt++) {
     try {
-      const page = await fetchPage(`${origin(s)}/robots.txt`, { signal });
+      const page = await fetchPage(`${site}/robots.txt`, { signal });
       const type = page.contentType || '';
       // a page instead of a robots.txt (some sites answer everything with their start page): no rules
       if (/html/.test(type) && /<html/i.test(new TextDecoder().decode(page.bytes.subarray(0, 2000)))) return { rules: [], delay: 0, sitemaps: [] };
@@ -675,6 +682,7 @@ async function loop(r) {
       await take(s, item, page, signal);
     } catch (e) {
       if (signal.aborted) { s.counts.fetched--; s.queue.unshift(item); break; }
+      if (e instanceof CrawlError) throw e;
       console.warn('Crawl: could not take', item.u, e);
       skip(s, item, 'failed');
     }
@@ -688,6 +696,14 @@ async function loop(r) {
 // One fetched page or PDF: its links into the queue, its text into a clip.
 async function take(s, item, page, signal) {
   const finalUrl = page.finalUrl || item.u;
+  // the start leads to another site: that site has a robots.txt of its own, read before anything of it is taken (0.56.1)
+  if (item.d === 0 && new URL(finalUrl).origin !== origin(s)) {
+    const site = new URL(finalUrl);
+    const rules = await getRobots(s, signal, site.origin);
+    s.home = site.origin;
+    s.robots = rules;
+    if (!robotsAllows(rules.rules, site.pathname + site.search)) { skip(s, item, 'robots'); throw new CrawlError('robots-start'); }
+  }
   const fkey = urlKey(finalUrl);
   const keys = [item.k];
   if (fkey && fkey !== item.k) {
@@ -723,7 +739,7 @@ async function take(s, item, page, signal) {
     if (parts.noindex) return skip(s, item, 'noindex');
     doc = await htmlToDoc(html, finalUrl);
     // little text but scripts: Chromium on your Mac shows the page (0.14.4); its links count too
-    if (wantsRender(html, doc.markdown) && await helperReady()) {
+    if (!nlabTitle(finalUrl) && wantsRender(html, doc.markdown) && await helperReady()) {
       try {
         const shown = await renderPage(finalUrl, { signal });
         const html2 = decodeHtml(shown.bytes, shown.contentType);
@@ -802,43 +818,41 @@ async function writePage(s, p) {
   const have = s._existing.get(urlKey(p.url)) || s._existing.get(urlKey(p.finalUrl));
   const date = today();
   if (have && nodeByPath(have)) {
-    const text = await readNodeText(have);
-    const m = text.match(FRONT);
-    const parts = parseBody(m ? text.slice(m[1].length) : text).parts;
-    const old = parseBody(m ? text.slice(m[1].length) : text).text;
     const slug = slugOf(have);
     s.paths[slug] = have;
     if (!s.order.includes(slug)) { s.order.push(slug); s._add.push(slug); }
-    const sameText = old.trim() === p.doc.markdown.trim();
-    if (sameText && (!p.file || (m && m[1].includes(`file: ${q(p.file)}`)))) { s.counts.same++; return slug; }
-    let head = m ? m[1] : '';
-    if (sameText) {   // only the original in your PDF folder is new
-      head = setField(head, 'file', q(p.file), ['text_fetched']);
-      head = setField(head, 'file_sha1', q(p.fileSha1 || ''), ['file']);
-      await writeNode(have, `${head}${text.slice(m ? m[1].length : 0)}`);
+    let sameText = false;
+    const { changed } = await editNode(have, (text) => {
+      const m = text.match(FRONT);
+      const { parts, text: old } = parseBody(m ? text.slice(m[1].length) : text);
+      sameText = old.trim() === p.doc.markdown.trim();
+      if (sameText && (!p.file || (m && m[1].includes(`file: ${q(p.file)}`)))) return null;
+      let head = m ? m[1] : '';
+      if (sameText) {   // only the original in your PDF folder is new
+        head = setField(head, 'file', q(p.file), ['text_fetched']);
+        head = setField(head, 'file_sha1', q(p.fileSha1 || ''), ['file']);
+        return `${head}${text.slice(m ? m[1].length : 0)}`;
+      }
+      head = setField(head, 'text_via', q(p.doc.via || 'html'), ['fetched', 'source']);
+      head = setField(head, 'text_url', q(p.finalUrl || p.url), ['text_via']);
+      head = setField(head, 'text_fetched', q(date), ['text_url']);
+      head = setField(head, 'fetched', q(date), ['crawl_depth', 'url']);
+      if (p.file) {
+        head = setField(head, 'file', q(p.file), ['text_fetched']);
+        head = setField(head, 'file_sha1', q(p.fileSha1 || ''), ['file']);
+      }
+      return `${head}\n${composeBody(parts, { text: p.doc.markdown, references: p.doc.references || [] })}`;
+    });
+    if (changed) {
       await refreshNode(have);
       s._dirty.set(have, s._dirty.get(have) || 'edited');
-      s.counts.same++;
-      return slug;
     }
-    head = setField(head, 'text_via', q(p.doc.via || 'html'), ['fetched', 'source']);
-    head = setField(head, 'text_url', q(p.finalUrl || p.url), ['text_via']);
-    head = setField(head, 'text_fetched', q(date), ['text_url']);
-    head = setField(head, 'fetched', q(date), ['crawl_depth', 'url']);
-    if (p.file) {
-      head = setField(head, 'file', q(p.file), ['text_fetched']);
-      head = setField(head, 'file_sha1', q(p.fileSha1 || ''), ['file']);
-    }
-    await writeNode(have, `${head}\n${composeBody(parts, { text: p.doc.markdown, references: p.doc.references || [] })}`);
-    await refreshNode(have);
-    s._dirty.set(have, s._dirty.get(have) || 'edited');
-    s.counts.updated++;
+    if (sameText) s.counts.same++; else s.counts.updated++;
     return slug;
   }
   const words = String(p.title).split(/\s+/).slice(0, 7).join(' ');
   const base = slugify(`${siteLabel(p.site)} ${words}`).slice(0, 48).replace(/-+$/, '') || 'page';
-  const path = await freePath(base);
-  await writeNode(path, pageClipText({ ...p, folder: folderSlug, date }));
+  const path = await createNode(() => freePath(base), pageClipText({ ...p, folder: folderSlug, date }));
   await refreshNode(path);
   const slug = slugOf(path);
   s._existing.set(urlKey(p.url), path);
@@ -864,12 +878,13 @@ async function flush(s, { links = false, final = false } = {}) {
     const add = s._add;
     s._add = [];
     const grew = await onFolder(s.folder, async () => {
-      const text = await readNodeText(s.folder);
-      const node = parseNode(text, s.folder);
-      const before = Array.isArray(node.meta.clips) ? node.meta.clips.map(String) : [];
-      const after = [...before, ...add.filter((x) => !before.includes(x))];
-      if (after.length === before.length) return false;
-      await writeNode(s.folder, setField(text, 'clips', yamlValue(after), ['question', 'title_de', 'title']));
+      const { changed: longer } = await editNode(s.folder, (text) => {
+        const { clips } = parseNode(text, s.folder).meta;
+        const before = Array.isArray(clips) ? clips.map(String) : [];
+        const after = [...before, ...add.filter((x) => !before.includes(x))];
+        return after.length === before.length ? null : setField(text, 'clips', yamlValue(after), ['question', 'title_de', 'title']);
+      });
+      if (!longer) return false;
       await refreshNode(s.folder);
       return true;
     });
@@ -891,13 +906,14 @@ async function linkPass(s) {
     const was = s.linked[slug] || [];
     if (!targets.length || (targets.length === was.length && targets.every((x, i) => x === was[i]))) continue;
     try {
-      const text = await readNodeText(path);
-      const have = parseNode(text, path).meta.links;
-      const list = Array.isArray(have) ? have.map(String) : [];
-      const next = [...list, ...targets.filter((x) => !list.includes(x))];
+      const { changed } = await editNode(path, (text) => {
+        const have = parseNode(text, path).meta.links;
+        const list = Array.isArray(have) ? have.map(String) : [];
+        const next = [...list, ...targets.filter((x) => !list.includes(x))];
+        return next.length === list.length ? null : setField(text, 'links', yamlValue(next), ['crawl_depth', 'crawl', 'sources']);
+      });
       s.linked[slug] = targets;
-      if (next.length === list.length) continue;
-      await writeNode(path, setField(text, 'links', yamlValue(next), ['crawl_depth', 'crawl', 'sources']));
+      if (!changed) continue;
       await refreshNode(path);
       out.push(path);
     } catch { /* the clip is gone: nothing to link */ }
@@ -911,16 +927,16 @@ function markFolder(s, status) {
 }
 async function markFolderNow(s, status) {
   try {
-    const text = await readNodeText(s.folder);
-    let next = setField(text, 'crawl_state', q(status), ['crawl', 'clips']);
-    next = setField(next, 'crawl_pages', String(Object.keys(s.paths).length), ['crawl_state']);
-    next = setField(next, 'crawl_date', q(today()), ['crawl_pages']);
-    // for devices that only see the folder (a run on the Mac, 0.14.4): what waits, why it ended, when this was
-    next = setField(next, 'crawl_queue', String((s.queue || []).length), ['crawl_date']);
-    next = setField(next, 'crawl_why', q(s.why || ''), ['crawl_queue']);
-    next = setField(next, 'crawl_at', q(new Date().toISOString()), ['crawl_why']);
-    if (next === text) return false;
-    await writeNode(s.folder, next);
+    const { changed } = await editNode(s.folder, (text) => {
+      let next = setField(text, 'crawl_state', q(status), ['crawl', 'clips']);
+      next = setField(next, 'crawl_pages', String(Object.keys(s.paths).length), ['crawl_state']);
+      next = setField(next, 'crawl_date', q(today()), ['crawl_pages']);
+      // for devices that only see the folder (a run on the Mac, 0.14.4): what waits, why it ended, when this was
+      next = setField(next, 'crawl_queue', String((s.queue || []).length), ['crawl_date']);
+      next = setField(next, 'crawl_why', q(s.why || ''), ['crawl_queue']);
+      return setField(next, 'crawl_at', q(new Date().toISOString()), ['crawl_why']);
+    });
+    if (!changed) return false;
     await refreshNode(s.folder);
     if (status !== 'running') { await noteChanges([[s.folder, 'edited']]); announce([s.folder]); }
     return true;
@@ -955,11 +971,14 @@ export function clipByUrl(href) {
 
 // A single page as a work for the reader ("only this page").
 export function pageWork(url) {
+  // 0.51.0: a page of the nLab has a name, and one address however the link to it was written
+  const name = nlabTitle(url);
+  if (name) url = nlabUrl(name);
   const u = new URL(url);
-  const site = bareHost(u.hostname);
+  const site = name ? 'nLab' : bareHost(u.hostname);
   const pdf = isPdfUrl(url);
   return {
-    key: `url:${urlKey(url)}`, title: `${site}${u.pathname === '/' ? '' : u.pathname}`, authors: [], year: null, venue: site, type: 'page', abstract: '', cited: 0,
+    key: `url:${urlKey(url)}`, title: name || `${site}${u.pathname === '/' ? '' : u.pathname}`, authors: [], year: null, venue: site, type: 'page', abstract: '', cited: 0,
     ids: { doi: '', arxiv: '', pmid: '', pmcid: '', openalex: '', isbn: [] }, free: true, sources: [], ranks: {},
     versions: [{ kind: 'other', free: true, url, pdf: pdf ? url : '', host: site, license: '', via: [] }],
   };
