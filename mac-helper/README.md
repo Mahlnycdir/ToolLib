@@ -40,6 +40,8 @@ Während eines Durchgangs hält er den Mac wach (`caffeinate`; zugeklappt ohne N
 2. Auf dem iPhone: **Einstellungen › Profil geladen › Installieren**, dann **Einstellungen › Allgemein › Info › Zertifikatsvertrauenseinstellungen** und „Toollib Helper CA“ einschalten.
 3. In Toollib auf dem iPhone als Adresse eine der Zeilen „Vom iPhone zu Hause“ aus `helper.py info` eintragen, meist `https://<name-des-macs>.local:8413`, dazu denselben Token.
 
+Eine Zertifikatswarnung im Browser nur wegzutippen reicht nicht: Das gilt höchstens für das eine Zertifikat, Schritt 2 gilt für alle, die der Helfer später ausstellt. Hat Loom ihn einmal erreicht, findet es ihn auch über seine anderen Namen und Adressen. Klemmt es: `grep "does not trust" ~/.toollib-helper/helper.log` zeigt, ob ein Gerät dem Zertifikat nicht traut; Anfragen vom iPhone stehen dort mit `from another device`.
+
 Das Zertifikat taugt nur für Namen und Adressen in deinem Heimnetz (`localhost`, `*.local`, `*.fritz.box`, private Adressen); für fremde Websites kann es nichts bestätigen, selbst wenn jemand die Datei hätte.
 
 ## Befehle

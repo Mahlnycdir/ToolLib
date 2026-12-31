@@ -138,9 +138,12 @@ const author = (s) => ({ name: s.name || `Toollib (${s.device})`, email: s.email
 
 // ------------------------------------------------------------------ sync
 let running = null;
+let after = null;   // the one sync that waits behind it
 
 // Two windows of the app share one local copy: only one may sync at a time (Web Locks, Safari 15.4+).
 // A sync that starts by itself (auto) gives way; one you start waits its turn.
+// While one runs here, no second one starts. One you ask for then lines up behind it, once for everyone who asks: what
+// changed in the meantime goes up together. It does not run at all when the first one already took everything.
 export function syncKnowledge({ auto = false } = {}) {
   if (!running) {
     const go = () => run();
@@ -149,8 +152,17 @@ export function syncKnowledge({ auto = false } = {}) {
       ? locks.request('toollib-sync', { ifAvailable: auto }, (lock) => (lock ? go() : { skipped: true }))
       : go()
     ).finally(() => { running = null; });
+    return running;
   }
-  return running;
+  if (auto) return running;
+  after ??= running.finally(() => { after = null; }).then((r) => (r?.skipped || changesWait() ? syncKnowledge() : r));
+  return after;
+}
+
+// Resolves as soon as no window of the app is syncing.
+export async function syncFree() {
+  const locks = typeof navigator !== 'undefined' && navigator.locks;
+  if (locks) await locks.request('toollib-sync', () => {});
 }
 
 export const isSyncing = () => !!running;
@@ -182,12 +194,15 @@ async function run() {
     if (!url) throw new SyncError('notConfigured');
     if (!navigator.onLine) throw new SyncError('offline');
     const noted = loadPref('sync.notes', {});
-    touched.clear();
+    const marked = loadPref('sync.marks', {});
     const result = (await exists(`${dir}/.git`)) ? await update(s, url, cache) : await cloneRepo(s, url, cache);
     // Everything noted before this sync is on GitHub now; a change made while it ran waits for the next one.
     const notes = loadPref('sync.notes', {});
-    for (const [p, what] of Object.entries(noted)) if (notes[p] === what && !touched.has(p)) delete notes[p];
+    const marks = loadPref('sync.marks', {});
+    for (const [p, what] of Object.entries(noted)) if (notes[p] === what && marks[p] === marked[p]) delete notes[p];
+    for (const p of Object.keys(marks)) if (!notes[p]) delete marks[p];
     savePref('sync.notes', notes);
+    savePref('sync.marks', marks);
     const stats = await knowledgeStats();
     state.last = {
       time: Date.now(),
@@ -224,24 +239,33 @@ const changeListeners = new Set();
 export function onNoteChange(fn) { changeListeners.add(fn); return () => changeListeners.delete(fn); }
 const tellChange = (entries) => { for (const fn of changeListeners) { try { fn(entries); } catch (e) { console.warn(e); } } };
 
-// the files changed since the sync that runs now began: their notes stay for the next one
-const touched = new Set();
+// Every change gives its file a new mark. A sync compares the marks from its start and its end: a file with another mark
+// was changed meanwhile, and its note stays for the next sync. In localStorage, so it also counts for a change made in
+// another window than the one that syncs.
+function mark(paths) {
+  const marks = loadPref('sync.marks', {});
+  for (const p of paths) marks[p] = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  savePref('sync.marks', marks);
+}
+
+// Is there a change no finished sync has taken along? pending alone can miss one: a tick made in the second in which a
+// sync ends leaves the file as long as it was, and git then sees no difference.
+export const changesWait = () => Object.keys(loadPref('sync.notes', {})).length > 0;
 
 export function noteChange(path, what) {
-  touched.add(path);
-  tellChange([[path, what]]);
+  mark([path]);
   const notes = loadPref('sync.notes', {});
   const before = notes[path];
   if (before === 'added' && what === 'removed') delete notes[path];   // it never reached GitHub
   else notes[path] = before === 'added' && what === 'edited' ? 'added' : what;
   savePref('sync.notes', notes);
+  tellChange([[path, what]]);
   return refreshPending();
 }
 
 // Several changes at once (0.14.3: a run through a website writes many clips), with one look at the status afterwards.
 export function noteChanges(entries) {
-  for (const [path] of entries) touched.add(path);
-  tellChange(entries);
+  mark(entries.map(([path]) => path));
   const notes = loadPref('sync.notes', {});
   for (const [path, what] of entries) {
     const before = notes[path];
@@ -249,6 +273,7 @@ export function noteChanges(entries) {
     else notes[path] = before === 'added' && what === 'edited' ? 'added' : what;
   }
   savePref('sync.notes', notes);
+  tellChange(entries);
   return refreshPending();
 }
 
@@ -639,6 +664,7 @@ export async function removeLocalCopy() {
   state.pending = 0;
   savePref('sync.last', null);
   savePref('sync.notes', {});
+  savePref('sync.marks', {});
   emit();
 }
 

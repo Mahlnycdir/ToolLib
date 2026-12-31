@@ -1065,3 +1065,35 @@ Tests: `62-befehle.cjs`.
 - `shell/chart-touch.js`: `slide(svg, { at, off })` ist der einzige Weg, ein Diagramm mit Finger oder Maus zu lesen; `readout(svg, box, pick)` zeichnet dazu Strich, Punkte und Schild. Jedes neue Diagramm nimmt eines davon. Kinder des SVG haben `pointer-events: none`, weil neu gezeichnete Teile sonst die Berührung verlieren.
 - `SOFT_TOP` in shell.js: Kästen, die unter einem stehenden Kopf scrollen und oben auslaufen (`.soft-top`). Kästen mit eigenen klebenden Werkzeugen oder Menüs darin gehören nicht hinein.
 - `mendExample`: „findet nichts mehr“ heißt, beim letzten Holen fand keine Variable etwas, obwohl Seiten antworteten. Spalten mit Werten bleiben. Test: 41-anzeige.cjs.
+
+## 0.60.0 Abgleich mit Warteschlange (30.12.)
+
+Tests: SY32 bis SY39, SY42 und SY43 in `33-abgleich.mjs`. Ersetzt die 12 Sekunden aus 0.56.5.
+
+- **Regel:** Ob abgeglichen werden darf, entscheidet der Zustand, nicht eine Uhr. Läuft ein Abgleich, startet kein zweiter. Was sich währenddessen ändert, wartet, und am Ende des ersten (`onSyncChange` in autosync.js) geht alles zusammen hoch. Vorher blieb so eine Änderung liegen, bis der Blick jede Minute sie fand, im schlechtesten Fall zehn Minuten.
+- **sync.js** `changesWait()`: Gibt es eine Änderung, die noch kein fertiger Abgleich mitgenommen hat? `pending` allein reicht nicht: Ein Haken in derselben Sekunde ändert die Größe der Datei nicht, und git sieht keinen Unterschied. Jede Änderung setzt eine Marke in `sync.marks` (localStorage, gilt also auch für ein zweites Fenster). Eine Vormerkung verschwindet nur, wenn die Marke seit dem Start des Abgleichs dieselbe ist.
+- **sync.js** `syncKnowledge()` während eines Abgleichs: Ein eigener Tipp auf Sync stellt sich einmal hinten an und läuft nur, wenn noch etwas wartet. `syncFree()` ist fertig, sobald kein Fenster mehr abgleicht.
+- **autosync.js:** `AFTER_CHANGE` (2 s) und `GAP` (15 s zwischen zwei Uploads) halten nur die Zahl der Commits klein, GitHub empfiehlt höchstens 6 Pushes je Minute und Repo. Die Sicherheit hängt nicht an ihnen. Ein Haken zählt nicht mehr als Schreiben (`TYPING`). Geht die App in den Hintergrund, startet sofort, was wartet. Wird ein Abgleich dabei abgeschnitten, gilt das nicht als Fehler mit fünf Minuten Pause.
+
+## 0.60.0 Automatischer Abruf ohne neuen Wert (30.12.)
+
+Test: B9 in `06-recherche.test.mjs`.
+
+- **collect.js** `runQuery(q, { auto: true })`: Holt die Uhr eine Abfrage und findet dasselbe wie vorher, schreibt Loom keine Datei, also kein Commit. Wann zuletzt nachgesehen wurde, steht in `collect.looked` nur auf dem Gerät, und `withLook` setzt es beim Lesen als `result.fetched` ein. Von Hand geholt wird immer gespeichert.
+
+## 0.60.0 Daten-Widgets und Export (30.12.)
+
+Tests: `36-export.cjs`, `37-widget.cjs`, `60-sicherung.mjs`.
+
+- `services/data-view.js`: bringt jede Abfrage in eine Form (`dataOf`: Spalten, Linien mit Punkten, Zeilen), dazu Zeitraum, Zusammenfassen, Tagesgang. `shell/data-widget.js`: Ansichten (`VIEW`), Diagramm (`chart`, SVG), Fenster (`editData`). Einstellungen stehen im Baustein `w_<id>` in start.md oder in der Projektdatei, geprüft von `dataView` in widget-store.js; geschrieben wird nur, was vom Anfangswert abweicht.
+- `services/data-backup.js`: Die Widgets auf Heute liegen in start.md und nicht im localStorage, `savePref` erfasst sie also nicht. backup.js reicht sie über `setOutside` in die Sicherung und schreibt sie beim Laden samt Platz und Größe zurück. Auf einem neuen Gerät warten sie unter `start.data.waiting`, bis die erste Kopie von GitHub da ist (die ersetzt den ganzen Ordner). Beim Laden wird kein Widget gelöscht, das nicht in der Datei steht.
+- `services/collect-export.js`, `shell/collect-export.js`: Export, Tankstellen nur über `keyOf`/`historyOf`.
+
+## 0.60.0 Mac-Helfer zuverlässig erreichen (30.12.)
+
+Tests: `70-helfer.py` (echte Zertifikate) und `71-erreichbar.cjs` (Netz nachgestellt, Mac und iPhone).
+
+- **Neu `services/helper-link.js`:** `waysTo` nennt die Adressen zum Helfer (die eingetragene, dazu Namen und Nummern, die er selbst in `/ping` nennt), `firstAnswer` fragt sie kurz nacheinander, die erste gute Antwort zählt. Nur https und nur Adressen im Heimnetz; das Zertifikat prüft der Browser wie immer. Gemerkt in `helper.reach`, nur auf diesem Gerät, baut sich von selbst wieder auf.
+- **research.js `helperReady`:** Nach einem Fehlschlag wieder nach 15, 30, 60, dann 120 s (vorher immer 120). Eine einzelne verlorene Anfrage sperrt den Helfer nicht mehr. Zurück in Loom oder wieder online: neu gefragt. `helperState().why` nennt den Grund, `helperFetch` wiederholt Lesen und Aufnahmen einmal (`repeat`), Aufträge an Claude nie.
+- **Neu `shell/helper-why.js`:** derselbe Satz überall. Schläft der Mac, kommt keine Antwort (`silent`). Fehlendes Vertrauen, falsche Adresse und ein Helfer, der nicht läuft, brechen sofort ab (`refused`); genauer sagt es der Browser einer Seite nicht.
+- **helper.py:** Ein neues Serverzertifikat gibt es nur noch für einen neuen Namen, eine neue Adresse oder vor dem Ablauf, nicht wenn ein Name kurz fehlt. Neue Adressen bemerkt er nach 20 s statt 10 min. `/ping` nennt `ips`. Im Protokoll steht, ob eine Anfrage von diesem Mac kam und ob ein Gerät dem Zertifikat nicht traut.

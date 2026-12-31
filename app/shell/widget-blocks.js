@@ -21,20 +21,20 @@ import { nodeHref, nodeTitle, typeLabel, typeTile } from './node-view.js';
 import { renderMarkdown, setTask } from './markdown.js';
 import { pickNode } from './link-ui.js';
 import { miniNet } from './net-view.js';
-import { dataBlockBody } from './collect-view.js';
 import { queryNow } from '../services/collect.js';
+import { dataBlockBody, editData } from './data-widget.js';
 import { buildBlockBody } from './workshop-view.js';
 
 const iconEl = (name, cls = '') => h('span', { class: `icon ${cls}`, html: icon(name) });
 export const BLOCK_ICON = { link: 'link', search: 'search', note: 'edit', check: 'check', net: 'net', countdown: 'target', data: 'vars', build: 'hammer' };
-export const blockTitle = (cfg) => cfg.title || t(`block.${cfg.kind}`);
-export const blockChoices = () => BLOCKS.filter((k) => k !== 'data' && k !== 'build').map((k) => ({ value: `block:${k}`, label: t(`block.${k}`), icon: BLOCK_ICON[k], detail: t(`block.${k}.hint`) }));
+export const blockTitle = (cfg) => cfg.title || (cfg.kind === 'data' && queryNow(cfg.query)?.title) || t(`block.${cfg.kind}`);
+export const blockChoices = () => BLOCKS.filter((k) => k !== 'build').map((k) => ({ value: `block:${k}`, label: t(`block.${k}`), icon: BLOCK_ICON[k], detail: t(`block.${k}.hint`) }));
 // a search typed in a link tile opens the command bar with it (shell.js listens)
 export const searchFor = (q) => window.dispatchEvent(new CustomEvent('toollib:search', { detail: String(q) }));
 const days = (date) => Math.round((new Date(`${date}T00:00:00`) - new Date(new Date().toDateString())) / 864e5);
 
 const BODY = {
-  // 0.35.0: the table of a query from "Daten sammeln" (collect-view.js)
+  // a query from "Daten sammeln": a line, a number, bars, a usual day or a table (0.60.0, data-widget.js)
   data(cfg, api) { return dataBlockBody(cfg, api); },
   build(cfg) { return buildBlockBody(cfg); },   // 0.40
   // tiles to a tool, a node or a project, or a search
@@ -169,6 +169,7 @@ export const blockHasContent = (cfg) => !!String(cfg.content || '').trim();
 const field = (id, label, input) => h('label', { class: 'set-field', for: id }, h('span', { class: 'field-label', text: label }), input);
 
 export async function editBlock(cfg0) {
+  if (cfg0.kind === 'data') return editData(cfg0);   // 0.60.0: a window of its own, with a preview
   const cfg = { ...cleanConfig(cfg0) };
   const title = h('input', { class: 'field', id: 'block-title', type: 'text', value: cfg.title, placeholder: t(`block.${cfg.kind}`), maxlength: '80' });
   const parts = [field('block-title', t('block.title'), title)];
@@ -181,9 +182,6 @@ export async function editBlock(cfg0) {
   } else if (cfg.kind === 'build') {
     const d = cfg.build ? nodeByPath(cfg.build) : null;
     parts.push(h('p', { class: 'muted small', text: d ? t('ws.block.of', { title: d.title }) : t('ws.block.gone') }));
-  } else if (cfg.kind === 'data') {
-    const d = queryNow(cfg.query);
-    parts.push(h('p', { class: 'muted small', text: d ? t('collect.block.of', { title: d.title }) : t('collect.block.gone') }));
   } else if (cfg.kind === 'countdown') {
     const date = h('input', { class: 'field', id: 'block-date', type: 'date', value: cfg.date });
     const what = h('input', { class: 'field', id: 'block-what', type: 'text', value: cfg.what, placeholder: t('due.whatHint') });

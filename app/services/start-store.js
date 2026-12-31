@@ -176,6 +176,22 @@ onFocusOrderSave(setFocusField);
 // a new building block: its config, then its place at the end of the widgets
 export const addStartBlock = (id, cfg) => changeStart((text, s) => setField(withConfig(text, id, cfg, ['pult', 'wide', 'widgets', ...AFTER]), 'widgets', yamlValue([...s.widgets, id]), AFTER));
 export const saveStartBlock = (id, cfg) => changeStart((text) => withConfig(text, id, cfg, ['pult', 'wide', 'widgets', ...AFTER]));
+// several blocks at once, each to its place, and some taken away (0.60.0: the data widgets from a settings file)
+export const putStartBlocks = (list, drop = []) => changeStart((text, s) => {
+  let next = text;
+  const size = { ...s.size }; const col = { ...s.col };
+  for (const id of drop) { next = withoutBlock(next, id); delete size[id]; delete col[id]; }
+  const ids = s.widgets.filter((id) => !drop.includes(id) && !list.some((x) => x.id === id));
+  for (const x of [...list].sort((a, b) => a.index - b.index)) {
+    ids.splice(Math.min(x.index, ids.length), 0, x.id);
+    next = withConfig(next, x.id, x.cfg, ['pult', 'size', 'widgets', ...AFTER]);
+    if (x.size) size[x.id] = x.size; else delete size[x.id];
+    if (x.col == null) delete col[x.id]; else col[x.id] = x.col;
+  }
+  next = setField(next, 'widgets', yamlValue(ids), AFTER);
+  next = removeField(setField(next, 'size', JSON.stringify(cleanSizes(size)), ['widgets', ...AFTER]), 'wide');
+  return Object.keys(cleanCol(col)).length ? setField(next, 'col', JSON.stringify(cleanCol(col)), ['size', 'widgets', ...AFTER]) : removeField(next, 'col');
+});
 // base: the content you began with; what changed elsewhere meanwhile is merged in (0.49.1) → { text, changed, merged }
 export async function saveStartContent(id, body, base = null) {
   let text = '';

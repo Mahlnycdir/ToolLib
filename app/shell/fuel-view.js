@@ -11,6 +11,8 @@ import { EVERY, EVERY_MS, collectRunning, keepPrices, onQueries, removeQuery, ru
 import { MAX_STATIONS, RADII, TYPES, cleanFuel, findPlace, fuelKey, historyOf, isFuelKey, nearby, priceIn, townNear, townStations } from '../services/fuel.js';
 import { saveResearchSetting } from '../services/research.js';
 import { ago } from './collect-view.js';
+import { exportData } from './collect-export.js';
+import { queryToStart } from './data-widget.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const DAY = 864e5;
@@ -298,6 +300,8 @@ export function fuelView(q0, { onOpen = () => {}, onCopy = () => {} } = {}) {
   every.addEventListener('change', () => { q.every = every.value; keep(); drawChart(); });
   const copy = h('button', { type: 'button', class: 'btn', text: t('fuel.copy') });
   copy.addEventListener('click', async () => { await saving; onCopy({ title: '', every: q.every, fuel: { rad: f.rad, type: f.type } }); });
+  const out = h('button', { type: 'button', class: 'btn cl-export', onclick: async () => { await saving; exportData({ ...q, fuel: f }); } }, h('span', { class: 'icon', html: icon('download') }), h('span', { text: t('collect.export') }));   // 0.60.0
+  const widget = h('button', { type: 'button', class: 'btn cl-widget', onclick: async () => { await saving; try { if (await queryToStart(q)) toast(t('collect.widget.done'), 'ok', 5000, { label: t('nav.home'), run: () => { location.hash = '#/home'; } }); } catch (e) { console.warn(e); toast(t('create.failed'), 'error', 5000); } } }, h('span', { class: 'icon', html: icon('blocks') }), h('span', { text: t('collect.widget') }));
   const del = h('button', { type: 'button', class: 'link-btn small', text: t('collect.delete') });
   del.addEventListener('click', async () => {
     if (!(await confirmDialog(t('collect.delete'), t('collect.delete.confirm', { title: q.title }), { okLabel: t('delete.ok'), danger: true }))) return;
@@ -310,7 +314,7 @@ export function fuelView(q0, { onOpen = () => {}, onCopy = () => {} } = {}) {
   }
   const result = h('section', { class: 'fu-result' }, now,
     h('div', { class: 'cl-chart-box' }, h('div', { class: 'fu-bar' }, types, spans), svg, legend, tip),
-    h('div', { class: 'fu-row' }, go, every, copy), h('p', { class: 'muted small fu-note', text: t('fuel.open') }), del);
+    h('div', { class: 'fu-row' }, go, every, out, widget, copy), h('p', { class: 'muted small fu-note', text: t('fuel.open') }), del);
   // the order is settled when the window opens: ticking the first station must not push the list away
   const root = h('div', { class: `fu${f.stations.length ? ' fu-first' : ''}` }, h('header', { class: 'cl-head' }, h('div', { class: 'cl-kicker small', text: t('research.task.collect') }), title),
     keyBox, say,
@@ -320,7 +324,7 @@ export function fuelView(q0, { onOpen = () => {}, onCopy = () => {} } = {}) {
     root.classList.toggle('fu-empty', !f.stations.length);
     result.hidden = !f.stations.length && !q.id;
     go.disabled = !f.stations.length;
-    del.hidden = !q.id;
+    del.hidden = !q.id; out.disabled = widget.disabled = !q.id;
     drawList(); drawNow(); drawChart();
   }
   const ro = new ResizeObserver(() => drawChart());

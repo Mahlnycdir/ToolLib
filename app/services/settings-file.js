@@ -35,9 +35,9 @@ export const STAYS = {
   // text not saved yet
   draft: ['toollib.draft.*', 'toollib.snippet.draft', 'toollib.run.edit.*'],
   // running or done here; an old file would bring back a wrong state (sync.notes: which changes are not on GitHub yet)
-  running: ['toollib.sync.last', 'toollib.sync.notes', 'toollib.ai.job', 'toollib.ai.steps', 'toollib.grow.now', 'toollib.timer', 'toollib.loom.run',
+  running: ['toollib.sync.last', 'toollib.sync.notes', 'toollib.sync.marks', 'toollib.collect.looked', 'toollib.helper.reach', 'toollib.ai.job', 'toollib.ai.steps', 'toollib.grow.now', 'toollib.timer', 'toollib.loom.run',
     'toollib.loom.learn', 'toollib.loom.dismissed', 'toollib.helper.done.*', 'toollib.helper.started.*', 'toollib.canvas.repaired',
-    'toollib.research.tankAsked', 'toollib.dl.added', 'toollib.start.order.told'],
+    'toollib.research.tankAsked', 'toollib.dl.added', 'toollib.start.order.told', 'toollib.start.data.waiting'],
   // content, not settings: conversations, how far you read; the order in focus comes from start.md in the knowledge
   content: ['toollib.loom.chats', 'toollib.loom.talk', 'toollib.path.progress', 'toollib.reader.progress', 'toollib.focus.order'],
 };
@@ -63,6 +63,9 @@ const KEYS = {
   'search.learned': 'json',
   // 0.26.0: how far the network may reach
   'net.maxDepth': 'number', 'net.maxNodes': 'number',
+  // 0.60.0: the data widgets of Heute. They live in start.md, not in this browser: backup.js hands them in (setOutside)
+  // and writes them back (data-backup.js)
+  'start.data': 'json',
   // 0.32.0 (Loom): whether the light breathes, and what Loom may do
   'look.motion': 'boolean', 'loom.suggest': 'string', 'loom.attach': 'boolean', 'loom.model': 'string', 'loom.claude.model': 'string',
   // 0.59.1 (ENTE: "müssen alles genauso geladen werden"): everything of Settings › Defaults (prefs.js) and the rest of the
@@ -125,7 +128,12 @@ function plainJson(v, depth) {
   return false;
 }
 
+// settings kept elsewhere: storage key → value
+const outside = new Map();
+export const setOutside = (key, value) => { if (value === undefined) outside.delete(key); else outside.set(key, value); };
+export const START_DATA = 'toollib.start.data';
 function read(storageKey) {
+  if (storageKey === START_DATA) return outside.get(storageKey);
   try {
     const raw = localStorage.getItem(storageKey);
     return raw == null ? undefined : JSON.parse(raw);
@@ -140,7 +148,7 @@ function scan() {
   const skipped = [];
   const keys = [];
   try { for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i)); } catch { /* no storage */ }
-  for (const k of keys.sort()) {
+  for (const k of [...keys.filter((x) => !outside.has(x)), ...outside.keys()].sort()) {
     const kind = kindOf(k);
     if (!kind) continue;
     const v = read(k);
@@ -153,8 +161,8 @@ export const collectSettings = () => scan().settings;
 export const skippedSettings = () => scan().skipped;   // shown before saving: nothing is left out silently
 
 // Settings at their default when the file was made (nothing stored): loading puts them back to it as well. Not for
-// addresses, accounts and secrets: what only this device has of those stays.
-const KEEPS = /^(toollib\.(sync\.(?!auto$)|research\.(worker|helper)$)|kobra\.git\.)/;
+// addresses, accounts, secrets and widgets: what only this device has of those stays.
+const KEEPS = /^(toollib\.(start\.data$|sync\.(?!auto$)|research\.(worker|helper)$)|kobra\.git\.)/;
 const resettable = (k) => !!kindOf(k) && !isSecret(k) && !KEEPS.test(k);
 const atDefault = (settings) => [...new Set([...Object.keys(KEYS), ...DEFAULTS.map(([k]) => k)])].map((k) => `toollib.${k}`).filter((k) => resettable(k) && !(k in settings));
 
@@ -252,9 +260,10 @@ export function diffSettings(settings, unset = []) {
 export function applySettings(rows) {
   const chosen = rows.filter((r) => (r.state === 'reset' ? resettable(r.key) : r.state !== 'same' && kindOf(r.key) && valid(kindOf(r.key), r.next)));
   if (!chosen.length) return 0;
-  const before = chosen.map((r) => ({ key: r.key, raw: (() => { try { return localStorage.getItem(r.key); } catch { return null; } })() }));
+  const before = chosen.map((r) => ({ key: r.key, raw: r.key === START_DATA ? JSON.stringify({ was: r.now || [], came: r.next }) : (() => { try { return localStorage.getItem(r.key); } catch { return null; } })() }));
   try { sessionStorage.setItem(UNDO, JSON.stringify({ at: Date.now(), before })); } catch { /* no way back, but the import still works */ }
   for (const r of chosen) {
+    if (r.key === START_DATA) continue;   // backup.js writes those
     try { if (r.state === 'reset') localStorage.removeItem(r.key); else localStorage.setItem(r.key, JSON.stringify(merged(r.key, r.next))); } catch { /* storage full */ }
   }
   return chosen.length;
@@ -280,12 +289,15 @@ export function undoInfo() {
   }
 }
 
+export function undoOutside() {
+  try { return JSON.parse(JSON.parse(sessionStorage.getItem(UNDO)).before.find((x) => x.key === START_DATA).raw); } catch { return null; }
+}
 export function undoImport() {
   let u = null;
   try { u = JSON.parse(sessionStorage.getItem(UNDO) || 'null'); } catch { u = null; }
   if (!u || !Array.isArray(u.before)) return 0;
   for (const { key, raw } of u.before) {
-    if (!kindOf(key)) continue;
+    if (!kindOf(key) || key === START_DATA) continue;
     try { if (raw == null) localStorage.removeItem(key); else localStorage.setItem(key, raw); } catch { /* storage */ }
   }
   try { sessionStorage.removeItem(UNDO); } catch { /* gone */ }

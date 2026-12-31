@@ -3,12 +3,13 @@
 import { h, toast } from '../../services/ui.js';
 import { t, getLang } from '../../i18n/i18n.js';
 import { loadPref, savePref } from '../../services/prefs.js';
-import { researchSettings, saveResearchSetting, setSourceOn, sourceOn, testResearch } from '../../services/research.js';
+import { helperState, researchSettings, saveResearchSetting, setSourceOn, sourceOn, testResearch } from '../../services/research.js';
 import { SOURCE_LIST } from '../../services/source-list.js';
 import { errorText } from '../research-view.js';
 import { crawlDefaults } from '../../services/crawl.js';
 import { learnOn, setLearnOn } from '../../services/learn.js';
 import { iconEl, secretField } from './parts.js';
+import { addressSpace } from '../../services/helper-link.js';
 
 // Research (0.14.0): your fetcher for the sites the browser may not read directly, the free keys, the sources.
 // One field of the research settings, saved when it loses the focus; secret ones get a "Show" button.
@@ -75,12 +76,23 @@ export function helperCard() {
   helper.input.before(addrRow);
   addrRow.append(helper.input, tryTab);
   const lines = testLines();
-  const test = testButton([helper, helperToken], () => testResearch(lines.show, { only: 'helper' }));
+  // Trust once and for all: going on past the certificate warning only holds for a while, then the warning is back.
+  // Shown wherever the helper is another device, also while it answers: after such a warning everything looks fine.
+  const trust = h('details', { class: 'helper-trust', id: 'helper-trust' }, h('summary', { text: t('helper.trust.title') }),
+    h('p', { class: 'muted small', text: t('helper.trust.why') }),
+    h('ol', {}, ...[1, 2, 3, 4].map((n) => h('li', { text: t(`helper.trust.${n}`) }))));
+  const drawTrust = () => { trust.hidden = !helper.input.value.trim() || addressSpace(helper.input.value.trim()) === 'loopback'; };
+  helper.input.addEventListener('input', drawTrust);
+  drawTrust();
+  const test = testButton([helper, helperToken], async () => {
+    await testResearch(lines.show, { only: 'helper' });
+    if (helperState().why === 'refused') trust.open = true;
+  });
   return h('section', { class: 'card', id: 'settings-helper' },
     h('h2', { text: t('settings.research.helperTitle') }),
     h('p', { class: 'muted', text: t('settings.research.helperIntro') }),
     helper.row, helperToken.row,
-    h('div', { class: 'btn-row' }, test), lines.result);
+    h('div', { class: 'btn-row' }, test), lines.result, trust);
 }
 
 // One list of all sources (0.57.0): a row per source, a tick for "Learn" and one for "Papers"; no box where it has

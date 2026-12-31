@@ -718,7 +718,8 @@ export function projectWidgetView(id, p, ctx, members = projectNodes(p.links)) {
   const { path, go } = ctx;
   const block = p.blocks?.get(id);
   if (block) {
-    const body = blockBody(block, { go, focus: nodeByPath(path), draftKey: `${path}#${id}`, saveContent: (text, base) => saveProjectBlockContent(path, id, text, base) });
+    const body = blockBody(block, { go, focus: nodeByPath(path), draftKey: `${path}#${id}`, saveContent: (text, base) => saveProjectBlockContent(path, id, text, base),
+      edit: async () => { const cfg = await editBlock(block); if (cfg && await saveProjectBlock(path, id, cfg)) ctx.redraw?.(); } });
     return body && { kind: `block-${block.kind}`, title: blockTitle(block), icon: BLOCK_ICON[block.kind], body, editable: true, hasContent: blockHasContent(block) };
   }
   const body = WIDGET_BODY[id]?.(p, members, ctx);

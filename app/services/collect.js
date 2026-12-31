@@ -27,6 +27,7 @@
 import { escapeRe, exprOf, findValues, hasOwnExpr, lookIn, nameRegex, nearName, spellings, toNumber, VALUE } from './collect-match.js';
 import { KNOWLEDGE, editFile, exists, listTree, readText, removeFile } from './storage.js';
 import { noteChange } from './sync.js';
+import { loadPref, savePref } from './prefs.js';
 import { canWebSearch, fetchPage, hasFetcher, helperReady, webSearch } from './research.js';
 import { normalizeLink, parseRobots, robotsAllows, sameSite, scopeFor, isPdfUrl, skipByName } from './crawl.js';
 import { slugify } from './nodes.js';
@@ -103,11 +104,23 @@ export async function listQueries({ fresh = false } = {}) {
   const files = (await listTree(`${KNOWLEDGE}/${DIR}`).catch(() => [])).filter((f) => f.type === 'file');
   for (const f of files) {
     if (!/^[a-z0-9-]+\.json$/.test(f.path)) continue;
-    try { const q = cleanQuery(JSON.parse(await readText(`${KNOWLEDGE}/${DIR}/${f.path}`))); q.id = f.path.replace(/\.json$/, ''); if (q.fuel) q.result = await fuelResult(q.id, files.map((x) => x.path)); out.push(q); } catch { /* a broken file stays out */ }
+    try { const q = cleanQuery(JSON.parse(await readText(`${KNOWLEDGE}/${DIR}/${f.path}`))); q.id = f.path.replace(/\.json$/, ''); if (q.fuel) q.result = await fuelResult(q.id, files.map((x) => x.path)); else withLook(q); out.push(q); } catch { /* a broken file stays out */ }
   }
   out.sort((a, b) => (b.result?.fetched || '').localeCompare(a.result?.fetched || '') || a.title.localeCompare(b.title));
   cache = out;
   return out;
+}
+// A fetch by itself that found just what is there already writes no file, so it makes no commit. When it looked stays on
+// this device: then the query is not due again at once, and "fetched … ago" is right here.
+const LOOKED = 'collect.looked';
+function withLook(q) {
+  const at = loadPref(LOOKED, {})?.[q.id];
+  if (q.result && at > q.result.fetched) q.result = { ...q.result, fetched: at };
+}
+function noteLook(id, at) {
+  const all = loadPref(LOOKED, {}) || {};
+  for (const k of Object.keys(all)) if (Date.now() - Date.parse(all[k]) > 30 * 864e5) delete all[k];
+  savePref(LOOKED, { ...all, [id]: at });
 }
 // fuel prices keep their measurements in files of their own; the query only learns when the last one was
 async function fuelResult(id, files) { const fetched = await lastMeasured(id, files); return fetched ? cleanResult({ fetched }) : null; }
@@ -373,10 +386,11 @@ export function stopQuery() { running?.abort.abort(); }
 
 // Fetches, finds, works out and keeps the result in the query. onProgress({ done, total, url }).
 // Returns the saved query; rows you confirmed before stay confirmed when their values did not change.
-export async function runQuery(q0, { onProgress } = {}) {
+// auto: the schedule fetches; then nothing is written when nothing new came.
+export async function runQuery(q0, { onProgress, auto = false } = {}) {
   if (running) throw new Error('busy');
   if (q0.fuel) return runFuel(q0);
-  let q = await saveQuery(q0);
+  let q = auto ? q0 : await saveQuery(q0);
   const abort = new AbortController();
   const signal = abort.signal;
   running = { id: q.id, done: 0, total: 0, abort };
@@ -478,7 +492,9 @@ export async function runQuery(q0, { onProgress } = {}) {
   const byPage = new Map();
   for (const r of rows) byPage.set(r.page, [...(byPage.get(r.page) || []), r]);
   for (const v of q.vars) missing[v.name] = [...byPage.values()].filter((list) => list.every((r) => r.values[v.name] == null)).length + Math.max(0, pages - without - byPage.size);
-  q = await saveQuery(recompute({ ...q, result: { fetched: now, rows: [...kept, ...rows].slice(-HISTORY_MAX), pages, missing, errors, without } }));
+  const next = recompute({ ...q, result: { fetched: now, rows: [...kept, ...rows].slice(-HISTORY_MAX), pages, missing, errors, without } });
+  const plain = (x) => JSON.stringify({ ...cleanResult(x), fetched: '' });
+  if (auto && q.result && plain(next.result) === plain(q.result)) { noteLook(q.id, now); cache = null; q = await loadQuery(q.id); } else q = await saveQuery(next);
   tell();
   return q;
 }
@@ -562,7 +578,7 @@ export function startCollectSchedule() {
       const ms = offRound();
       if (ms) { await new Promise((ok) => setTimeout(ok, ms)); due[0] = await loadQuery(due[0].id); if (!due[0] || running || dueAt(due[0]) > Date.now()) return; }
     }
-    if (due.length) { try { await runQuery(due[0]); } catch (e) { console.warn('Collect', e); } }
+    if (due.length) { try { await runQuery(due[0], { auto: true }); } catch (e) { console.warn('Collect', e); } }
   };
   timer = setInterval(look, 10 * 60e3);
   setTimeout(look, 30e3);

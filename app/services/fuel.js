@@ -251,6 +251,7 @@ export async function historyOf(id, since = 0) {
   for (const n of await weeksOf(id)) if (n.slice(0, 10) >= from) out.push(...parseLines(await readText(`${KNOWLEDGE}/${dirOf(id)}/${n}`).catch(() => '')));
   return out.filter((m) => m.time >= since).sort((a, b) => a.time - b.time);
 }
+export const keyOf = short;   // the name of a station in the weekly files
 export const priceIn = (m, stationId) => m.prices[short(stationId)];
 export async function lastMeasured(id, files) {
   const n = (await weeksOf(id, files)).pop();

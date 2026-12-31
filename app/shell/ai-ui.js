@@ -12,6 +12,7 @@ import { h, toast, modal, confirmDialog, pickFiles, formatBytes } from '../servi
 import { icon } from '../services/icons.js';
 import { t, getLang } from '../i18n/i18n.js';
 import { modelPicker } from './claude-ui.js';
+import { helperWhy } from './helper-why.js';
 import { aiState, startFromFile, loadJob, answerJob, cancelJob, pendingJob, setPending, cleanProposal, AI_ACCEPT, AI_MAX_BYTES, startStep, stepJob, setStepJob, cleanStepResult } from '../services/ai.js';
 import { createProject, addSubStep, setDue, addLink, addToProject, setProjectField, setFocus, loadProject, setStepStatus } from '../services/projects.js';
 import { loadArchive, collectionById, createEntry, nameOf } from '../services/archive.js';
@@ -75,7 +76,7 @@ export async function openFromFile({ go } = {}) {
 
 async function notReady(st) {
   const key = !st.helper ? 'ai.setup.noHelper' : !st.reachable ? 'ai.setup.away' : st.old ? 'ai.setup.oldHelper' : 'ai.setup.noClaude';
-  await modal({ title: t('ai.file.title'), body: h('div', { class: 'ai-setup' }, h('p', { text: t(key) }), h('p', { class: 'muted small', text: t('ai.setup.how') })), actions: [{ label: t('action.close'), value: true, kind: 'primary' }] });
+  await modal({ title: t('ai.file.title'), body: h('div', { class: 'ai-setup' }, h('p', { text: key === 'ai.setup.away' ? helperWhy() : t(key) }), h('p', { class: 'muted small', text: t('ai.setup.how') })), actions: [{ label: t('action.close'), value: true, kind: 'primary' }] });
 }
 
 async function askFile(cols) {

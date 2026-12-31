@@ -6,6 +6,7 @@
 //                                             only when you tap "Claude fragen"); 'claude' = after that Claude too (0.54.0,
 //                                             through the Mac helper). Your own models are one more value here later.
 //   loom.claude.model  'auto' | 'haiku' | 'sonnet' | 'opus'   how big a job Claude gets by itself
+import { helperWhy } from '../helper-why.js';
 import { follow } from '../../services/follow.js';
 import { h } from '../../services/ui.js';
 import { t } from '../../i18n/i18n.js';
@@ -70,6 +71,7 @@ export function loomSpeechCard() {
   const active = h('span', { class: 'chip speech-active', id: 'speech-active', text: '…' });
   const forget = h('button', { type: 'button', class: 'btn small ghost', id: 'speech-forget', hidden: true, text: t('settings.loom.speech.here.remove') });
   const mac = h('span', { class: 'chip muted', id: 'speech-mac', text: '…' });
+  const macWhy = h('p', { class: 'small muted', id: 'speech-mac-why', role: 'status', hidden: true });
   const here = h('span', { class: 'chip muted', id: 'speech-here', text: '…' });
   const load = h('button', { type: 'button', class: 'btn small', id: 'speech-load', hidden: true, text: t('settings.loom.speech.here.load') });
   const wait = h('span', { class: 'chip muted', id: 'speech-waiting', text: '…' });
@@ -78,6 +80,8 @@ export function loomSpeechCard() {
     const m = await macState({ fresh: true });
     mac.textContent = t(m.ok ? (m.loaded ? 'settings.loom.speech.mac.awake' : 'settings.loom.speech.mac.asleep') : `settings.loom.speech.mac.${m.reason}`);
     mac.classList.toggle('ok', !!m.ok);
+    macWhy.textContent = m.reason === 'unreachable' ? helperWhy() : '';
+    macWhy.hidden = !macWhy.textContent;
     const hs = await hereState();
     here.textContent = t(hs.cached || hs.ready ? 'settings.loom.speech.here.cached' : 'settings.loom.speech.here.none');
     here.classList.toggle('ok', !!(hs.cached || hs.ready));
@@ -116,7 +120,7 @@ export function loomSpeechCard() {
     check('loom-punct', 'loom.punct', t('settings.loom.speech.punct'), t('settings.loom.speech.punct.hint'), true),
     check('loom-live', 'loom.live', t('settings.loom.speech.live'), t('settings.loom.speech.live.hint'), true),
     check('loom-autosend', 'loom.autoSend', t('settings.loom.speech.auto'), t('settings.loom.speech.auto.hint'), true),
-    row(t('settings.loom.speech.mac'), `${MODEL_NAMES.mac}. ${t('settings.loom.speech.mac.hint')}`, mac),
+    row(t('settings.loom.speech.mac'), `${MODEL_NAMES.mac}. ${t('settings.loom.speech.mac.hint')}`, mac), macWhy,
     row(t('settings.loom.speech.here'), `${MODEL_NAMES.here}. ${t('settings.loom.speech.here.hint')}`, h('div', { class: 'loom-row-actions' }, here, load, forget)),
     row(t('settings.loom.speech.waiting'), t('settings.loom.speech.waiting.hint'), h('div', { class: 'loom-row-actions' }, wait, now)),
     row(t('settings.loom.speech.words'), t('settings.loom.speech.words.hint'), wordList()));

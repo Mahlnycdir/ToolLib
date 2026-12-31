@@ -35,6 +35,7 @@ import {
   DEFAULT_START, DEFAULT_THEMES, START_WIDGETS, addStartBlock, cachedStart, loadStart, onStartChange, removeStartWidget, restoreStartWidget, saveStartBlock, saveStartContent, setPult, setStartLayout,
   setStartThemes, setStartWidgets, startSnapshot, restoreOldOrder,
 } from '../services/start-store.js';
+import { finishDataWidgets } from '../services/data-backup.js';
 import { problemBox } from './problem-ui.js';
 import { nodeHref, nodeTitle, typeLabel, typeTile } from './node-view.js';
 import { paintProject, ringText } from './projects-view.js';
@@ -124,6 +125,7 @@ export function renderStart(main, { go, onSync, onSetup, focusCommand }) {
     redrawInPlace(board, () => board.replaceChildren(startGrid(s, { go, ready, arranging, onArrange: setArranging })));
   }
   if (cachedStart()) draw(cachedStart());
+  finishDataWidgets().catch((e) => console.warn(e));
   loadStart().then((s) => { if (board.isConnected) { draw(s); tellNewOrder(s); addDeadlinesOnce(s); } });
   // while you type in a widget the board waits, so the field keeps its text and its focus; it catches up when you leave it
   // nor while you dictate (0.58.0): the end of a take is no event of the board, so it looks again every second until then
@@ -244,6 +246,7 @@ function focusWidget({ go }) {
 
 // The widgets of Start in the shared frame.
 function startGrid(s, { go, ready, arranging, onArrange }) {
+  const editIt = async (id) => { const cfg = await editBlock(s.blocks.get(id)); if (cfg) await saveStartBlock(id, cfg); };
   return widgetGrid({
     scope: 'start',
     list: s.widgets,
@@ -257,7 +260,7 @@ function startGrid(s, { go, ready, arranging, onArrange }) {
     render: (id) => {
       const block = s.blocks.get(id);
       if (block) {
-        const body = blockBody(block, { go, focus: focusProject(), draftKey: `start.md#${id}`, saveContent: (text, base) => saveOwnContent(id, text, base) });
+        const body = blockBody(block, { go, focus: focusProject(), draftKey: `start.md#${id}`, saveContent: (text, base) => saveOwnContent(id, text, base), edit: () => editIt(id) });
         return body && { kind: `block-${block.kind}`, title: blockTitle(block), icon: BLOCK_ICON[block.kind], body, editable: true, hasContent: blockHasContent(block) };
       }
       const body = OWN[id]?.({ go, ready, s });
@@ -272,7 +275,7 @@ function startGrid(s, { go, ready, arranging, onArrange }) {
       await removeStartWidget(id);
       return () => restoreStartWidget(snap);
     },
-    edit: async (id) => { const cfg = await editBlock(s.blocks.get(id)); if (cfg) await saveStartBlock(id, cfg); },
+    edit: editIt,
     choices: () => {
       const own = START_WIDGETS.filter((w) => !s.widgets.includes(w)).map((w) => ({ label: t(`start.widget.${w}`), value: w, icon: ICON[w], detail: t(`start.widget.${w}.hint`) }));
       return [...own, ...(own.length ? ['-'] : []), ...blockChoices()];

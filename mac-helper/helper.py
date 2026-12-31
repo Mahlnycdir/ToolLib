@@ -52,7 +52,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
-VERSION = '0.56.1'
+VERSION = '0.60.0'
 HOME = Path(os.environ.get('TOOLLIB_HELPER_HOME') or '~/.toollib-helper').expanduser()
 CONFIG = HOME / 'config.json'
 STATE = HOME / 'files.json'
@@ -113,6 +113,7 @@ MAX_REDIRECTS = 6
 # The certificate authority of the helper may only vouch for names and addresses in your own network.
 PERMITTED_DNS = ['localhost', 'local', 'fritz.box', 'home.arpa', 'lan', 'home', 'internal']
 PERMITTED_NETS = ['127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', '::1/128', 'fc00::/7']
+KEEP_EARLIER = 6                            # earlier names and addresses that stay in a new certificate
 PRIVATE_SUFFIX = re.compile(r'(^|\.)(localhost|local|internal|intranet|lan|home|corp|localdomain|home\.arpa|fritz\.box)$')
 
 
@@ -235,16 +236,29 @@ def leaf_wanted(cfg):
     return names, ips + ['::1']
 
 
+def with_earlier(cfg, names, ips):
+    """The names and addresses of now, and the last ones the certificate had before (only what the CA may vouch for)."""
+    try:
+        have = json.loads((CERTS / 'server.json').read_text('utf-8'))
+        dns = json.loads((CERTS / 'ca.json').read_text('utf-8'))['dns']
+        nets = [ipaddress.ip_network(n) for n in PERMITTED_NETS]
+        old_names = [n for n in have['names'] if n not in names and covered(n, dns)][:KEEP_EARLIER]
+        old_ips = [i for i in have['ips'] if i not in ips and any(ipaddress.ip_address(i) in n for n in nets)][:KEEP_EARLIER]
+    except (OSError, ValueError, KeyError, TypeError):
+        return names, ips
+    return names + old_names, ips + old_ips
+
+
 def make_leaf(cfg):
     x509, hashes, serialization, rsa, ExtendedKeyUsageOID, NameOID = _x509()
     ca_cert = x509.load_pem_x509_certificate((CERTS / 'ca.pem').read_bytes())
     ca_key = serialization.load_pem_private_key((CERTS / 'ca-key.pem').read_bytes(), password=None)
-    names, ips = leaf_wanted(cfg)
+    names, ips = with_earlier(cfg, *leaf_wanted(cfg))
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     now = datetime.now(timezone.utc)
     sans = [x509.DNSName(n) for n in names] + [x509.IPAddress(ipaddress.ip_address(i)) for i in ips]
     cert = (x509.CertificateBuilder()
-            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, names[-1] if names else 'localhost')]))
+            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, next((n for n in names if n != 'localhost'), 'localhost'))]))
             .issuer_name(ca_cert.subject).public_key(key.public_key()).serial_number(x509.random_serial_number())
             .not_valid_before(now - timedelta(minutes=5)).not_valid_after(now + timedelta(days=397))
             .add_extension(x509.SubjectAlternativeName(sans), critical=False)
@@ -262,15 +276,22 @@ def make_leaf(cfg):
     say('certificate for', ', '.join(names + ips))
 
 
+def not_yet_covered(have, names, ips):
+    """What this Mac is called now and the certificate does not say yet."""
+    return [n for n in names if n not in have.get('names', [])] + [i for i in ips if i not in have.get('ips', [])]
+
+
 def ensure_certs(cfg):
-    """True when the server certificate changed."""
+    """True when the server certificate changed. A name or address that is gone for a moment (the router's name comes
+    and goes, no Wi-Fi yet after the start) is no reason for a new one: only a name it does not cover yet, or its age.
+    (Until 0.56 each of these made a new certificate, on some days seven.)"""
     if not (CERTS / 'ca.pem').exists() or not (CERTS / 'ca-key.pem').exists():
         make_ca(cfg)
     try:
         have = json.loads((CERTS / 'server.json').read_text('utf-8'))
         names, ips = leaf_wanted(cfg)
         fresh = datetime.fromisoformat(have['until']) - datetime.now(timezone.utc) > timedelta(days=30)
-        if fresh and have['names'] == names and have['ips'] == ips and (CERTS / 'server.pem').exists():
+        if fresh and not not_yet_covered(have, names, ips) and (CERTS / 'server.pem').exists():
             return False
     except (OSError, ValueError, KeyError):
         pass
@@ -282,7 +303,28 @@ def ssl_context():
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(CERTS / 'server.pem', CERTS / 'server-key.pem')
+    note_distrust(ctx)
     return ctx
+
+
+def note_distrust(ctx):
+    """Writes into the log when a device breaks off because it does not trust the certificate (at most once a minute).
+    Such a connection never becomes a request, so without this the log shows nothing. Only a note: nothing changes in
+    how connections are checked. Python has this hook, but not as a promise, so the helper also runs without it."""
+    last = [0.0]
+    reasons = {42: 'bad certificate', 43: 'unsupported certificate', 45: 'certificate expired', 46: 'certificate unknown', 48: 'unknown CA'}
+
+    def seen(_conn, direction, _version, content_type, _msg_type, data):
+        try:
+            if direction == 'read' and int(content_type) == 21 and len(data) >= 2 and data[1] in reasons and time.time() - last[0] > 60:
+                last[0] = time.time()
+                say('a device does not trust the certificate:', reasons[data[1]])
+        except Exception:   # noqa: BLE001 – a note must never disturb a connection
+            pass
+    try:
+        ctx._msg_callback = seen
+    except Exception:   # noqa: BLE001
+        pass
 
 
 # ------------------------------------------------------------------ which addresses may be fetched
@@ -1903,13 +1945,15 @@ def make_app(cfg):
                 resp = jerr('helper-error', 502, detail=str(e)[:200])
         resp.headers.update(cors)
         host = urlsplit(request.query.get('url', '')).hostname or ''
-        say(request.method, request.path, host, resp.status, f'{(time.time() - started) * 1000:.0f} ms')
+        near = 'from this Mac' if request.remote in ('127.0.0.1', '::1') else 'from another device'
+        say(request.method, request.path, host, resp.status, f'{(time.time() - started) * 1000:.0f} ms', near)
         return resp
 
     async def ping(request):
         return web.json_response({'ok': True, 'name': 'toollib-mac-helper', 'version': VERSION, 'maxBytes': cfg['max_bytes'],
                                   'render': renderer.available, 'pdfDir': shown(files.root), 'inboxDir': shown(files.inbox), 'ownDir': shown(files.own), 'inbox': len(await asyncio.to_thread(files.inbox_files)),
-                                  'names': host_names(cfg), 'port': cfg['port'], 'search': search.installed,
+                                  # names and ips: other ways to this Mac, for a device that has your token
+                                  'names': await asyncio.to_thread(host_names, cfg), 'ips': lan_ips(), 'port': cfg['port'], 'search': search.installed,
                                   'background': bool(background), 'ink': ink.installed, 'speech': speech.installed, 'claude': bool(claude.bin)}, headers={'Cache-Control': 'no-store'})
 
     async def ink_state(request):
@@ -2177,10 +2221,15 @@ async def serve(cfg):
     say(f'Toollib Mac helper {VERSION} on https://localhost:{cfg["port"]} (bound to {cfg["bind"]}), PDFs in {shown(pdf_root(cfg))}')
 
     async def watch_certs():   # a new address in the home network: a new certificate for new connections
+        ips, looked = lan_ips(), time.time()
         while True:
-            await asyncio.sleep(600)
+            await asyncio.sleep(20)
+            now = lan_ips()   # cheap; the names and the age every ten minutes, or after the Mac slept
+            if now == ips and time.time() - looked < 600:
+                continue
+            ips, looked = now, time.time()
             try:
-                if ensure_certs(cfg):
+                if await asyncio.to_thread(ensure_certs, cfg):
                     ctx.load_cert_chain(CERTS / 'server.pem', CERTS / 'server-key.pem')
             except Exception as e:   # noqa: BLE001
                 say('certificate check failed', e)

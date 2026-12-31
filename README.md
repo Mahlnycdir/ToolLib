@@ -377,7 +377,7 @@ Bei allem anderen (zum Beispiel Karten unter `nodes/`) verbindet Sync Zeile für
 
 Dasselbe gilt seit 0.49.1 beim Schreiben: Ist eine Notiz, ein Projekt oder eine Seite in zwei Fenstern offen oder kommt während des Tippens ein Abgleich, bleiben beide Texte, und der Editor zeigt den gemeinsamen. Jede Eingabe ist sofort auf dem Gerät gesichert, auch bevor die Datei gespeichert ist. Ging Loom dazwischen zu, steht der Text beim nächsten Öffnen wieder da, mit der Zeile „Entwurf wiederhergestellt · verwerfen“.
 
-Sync läuft seit 0.14.1.1 auch von selbst (Einstellungen › Sync › „Von selbst synchronisieren“, standardmäßig an): rund 12 Sekunden nach einer Änderung, wenn du zur App zurückkehrst, wenn das Netz wieder da ist und alle drei Minuten, solange sie offen ist. Nie, bevor du einmal selbst synchronisiert hast, nie in den ersten 6 Sekunden nach einer Eingabe und nach einem Fehler erst nach fünf Minuten wieder. Zwei Fenster teilen sich eine Sperre (Web Locks), damit nicht beide zugleich abgleichen. Vor dem Ersetzen von Dateien sichert Sync noch einmal, was während des Abrufs geschrieben wurde. Eine Datei, die auf einer Seite gelöscht und auf der anderen geändert wurde, bleibt in der geänderten Fassung erhalten.
+Sync läuft seit 0.14.1.1 auch von selbst (Einstellungen › Sync › „Von selbst synchronisieren“, standardmäßig an): gleich nach einer Änderung (zwei Sekunden, damit schnelles Tippen ein Commit wird), wenn du die App weglegst oder zu ihr zurückkehrst, wenn das Netz wieder da ist und alle drei Minuten, solange sie offen ist. Nie, bevor du einmal selbst synchronisiert hast, nie in den ersten 6 Sekunden nach einer Eingabe und nach einem Fehler erst nach fünf Minuten wieder. Läuft gerade ein Abgleich, startet kein zweiter: Was du währenddessen änderst, wartet und geht direkt danach zusammen hoch, von einem Gerät höchstens alle 15 Sekunden ein Upload. Zwei Fenster teilen sich eine Sperre (Web Locks), damit nicht beide zugleich abgleichen. Vor dem Ersetzen von Dateien sichert Sync noch einmal, was während des Abrufs geschrieben wurde. Eine Datei, die auf einer Seite gelöscht und auf der anderen geändert wurde, bleibt in der geänderten Fassung erhalten.
 
 ### Einrichten (einmal pro Gerät)
 
@@ -608,6 +608,8 @@ Seit 0.53.1: Solange „Laut denken“ an ist, trägt der Loom-Knopf einen Punkt
 - **Sicherung der Einstellungen:** Alles, was du in Loom und Kobra einstellst, ist von selbst dabei, auch Schlüssel. Beim Laden geht auf Standard zurück, was beim Sichern auf Standard stand; jede Zeile lässt sich abwählen.
 
 ## Tankpreise (0.59.3)
+
+**Daten sammeln auf Heute:** Jede Abfrage lässt sich als Widget zeigen (Verlauf, Zahl, Balken, Tagesgang, Tabelle), jede Sammlung lässt sich exportieren.
 
 **Recherche › Daten sammeln › Sammler › Tankpreise:** Ort eingeben oder „Wo ich bin“ antippen, Umkreis und Marke wählen, bis zu sechs Tankstellen ankreuzen. Loom holt die Preise stündlich oder alle 2 Stunden, solange es offen ist, und zeichnet jede Tankstelle als Linie (E10, E5, Diesel; Tag, 3 Tage, Woche). „Für anderen Ort kopieren“ legt eine zweite Abfrage an. Geht ohne Schlüssel je Stadt (mit Holer oder Mac-Helfer); mit kostenlosem Schlüssel von [Tankerkönig](https://onboarding.tankerkoenig.de/) auch nach Umkreis und überall mit Standort. Den Schlüssel trägst du im Fenster der Tankpreise oder unter Einstellungen › Recherche ein.
 

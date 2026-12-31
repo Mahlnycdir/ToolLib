@@ -19,6 +19,7 @@ import { isConfigured } from '../services/sync.js';
 import { nodeByPath } from '../services/search.js';
 import { jpegPdf, canvasJpeg } from '../services/pdf-lite.js';
 import { typeset, mathReady } from './math.js';
+import { helperWhy } from './helper-why.js';
 import { openSnip, contentRect, whereChooser, defaultWhere } from './kladde-share.js';
 import { projectsOfNote, attachToProject, detachFromProject } from '../services/kladde-store.js';
 
@@ -814,7 +815,7 @@ export function renderKladde(main, mod, { go }) {
   }
 
   async function cannotRead(reason) {
-    const text = reason === 'no-helper' ? t('kladde.noHelper.none') : reason === 'unreachable' ? t('kladde.noHelper.away') : t('kladde.noHelper.install');
+    const text = reason === 'no-helper' ? t('kladde.noHelper.none') : reason === 'unreachable' ? `${helperWhy()} ${t('kladde.noHelper.away')}` : t('kladde.noHelper.install');
     const actions = [{ label: t('action.cancel'), value: null }];
     if (reason === 'unreachable' && isConfigured()) actions.push({ label: t('kladde.askMac'), kind: 'primary', value: 'mac' });
     if (reason === 'no-helper') actions.push({ label: t('kladde.toSettings'), kind: 'primary', value: 'settings' });

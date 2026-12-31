@@ -1,7 +1,7 @@
 // Service worker: keeps the whole app in a cache so Toollib starts without a network, keeps Python in a cache of
 // its own and carries input() from the Python worker to the page (the synchronous channel, from Kobra's sw.js).
 // Raise VERSION with every release; the shell then offers "Reload" for the update.
-const VERSION = '0.59.9';
+const VERSION = '0.60.0';
 const CACHE = `toollib-${VERSION}`;
 // Python (vendor/pyodide) is big and changes only with a new Pyodide version, so its cache survives app updates.
 // Keep PYODIDE equal to "pyodide" in vendor/pyodide/toollib-bundle.json.
@@ -65,6 +65,7 @@ const FILES = [
   './app/services/net-map.js',
   './app/shell/settings/index.js',
   './app/shell/settings/status.js',
+  './app/shell/helper-why.js',
   './app/shell/settings/parts.js',
   './app/shell/settings/general.js',
   './app/shell/settings/look.js',
@@ -102,6 +103,7 @@ const FILES = [
   './app/services/choices.js',
   './app/services/channel.js',
   './app/services/research.js',
+  './app/services/helper-link.js',
   './app/services/research-sources.js',
   './app/services/research-merge.js',
   './app/services/research-store.js',
@@ -148,10 +150,15 @@ const FILES = [
   './app/shell/chart-touch.js',
   './app/shell/collect-view.js',
   './app/shell/fuel-view.js',
+  './app/shell/collect-export.js',
+  './app/shell/data-widget.js',
   './app/shell/library-places.js',
   './app/shell/loop-diagram.js',
   './app/services/collect.js',
   './app/services/fuel.js',
+  './app/services/collect-export.js',
+  './app/services/data-view.js',
+  './app/services/data-backup.js',
   './app/services/collect-match.js',
   './app/services/collect-worker.js',
   './app/services/cite.js',

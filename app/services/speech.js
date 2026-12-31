@@ -346,14 +346,14 @@ export async function macState({ fresh = false } = {}) {
   if (engines.mac) return { ok: true };
   const s = researchSettings();
   if (!hasHelper(s)) return { ok: false, reason: 'no-helper' };
-  if (!fresh && macCache && Date.now() - macCache.at < 60000) return macCache;
+  if (!fresh && macCache?.ok && Date.now() - macCache.at < 60000) return macCache;   // a no is asked again: helperReady knows how often
   let r;
   if (!(await helperReady(s, { fresh }))) r = { ok: false, reason: 'unreachable' };
   else {
     try {
       const j = await (await helperFetch('/speech/state', { settings: s })).json();
       r = j.installed ? { ok: true, loaded: !!j.loaded } : { ok: false, reason: 'not-installed' };
-    } catch { r = { ok: false, reason: 'not-installed' }; }
+    } catch (e) { r = { ok: false, reason: e?.code === 'not-found' ? 'not-installed' : 'unreachable' }; }   // 404: a helper before 0.33.4
   }
   macCache = { ...r, at: Date.now() };
   return r;
@@ -362,7 +362,7 @@ async function onMac(pcm, { lang, prompt, quick = false }) {
   if (engines.mac) return engines.mac(pcm, { lang, prompt, quick });
   // quick (0.33.7): a preview while you still speak, one try without the slower second and third passes
   const q = `lang=${encodeURIComponent(lang)}&prompt=${encodeURIComponent(String(prompt || '').slice(0, 800))}${quick ? '&quick=1' : ''}`;
-  const res = await helperFetch(`/speech/text?${q}`, { method: 'POST', body: wavOf(pcm), type: 'audio/wav' });
+  const res = await helperFetch(`/speech/text?${q}`, { method: 'POST', body: wavOf(pcm), type: 'audio/wav', repeat: !quick });
   const j = await res.json();
   return String(j.text || '');
 }

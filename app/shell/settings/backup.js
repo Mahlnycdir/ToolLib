@@ -3,7 +3,8 @@ import { h, toast, modal } from '../../services/ui.js';
 import { t, getLang } from '../../i18n/i18n.js';
 import { syncSettings } from '../../services/sync.js';
 import { DEFAULTS } from '../../services/prefs.js';
-import { MAX_FILE, MIN_PASSWORD, SettingsFileError, applySettings, collectSettings, diffSettings, exportSettings, fileName, readSettingsFile, skippedSettings, undoImport, undoInfo } from '../../services/settings-file.js';
+import { MAX_FILE, MIN_PASSWORD, SettingsFileError, applySettings, collectSettings, diffSettings, exportSettings, fileName, readSettingsFile, skippedSettings, undoImport, undoInfo, undoOutside, START_DATA } from '../../services/settings-file.js';
+import { putDataWidgets, readDataWidgets } from '../../services/data-backup.js';
 import { card, iconEl } from './parts.js';
 
 // Your settings as an encrypted file (0.14.4.1): save them with a password, load them on another device.
@@ -14,7 +15,7 @@ export function backupCard() {
   const file = h('input', { type: 'file', accept: '.json,application/json', id: 'backup-file', hidden: true });
   const exp = h('button', { type: 'button', class: 'btn', id: 'backup-export' }, iconEl('download'), h('span', { text: t('backup.export') }));
   const imp = h('button', { type: 'button', class: 'btn', id: 'backup-import' }, iconEl('upload'), h('span', { text: t('backup.import') }));
-  exp.addEventListener('click', () => exportDialog());
+  exp.addEventListener('click', async () => { await readDataWidgets(); exportDialog(); });
   imp.addEventListener('click', () => { file.value = ''; file.click(); });
   file.addEventListener('change', async () => {
     const f = file.files?.[0];
@@ -22,17 +23,20 @@ export function backupCard() {
     if (f.size > MAX_FILE) { toast(t('backup.err.too-large'), 'error', 5000); return; }
     const opened = await openDialog(await f.text(), f.name);
     if (!opened) return;
+    await readDataWidgets();
     const rows = await previewDialog(opened);
     if (!rows) return;
     const n = applySettings(rows);
     if (!n) { toast(t('backup.nothing'), 'info'); return; }
+    const widgets = rows.find((r) => r.key === START_DATA && r.state !== 'same');
+    if (widgets) await putDataWidgets(widgets.next);
     location.reload();   // every part of the app reads the new settings
   });
   box.append(h('div', { class: 'btn-row' }, exp, imp), file);
   const undo = undoInfo();
   if (undo) {
     const back = h('button', { type: 'button', class: 'btn small', id: 'backup-undo' }, iconEl('undo'), h('span', { text: t('backup.undo') }));
-    back.addEventListener('click', () => { undoImport(); location.reload(); });
+    back.addEventListener('click', async () => { const w = undoOutside(); if (w) await putDataWidgets(w.was, w.came); undoImport(); location.reload(); });
     box.append(h('p', { class: 'small backup-done', role: 'status' }, iconEl('check'), h('span', { text: t('backup.loaded', { n: undo.n }) })), h('div', { class: 'btn-row' }, back));
   }
   return box;
@@ -155,7 +159,7 @@ export const SETTING_LABEL = {
   'editor.brackets': ['settings.sec.write', 'settings.write.brackets'], 'editor.spellcheck': ['settings.sec.write', 'settings.write.spell'], 'editor.mode': ['settings.sec.write', 'settings.write.mode'],
   'editor.commands': ['settings.sec.write', 'settings.write.commands'], 'editor.macros': ['settings.sec.write', 'settings.write.macros'], keys: ['', 'settings.sec.keys'],
   'learn.off': ['settings.research', 'backup.learnOff'], 'research.mode': ['settings.research', 'backup.researchMode'],
-  appearance: ['settings.sec.look', 'settings.appearance'],
+  appearance: ['settings.sec.look', 'settings.appearance'], 'start.data': ['nav.home', 'backup.dataWidgets'],
   'search.learned': ['settings.sec.general', 'settings.finding'],
   'loom.model': ['settings.sec.loom', 'settings.loom.model'], 'loom.claude.model': ['settings.sec.loom', 'backup.claudeModel'],
   'loom.speechLang': ['settings.loom.speech', 'settings.loom.speech.lang'], 'loom.speechEngine': ['settings.loom.speech', 'settings.loom.speech.engine'], 'loom.words': ['settings.loom.speech', 'backup.words'],

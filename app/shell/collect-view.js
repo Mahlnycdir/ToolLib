@@ -16,10 +16,10 @@ import {
 import { canWebSearch, hasFetcher, hasHelper } from '../services/research.js';
 import { keepCollected } from '../services/archive.js';
 import { focusPath } from '../services/projects.js';
-import { addStartBlock } from '../services/start-store.js';
-import { newBlockId } from '../services/widget-store.js';
 import { cardDialog } from './card-dialog.js';
 import { fuelView } from './fuel-view.js';
+import { exportData } from './collect-export.js';
+import { queryToStart } from './data-widget.js';
 import { createCard } from '../services/reader-cards.js';
 import { readout } from './chart-touch.js';
 
@@ -263,13 +263,15 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     }));
     const keep = h('button', { type: 'button', class: 'btn small cl-keep', disabled: r?.rows.length ? null : true }, iconEl('bookmark'), h('span', { text: t('collect.keep') }));
     keep.addEventListener('click', keepAsNote);
-    const widget = h('button', { type: 'button', class: `btn small cl-widget${q.widget ? ' on' : ''}`, disabled: q.id ? null : true }, iconEl('blocks'), h('span', { text: q.widget ? t('collect.widget.on') : t('collect.widget') }));
+    const out = h('button', { type: 'button', class: 'btn small cl-export', disabled: r?.rows.length ? null : true }, iconEl('download'), h('span', { text: t('collect.export') }));   // 0.60.0
+    out.addEventListener('click', () => exportData(cleanQuery(q)));
+    const widget = h('button', { type: 'button', class: 'btn small cl-widget', disabled: q.id ? null : true }, iconEl('blocks'), h('span', { text: t('collect.widget') }));
     widget.addEventListener('click', toWidget);
     const nHidden = r ? r.rows.length - visibleRows(q).length : 0;
     if (!nHidden) showHidden = false;   // nothing hidden any more: the next hiding hides again
     const hiddenBtn = nHidden ? h('button', { type: 'button', class: `link-btn small cl-hidden-toggle${showHidden ? ' on' : ''}`, text: showHidden ? t('collect.hidden.hide') : t('collect.hidden.show', { n: nHidden }) }) : null;
     hiddenBtn?.addEventListener('click', () => { showHidden = !showHidden; drawResult(); });
-    const bar = h('div', { class: 'cl-bar' }, sw, hiddenBtn, h('span', { class: 'grow' }), keep, widget);
+    const bar = h('div', { class: 'cl-bar' }, sw, hiddenBtn, h('span', { class: 'grow' }), out, keep, widget);
     if (!r) { mid.replaceChildren(bar, h('div', { class: 'cl-empty' }, iconEl('vars', 'tile'), h('p', { text: t('collect.empty') }), h('p', { class: 'muted small', text: t('collect.example') }))); return; }
     if (!r.rows.length) { mid.replaceChildren(bar, h('div', { class: 'cl-empty' }, h('p', { text: noneText(r) }), errorsLine(r))); return; }
     if (!visibleRows(q).length && !showHidden) { mid.replaceChildren(bar, h('div', { class: 'cl-empty' }, h('p', { text: t('collect.hidden.all') }))); return; }
@@ -452,9 +454,9 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
   }
   async function toWidget() {
     if (!q.id) return;
-    if (q.widget) { toast(t('collect.widget.there'), 'info'); return; }
     try {
-      await addStartBlock(newBlockId(), { kind: 'data', title: q.title, query: q.id });
+      save.cancel(); await saveNow();
+      if (!(await queryToStart(q))) return;
       q.widget = true;
       await saveQuery(q);
       drawResult(); drawQueries();
@@ -526,7 +528,8 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
       await removeQuery(q.id); q = emptyQuery(); onOpen(''); drawAll();
     });
     listBox.replaceChildren(h('div', { class: 'cl-list-head small' }, h('span', { text: t('collect.queries') }), fresh),
-      ...(list.length ? list.map(row) : [h('p', { class: 'muted small', text: t('collect.queries.none') })]), del || h('span'));
+      ...(list.length ? list.map(row) : [h('p', { class: 'muted small', text: t('collect.queries.none') })]),
+      list.some((x) => x.result) ? h('button', { type: 'button', class: 'link-btn small cl-export-all', onclick: () => exportData(null) }, iconEl('download'), h('span', { text: t('collect.export.all') })) : h('span'), del || h('span'));
   }
   async function open(qid, again = false) {
     const x = (await listQueries()).find((y) => y.id === qid);
@@ -562,25 +565,4 @@ export function collectView({ id = '', title = '', preset = null, onOpen = () =>
     });
   }
   return root;
-}
-
-// ------------------------------------------------------------------ the widget on Heute (building block "data")
-export function dataBlockBody(cfg, api = {}) {
-  const box = h('div', { class: 'cl-block' });
-  const draw = async () => {
-    const q = (await listQueries()).find((x) => x.id === cfg.query);
-    if (!q) { box.replaceChildren(h('p', { class: 'muted small', text: t('collect.block.gone') })); return; }
-    const c = cols(q).slice(0, 3);
-    const vis = visibleRows(q);
-    const rows = q.rows === 'history' ? vis.slice(-5).reverse() : vis.slice(0, 5);
-    const openIt = () => { try { localStorage.setItem('toollib.research.task', JSON.stringify('collect')); localStorage.setItem('toollib.collect.open', JSON.stringify(q.id)); } catch { /* the window opens empty */ } (api.go || ((x) => { location.hash = x; }))('#/m/scraper'); };
-    const again = h('button', { type: 'button', class: 'icon-btn small cl-block-again', title: t('collect.go'), 'aria-label': t('collect.go'), html: icon('refresh') });
-    again.addEventListener('click', async () => { again.disabled = true; again.classList.add('spin'); try { await runQuery(q); } catch { toast(t('collect.failed'), 'error'); } draw(); });
-    box.replaceChildren(
-      rows.length ? h('table', { class: 'cl-block-table small' }, h('tr', {}, q.rows === 'history' ? h('th', { text: t('collect.when') }) : null, ...c.map((x) => h('th', { text: x.name }))), ...rows.map((r) => h('tr', { class: r.ok ? '' : 'unchecked' }, q.rows === 'history' ? h('td', { text: when(r.at) }) : null, ...c.map((x) => h('td', { text: fmt(r.values[x.name], x.kind) })))))
-        : h('p', { class: 'muted small', text: t('collect.block.empty') }),
-      h('div', { class: 'cl-block-foot small' }, h('button', { type: 'button', class: 'link-btn', text: t('collect.block.open'), onclick: openIt }), h('span', { class: 'muted', text: q.result ? ago(q.result.fetched) : '' }), again));
-  };
-  draw();
-  return box;
 }
