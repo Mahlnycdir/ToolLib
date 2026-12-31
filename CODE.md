@@ -1097,3 +1097,13 @@ Tests: `70-helfer.py` (echte Zertifikate) und `71-erreichbar.cjs` (Netz nachgest
 - **research.js `helperReady`:** Nach einem Fehlschlag wieder nach 15, 30, 60, dann 120 s (vorher immer 120). Eine einzelne verlorene Anfrage sperrt den Helfer nicht mehr. Zurück in Loom oder wieder online: neu gefragt. `helperState().why` nennt den Grund, `helperFetch` wiederholt Lesen und Aufnahmen einmal (`repeat`), Aufträge an Claude nie.
 - **Neu `shell/helper-why.js`:** derselbe Satz überall. Schläft der Mac, kommt keine Antwort (`silent`). Fehlendes Vertrauen, falsche Adresse und ein Helfer, der nicht läuft, brechen sofort ab (`refused`); genauer sagt es der Browser einer Seite nicht.
 - **helper.py:** Ein neues Serverzertifikat gibt es nur noch für einen neuen Namen, eine neue Adresse oder vor dem Ablauf, nicht wenn ein Name kurz fehlt. Neue Adressen bemerkt er nach 20 s statt 10 min. `/ping` nennt `ips`. Im Protokoll steht, ob eine Anfrage von diesem Mac kam und ob ein Gerät dem Zertifikat nicht traut.
+
+
+## Diktat: wenn die Erkennung des Browsers taub bleibt (31.12.)
+
+Tests: `45-safari.cjs`, `46-gesprochen.cjs`.
+
+- **Ursache (sehr wahrscheinlich, in echtem Safari nicht nachgemessen):** Safaris Erkennung startet ab dem zweiten Diktat ohne Fehler und bekommt keinen Ton (verwandt: bugs.webkit.org 321436). Loom verließ sich auf sie, sobald sie einmal ging (`instantProven`), und warf die Aufnahme daneben weg.
+- **speech.js:** `goneDeaf` = zwei Sekunden Stimme in der Aufnahme daneben, kein Zeichen der Erkennung. Dann geht dieselbe Aufnahme mit Whisper weiter (`fallBack`, `goOn`), und bis zum Neuladen beginnen alle Diktate gleich so (`recognitionDeaf`, „Nochmal versuchen“ hebt es auf). `finish` bricht eine Runde ab, die nicht von selbst endet.
+- **record():** Kommt 2 s lang gar kein Ton, wird das Mikrofon neu geöffnet, höchstens zweimal, nicht solange die Erkennung etwas hört (`needed`). Hilft das nicht, meldet `dead`, dass kein Ton kommt. `silentKey` wählt die Meldung.
+- **loom-mind.js `spokenOrder`:** Nur bei Diktiertem und nur am Anfang zählt „Note …“, „Notiz …“, „Karte …“ wie mit Doppelpunkt. „Notiz ist weg“ ist kein Befehl mehr.

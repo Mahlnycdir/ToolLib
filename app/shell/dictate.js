@@ -12,7 +12,7 @@
 import { h, toast, confirmDialog, loadPref, savePref } from '../services/ui.js';
 import { icon } from '../services/icons.js';
 import { t } from '../i18n/i18n.js';
-import { RATE, record, liveEngine, liveWriter, writeDown, vocabulary, speechLang, warmUp, loadHere, MAX_SECONDS, INSTANT_SECONDS, isSilent, keepForMac, wavOf, instantOn, instantWriter, instantFailed, instantAgain, instantAvailable, instantProven, LATE_SECONDS, soon, preciseOnMac, speechEngine, findWords, keepWords, myWords } from '../services/speech.js';
+import { RATE, record, liveEngine, liveWriter, writeDown, vocabulary, speechLang, warmUp, loadHere, MAX_SECONDS, INSTANT_SECONDS, isSilent, keepForMac, wavOf, instantOn, instantWriter, instantFailed, instantAgain, instantAvailable, instantProven, LATE_SECONDS, soon, preciseOnMac, silentKey, goneDeaf, recognitionDeaf, speechEngine, findWords, keepWords, myWords } from '../services/speech.js';
 import { hasHelper } from '../services/research.js';
 import { capture } from '../services/notes.js';
 import { nodeHref } from './node-view.js';
@@ -125,11 +125,15 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
         if (text && pcm) { label.textContent = t('loom.writing'); text = (await soon(preciseOnMac(pcm, { lang: speechLang().slice(0, 2), prompt: r.prompt }))) || text; }
         if (!text && out.broken) { instantFailed(out.reason); instantBroken = out.reason !== 'not-allowed' && !pcm; if (!pcm) toast(t('loom.mic.instantFailed', { error: out.reason || '?' }), 'info', 10000, retry); }
       }
-      if ((!out || out.broken) && pcm) {
+      // 31.12.: or it gave no word while your voice is in the recording
+      if ((!out || out.broken || (!text && r.pcmRec?.voicedSeconds() >= 0.5)) && pcm) {
+        if (goneDeaf(lw, r.pcmRec)) recognitionDeaf();
         const res = await writeDown(pcm, { lang: speechLang().slice(0, 2), prompt: r.prompt, mayLoad });
         text = res.text;
         // 30.12.: nobody can write it down now: the recording waits on this device and becomes a note in the inbox
-        if (!text) { if (isSilent(pcm)) toast(t('loom.mic.silent'), 'info', 6000); else { await waitForMac(pcm, r); toast(t('dictate.kept'), 'info', 10000); } }
+        if (!text) { if (isSilent(pcm)) toast(t(silentKey(pcm)), 'info', 8000); else { await waitForMac(pcm, r); toast(t('dictate.kept'), 'info', 10000); } }
+      } else if (!text && lw && !lw.broken) {
+        if (!pcm && lw.deaf > 1.5) toast(t('loom.mic.deaf.end'), 'info', 12000, retry); else toast(t(silentKey(pcm)), 'info', 8000);
       }
       // it gave up in the middle: what stands is kept, and you are told
       if (text && lw?.engine === 'browser' && lw.broken) toast(t('loom.mic.cut', { error: lw.reason || '?' }), 'info', 10000, retry);
@@ -167,6 +171,8 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
       if (s.time) { label.textContent = t('dictate.stop'); s.time(clock(r.seconds())); } else label.textContent = t('dictate.on', { time: clock(r.seconds()) });
       if (r.instant) btn.style.setProperty('--level', String(Math.max(0, 0.8 - r.silence() * 0.8).toFixed(2)));
       late();
+      // 31.12.: neither the recording nor the recognition gets a sound
+      if ((r.dead || (r.pcmRec?.dead && live?.deaf)) && !r.saidDead) { r.saidDead = true; toast(t('loom.mic.dead'), 'info', 15000); }
       // 0.59.5: the recognition gave up, or hears nothing while you speak: the same take goes on with the recording
       if (r.instant && r.pcmRec && !live?.said && (live?.broken || deaf(r))) { goOn(r, s); return; }
       // the recording beside the recognition is full: the words go on without it (then without the Mac's last pass)
@@ -180,9 +186,9 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
     }, 250);
   }
   // your voice is in the recording for some seconds, but the recognition has not given a word (nor an error)
-  const deaf = (r) => { const p = r.pcmRec; if (instantProven() || !p.voiced(0, p.samples())) return false; r.voiceAt ||= Date.now(); return Date.now() - r.voiceAt > LATE_SECONDS * 1000; };
+  const deaf = (r) => { const p = r.pcmRec; if (goneDeaf(live, p)) { recognitionDeaf(); return true; } if (instantProven() || !p.voiced(0, p.samples())) return false; r.voiceAt ||= Date.now(); return Date.now() - r.voiceAt > LATE_SECONDS * 1000; };
   function goOn(r, s) {
-    instantFailed(live?.reason || 'silent');
+    if (live?.broken || !live?.deaf) instantFailed(live?.reason || 'silent'); else toast(t('loom.mic.deaf'), 'info', 12000, retry);
     live?.cancel();
     live = null;
     clearInterval(tick);
@@ -221,7 +227,7 @@ export function dictateButton({ session, project = '', cls = 'btn small' } = {})
     begin(r, s);
     if (window.matchMedia('(hover: hover) and (pointer: fine)').matches && hasHelper() && speechEngine() !== 'here') {
       r.recording = true;   // the microphone is still opening
-      record({ keep: false }).then((pr) => { if (rec === r) r.pcmRec = pr; else pr.cancel(); }).catch(() => {}).finally(() => { r.recording = false; });
+      record({ keep: false, needed: () => iw.deaf > 0 }).then((pr) => { if (rec === r) r.pcmRec = pr; else pr.cancel(); }).catch(() => {}).finally(() => { r.recording = false; });
     }
     return true;
   }

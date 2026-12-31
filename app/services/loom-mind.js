@@ -36,7 +36,7 @@ const VERBS = [
   // 0.56.2: a noun at the start is no order ("Karten sind doof", "Karte oder Notiz?"): a card only when you ask for one
   ['card', /^(?:karte\s*[:–-]|(?:bitte\s+)?(?:eine\s+)?neue karte\b|(?:mach(?:e)?|leg(?:e)?|erstell(?:e)?)\s+(?:(?:mir|bitte|mal|daraus|davon|dazu)\s+)*(?:eine\s+)?(?:neue\s+)?karte\b|(?:daraus|davon)\s+(?:bitte\s+)?eine karte\b|eine karte (?=daraus|davon)|als karte\b)\s*(?:(?:an|daraus|davon|aus|zu|über|ueber|speichern)\b)?\s*[:,–-]?\s*(.*)$/i],
   ['card', /^(?:card\s*[:–-]|(?:a\s+)?new card\b|(?:make|create|add)\s+(?:(?:me|this|that|it)\s+)*(?:into\s+)?(?:a\s+)?(?:new\s+)?card\b|as a card\b)\s*(?:(?:from|of|for|about|out of)\b)?(?:\s+(?:this|that|it)$)?\s*[:,–-]?\s*(.*)$/i],
-  ['note', /^(?:notier(?:e)?|notiz|merk(?:e)? (?:dir|mir)|schreib(?:e)? auf|note(?: down)?|jot down|remember)(?!\p{L})\s*[:,\-]?\s*(.*)$/iu],
+  ['note', /^(?:notier(?:e)?|(?:notiz|note)(?!\s+(?:ist|sind|war|waren|hat|oder|und|is|was|has|or|and)(?!\p{L}))|merk(?:e)? (?:dir|mir)|schreib(?:e)? auf|note down|jot down|remember)(?!\p{L})\s*[:,\-]?\s*(.*)$/iu],
 ];
 const QUESTION = /\?\s*$|^(?:was|wer|wie|warum|wieso|weshalb|wo|wann|welche[rsnm]?|woher|wozu|womit|gibt es|erklär(?:e)?|erklaer(?:e)?|what|who|how|why|where|when|which|is|are|does|do|can|explain)\b/i;
 
@@ -50,6 +50,28 @@ const NOTES = /notier|notiz|aufschreib|schreib\S* .*\bauf\b|\bmerk|erinner|note 
 export function plainQuestion(raw) {
   const text = String(raw || '').replace(/\s+/g, ' ').trim();
   return ASKS.test(text) && !NOTES.test(text) && understand(text).intent === 'ask';
+}
+
+// 31.12. (ENTE: "wenn ich am Anfang direkt Note sage, soll dann Note Doppelpunkt"): nobody says the colon. A dictated text
+// that begins with the word of an order counts as if it were typed with it: "Note Milch kaufen" → "Notiz: Milch kaufen".
+// Only for what was spoken, only at the start, and not where a sentence is about notes or cards ("Notiz ist weg").
+const SPOKEN = [
+  ['Notiz: ', /^(?:(?:neue|eine|new|a)\s+)?(?:notiz|note|notes)(?!\p{L})/iu],
+  ['Karte: ', /^(?:(?:neue|eine|new|a)\s+)?(?:karte|card)(?!\p{L})/iu],
+];
+const ABOUT = /^(?:ist|sind|war|waren|wird|werden|wurde|hat|haben|hatte|kann|können|soll|sollte|muss|müssen|geht|gibt|steht|fehlt|liegt|oder|und|von|vom|die|der|das|ich|wir|is|are|was|were|has|have|can|should|must|or|and|that|which)(?!\p{L})/iu;
+export function spokenOrder(raw) {
+  const text = String(raw || '').replace(/\s+/g, ' ').trim().replace(/^(?:(?:hey|hallo|okay|ok)\s+)?loom[,.!:]?\s+(?=\p{L})/iu, '');
+  for (const [head, re] of SPOKEN) {
+    const m = text.match(re);
+    if (!m) continue;
+    const mark = text.slice(m[0].length).match(/^\s*(?:doppelpunkt|colon)?\s*[:,.–-]*\s*/i)[0];
+    const rest = text.slice(m[0].length + mark.length);
+    // a mark after the word (you paused there) makes it an order in any case
+    if (!rest || (!/[:.,–-]|doppelpunkt|colon/i.test(mark) && (ABOUT.test(rest) || /\?$/.test(rest)))) return String(raw);
+    return head + rest;
+  }
+  return String(raw);
 }
 
 export function understand(raw) {

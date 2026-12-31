@@ -37,7 +37,7 @@ import { firstFormula } from '../services/library-store.js';
 import { hasFetcher, nlabPages } from '../services/research.js';
 import { addToProject, focusPath, loadProject, nextUp, placeItem, projects, projectsWith, sectionsOf } from '../services/projects.js';
 import { createCard } from '../services/reader-cards.js';
-import { nodeFor, openFor, plainQuestion, suggestions } from '../services/loom-mind.js';
+import { nodeFor, openFor, plainQuestion, spokenOrder, suggestions } from '../services/loom-mind.js';
 import { answersLater, ask } from '../services/loom-roles.js';
 import { askClaude, claudeThere, drawClaude, pickTask, pickUp } from './claude-ui.js';
 import { addLine, continueNote, fileRunning, heardAs, listening, newNote, onListenChange, runningNote, setListening } from '../services/listen-note.js';
@@ -50,7 +50,7 @@ import { inline } from './markdown.js';
 import { loomMark } from './loom.js';
 import { photoButton, imageLine } from './photo.js';
 import { MODULES } from './modules.js';
-import { SPEECH_LANGS, speechLang, setSpeechLang, record, isSilent, writeDown, vocabulary, keepForMac, wavOf, drain, loadHere, learnWords, liveEngine, liveWriter, warmUp, activeEngine, AUTO_SECONDS, MAX_SECONDS, INSTANT_SECONDS, RATE, resample, instantOn, instantWriter, instantFailed, preciseOnMac, instantAgain, instantAvailable, instantProven, LATE_SECONDS, soon, speechEngine } from '../services/speech.js';
+import { SPEECH_LANGS, speechLang, setSpeechLang, record, isSilent, writeDown, vocabulary, keepForMac, wavOf, drain, loadHere, learnWords, liveEngine, liveWriter, warmUp, activeEngine, AUTO_SECONDS, MAX_SECONDS, INSTANT_SECONDS, RATE, resample, instantOn, instantWriter, instantFailed, preciseOnMac, instantAgain, instantAvailable, instantProven, LATE_SECONDS, soon, silentKey, goneDeaf, recognitionDeaf, speechEngine } from '../services/speech.js';
 import { hasHelper as hasHelperNow } from '../services/research.js';
 import { saveNote } from '../services/notes.js';
 import { dropDraft, readDraft, writeDraft } from '../services/drafts.js';
@@ -838,7 +838,8 @@ export function talkPanel({ go, onClose = null } = {}) {
     const on = ontoPath;
     let into = '';
     try {
-      const plain = () => respond(text, { go, within: scopeOf(c) });
+      // 31.12.: spoken, "Note …" at the start counts like the typed "Note: …"
+      const plain = () => respond(said && !listening() ? spokenOrder(text) : text, { go, within: scopeOf(c) });
       const reply = on ? await noteOnto(text, on) : !listening() && learning(c.id) ? await learnReply(text, c.id, plain) : await plain();
       const { went, silent, note = '', ...rest } = reply;
       // only a question, and only as you asked it: never a note, an order or a thought
@@ -919,7 +920,7 @@ export function talkPanel({ go, onClose = null } = {}) {
   }
   // written down only now (nothing wrote along): the Mac, the device, or it waits as a voice message
   async function heard(pcm, seconds, { lang, prompt }) {
-    if (isSilent(pcm)) { field.value = base; showSend(); showHint('loom.mic.silent', {}, 5000); return; }
+    if (isSilent(pcm)) { field.value = base; showSend(); showHint(silentKey(pcm), {}, 8000); return; }
     const res = await writeDown(pcm, { lang, prompt, mayLoad });
     if (res.text) { await landed(res.text, { precise: res.precise, later: res.later, pcm, lang, prompt, seconds, auto: false }); return; }
     field.value = base;
@@ -940,14 +941,16 @@ export function talkPanel({ go, onClose = null } = {}) {
   const waitForMac = (pcm, prompt, lang) => keepForMac({ wav: wavOf(pcm), lang, prompt, rough: '', msg: '', note: '', project: chat().topic || placeNow().project, seconds: pcm.length / RATE });
   // the end of an instant take: the text at once; where the Mac heard it too, its precise text replaces it (when you
   // have not changed it yet), or is waited for when it is sent by itself
-  async function instantDone(out, lw, { pcm, lang, prompt, seconds, auto }) {
+  async function instantDone(out, lw, { pcm, voiced, lang, prompt, seconds, auto }) {
     if (!out.text) {
       if (out.broken) {
         instantBroken = !pcm && out.reason !== 'not-allowed';
         instantFailed(out.reason);
         if (pcm) { await heard(pcm, seconds, { lang, prompt }); return; }
         showHint('loom.mic.instantFailed', { error: out.reason || '?' }, 12000, retry);
-      } else showHint('loom.mic.silent', {}, 5000);
+      } else if (pcm && voiced) { await heard(pcm, seconds, { lang, prompt }); return; }   // 31.12.: your voice is in the recording
+      else if (!pcm && lw.deaf > 1.5) showHint('loom.mic.deaf.end', {}, 12000, retry);
+      else showHint(silentKey(pcm), {}, 8000);
       field.value = base;
       showSend();
       return;
@@ -983,10 +986,11 @@ export function talkPanel({ go, onClose = null } = {}) {
       const seconds = r.seconds();
       pcm = await r.stop();
       const out = lw ? await lw.finish() : null;
-      if (lw && lw.engine === 'browser') await instantDone(out, lw, { pcm, lang, prompt, seconds, auto });
+      if (goneDeaf(lw, r.pcmRec)) recognitionDeaf();
+      if (lw && lw.engine === 'browser') await instantDone(out, lw, { pcm, voiced: r.pcmRec?.voicedSeconds() >= 0.5, lang, prompt, seconds, auto });
       else if (out && !out.broken) {
         if (out.text) await landed(out.text, { precise: lw.engine === 'mac', later: lw.engine === 'here' && !!r.canLater, pcm, lang, prompt, seconds, auto: auto && !lw.hold });
-        else { field.value = base; showSend(); showHint('loom.mic.silent', {}, 5000); }
+        else { field.value = base; showSend(); showHint(silentKey(pcm), {}, 8000); }
       } else await heard(pcm, seconds, { lang, prompt });
       r.done?.();
     } catch (e) {
@@ -1032,6 +1036,8 @@ export function talkPanel({ go, onClose = null } = {}) {
       // it went on listening by itself and nobody speaks: the microphone goes off (a recording is looked at first)
       if (r.again && !live?.said && (quiet >= PAUSE_SECONDS || (r.instant && live?.broken))) { if (r.instant && !r.pcmRec) { drop(); showHint('loom.run.paused'); } else finish(); return; }
       if (r.instant) el.style.setProperty('--level', String(Math.max(0, 0.8 - quiet * 0.8).toFixed(2)));
+      // 31.12.: neither the recording nor the recognition gets a sound
+      if (!told && (r.dead || (r.pcmRec?.dead && live?.deaf))) { told = true; showHint('loom.mic.dead', {}, 15000); }
       // the device's recognition gave up while you spoke (no network, refused): what was recorded is written down
       // 0.59.5: or it hears nothing while your voice is in the recording: the same take goes on with Whisper
       if (live && live.engine === 'browser' && !live.said && r.pcmRec && (live.broken || deaf(r))) { fallBack(r); return; }
@@ -1064,7 +1070,7 @@ export function talkPanel({ go, onClose = null } = {}) {
     field.placeholder = t('loom.listening.instant');
     if (window.matchMedia('(hover: hover) and (pointer: fine)').matches && hasHelperNow() && speechEngine() !== 'here') {
       r.recording = true;   // the microphone is still opening
-      record({ keep: false }).then((pr) => { if (rec === r) r.pcmRec = pr; else pr.cancel(); }).catch(() => {}).finally(() => { r.recording = false; });
+      record({ keep: false, needed: () => iw.deaf > 0 }).then((pr) => { if (rec === r) r.pcmRec = pr; else pr.cancel(); }).catch(() => {}).finally(() => { r.recording = false; });
     }
     return true;
   }
@@ -1109,11 +1115,11 @@ export function talkPanel({ go, onClose = null } = {}) {
   // the device's recognition gave up while the recording ran beside it (Vivaldi has it, but nothing behind it):
   // the same take goes on with the recording and Whisper, and this device records from the next tap on
   // your voice is in the recording for some seconds, but the recognition has not given a word (nor an error)
-  function deaf(r) { const p = r.pcmRec; if (instantProven() || !p.voiced(0, p.samples())) return false; r.voiceAt ||= Date.now(); return Date.now() - r.voiceAt > LATE_SECONDS * 1000; }
+  function deaf(r) { const p = r.pcmRec; if (goneDeaf(live, p)) { recognitionDeaf(); return true; } if (instantProven() || !p.voiced(0, p.samples())) return false; r.voiceAt ||= Date.now(); return Date.now() - r.voiceAt > LATE_SECONDS * 1000; }
   function fallBack(r) {
     const pr = r.pcmRec;
     pr.keep();
-    instantFailed(live?.reason || 'silent');
+    if (live?.broken || !live?.deaf) instantFailed(live?.reason || 'silent'); else showHint('loom.mic.deaf', {}, 12000, retry);
     live?.cancel();
     live = null;
     clearInterval(tick);
